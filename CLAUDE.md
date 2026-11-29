@@ -52,6 +52,7 @@ A link on the site such as `/flex-platform/gateways/overview/#a-request` is the 
 | The network, endpoints, private APIs | `infrastructure/network.mdx` |
 | DNS Firewall and the allowlist | `infrastructure/dns-filtering.md` |
 | The caller token, its keys and their rotation | `frontdoor/caller-token.mdx`, `frontdoor/key-rotation.mdx` |
+| The sealing keys | `frontdoor/sealing-keys.md` |
 | Adding a gateway | `gateways/creating-a-gateway.md` |
 | The domain SDK, and a domain's files | `domains/overview.mdx` |
 | A domain's configuration and its checks | `domains/configuration.md` |

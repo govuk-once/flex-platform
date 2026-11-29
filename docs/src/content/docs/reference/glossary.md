@@ -162,6 +162,11 @@ Two things in these docs:
 One numbered JSON file in a gateway's `schemas/` directory. A merged version never changes. Each
 version must be [compatible](/flex-platform/gateways/compatibility/) with every version before it.
 
+## Sealing key
+
+A key pair an external system encrypts a value to, so the value passes through the app unread.
+The platform makes and rotates the keys. See [Sealing keys](/flex-platform/frontdoor/sealing-keys/).
+
 ## Shared account
 
 The AWS account each stage has for what spans its environments: the test user pool, and the

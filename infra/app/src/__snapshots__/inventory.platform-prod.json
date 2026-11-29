@@ -267,6 +267,58 @@
     ]
   },
   {
+    "name": "frontdoor-development-sealing-keys",
+    "account": "991575850800",
+    "region": "eu-west-2",
+    "dependencies": [],
+    "resources": [
+      {
+        "logicalId": "KeyRotationFailedRuns9B762AFC",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "KeyRotationFunction96F96846",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "KeyRotationLogsLogGroupA2DE2F3C",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "KeyRotationPrivateKeysEF1A69CC",
+        "type": "AWS::DynamoDB::Table"
+      },
+      {
+        "logicalId": "KeyRotationPublicKeys505EB595",
+        "type": "AWS::DynamoDB::Table"
+      },
+      {
+        "logicalId": "KeyRotationRole0EC452CC",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "KeyRotationSchedulerF765E1CA",
+        "type": "AWS::Scheduler::Schedule"
+      },
+      {
+        "logicalId": "KeyRotationSchedulerRole770389ED",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "LogGroupKeyD49CF390",
+        "type": "AWS::KMS::Key"
+      },
+      {
+        "logicalId": "SealingKeyAlias2B4CE550",
+        "type": "AWS::KMS::Alias"
+      },
+      {
+        "logicalId": "SealingKeyD4EEC9D8",
+        "type": "AWS::KMS::Key"
+      }
+    ]
+  },
+  {
     "name": "frontdoor-production",
     "account": "367273783987",
     "region": "us-east-1",
@@ -450,6 +502,58 @@
     ]
   },
   {
+    "name": "frontdoor-production-sealing-keys",
+    "account": "367273783987",
+    "region": "eu-west-2",
+    "dependencies": [],
+    "resources": [
+      {
+        "logicalId": "KeyRotationFailedRuns9B762AFC",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "KeyRotationFunction96F96846",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "KeyRotationLogsLogGroupA2DE2F3C",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "KeyRotationPrivateKeysEF1A69CC",
+        "type": "AWS::DynamoDB::Table"
+      },
+      {
+        "logicalId": "KeyRotationPublicKeys505EB595",
+        "type": "AWS::DynamoDB::Table"
+      },
+      {
+        "logicalId": "KeyRotationRole0EC452CC",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "KeyRotationSchedulerF765E1CA",
+        "type": "AWS::Scheduler::Schedule"
+      },
+      {
+        "logicalId": "KeyRotationSchedulerRole770389ED",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "LogGroupKeyD49CF390",
+        "type": "AWS::KMS::Key"
+      },
+      {
+        "logicalId": "SealingKeyAlias2B4CE550",
+        "type": "AWS::KMS::Alias"
+      },
+      {
+        "logicalId": "SealingKeyD4EEC9D8",
+        "type": "AWS::KMS::Key"
+      }
+    ]
+  },
+  {
     "name": "frontdoor-staging",
     "account": "792037778504",
     "region": "us-east-1",
@@ -629,6 +733,58 @@
       {
         "logicalId": "OriginRequestLogsWritePolicy70FDC122",
         "type": "AWS::IAM::ManagedPolicy"
+      }
+    ]
+  },
+  {
+    "name": "frontdoor-staging-sealing-keys",
+    "account": "792037778504",
+    "region": "eu-west-2",
+    "dependencies": [],
+    "resources": [
+      {
+        "logicalId": "KeyRotationFailedRuns9B762AFC",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "KeyRotationFunction96F96846",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "KeyRotationLogsLogGroupA2DE2F3C",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "KeyRotationPrivateKeysEF1A69CC",
+        "type": "AWS::DynamoDB::Table"
+      },
+      {
+        "logicalId": "KeyRotationPublicKeys505EB595",
+        "type": "AWS::DynamoDB::Table"
+      },
+      {
+        "logicalId": "KeyRotationRole0EC452CC",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "KeyRotationSchedulerF765E1CA",
+        "type": "AWS::Scheduler::Schedule"
+      },
+      {
+        "logicalId": "KeyRotationSchedulerRole770389ED",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "LogGroupKeyD49CF390",
+        "type": "AWS::KMS::Key"
+      },
+      {
+        "logicalId": "SealingKeyAlias2B4CE550",
+        "type": "AWS::KMS::Alias"
+      },
+      {
+        "logicalId": "SealingKeyD4EEC9D8",
+        "type": "AWS::KMS::Key"
       }
     ]
   },

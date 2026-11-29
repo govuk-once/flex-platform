@@ -43,7 +43,7 @@ describe("bin/deploy-waves.ts", () => {
           {
             account: "100000000002",
             stacks:
-              "frontdoor-sandbox-caller-token-keys frontdoor-sandbox-edge-logs-eu-west-2",
+              "frontdoor-sandbox-caller-token-keys frontdoor-sandbox-edge-logs-eu-west-2 frontdoor-sandbox-sealing-keys",
           },
           {
             account: "100000000003",
