@@ -23,8 +23,8 @@ import Diagram from "./Diagram.astro";
       shared-release writes. The domain account deploys each gateway's stack, which depends on the
       network's stack, and each domain's stack, which depends on the network's stack and the
       domain account's stack. In wave 3, the frontdoor account deploys frontdoor-environment, in
-      us-east-1, which depends on the edge logs stack, the caller token's stack and every domain
-      stack. Nothing depends on the sealing keys' stack.
+      us-east-1, which depends on the edge logs stack, the caller token's stack, the sealing keys'
+      stack and every domain stack.
     </desc>
     <defs>
       <marker
@@ -106,6 +106,7 @@ import Diagram from "./Diagram.astro";
     <polyline class="flow" points="484,424 484,482 652,482"></polyline>
     <text class="note" x="494" y="474">every domain stack</text>
 
+    <line class="flow" x1="758" y1="268" x2="758" y2="454"></line>
     <line class="bus" x1="862" y1="174" x2="876" y2="174"></line>
     <polyline class="flow" points="862,106 876,106 876,482 864,482"></polyline>
   </svg>

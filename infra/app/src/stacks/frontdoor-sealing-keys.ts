@@ -1,14 +1,21 @@
 import {
+  JWKS_ORIGIN_HOST_PARAMETER,
+  JwksFunction,
+  jwksOriginHostWriterLogGroupName,
+  jwksRoleName,
   KeyRotation,
   keyRotationRoleName,
+  publicKeysTableName,
   WrappingKey,
   wrappingKeyAliasName,
 } from "@repo/frontdoor-infra";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
+import { CrossRegionParameters } from "@repo/infra-constructs";
 import { Stack } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 
 import type { EnvironmentConfig } from "../config/types.ts";
+import { FRONTDOOR_REGION } from "./frontdoor.ts";
 
 /** The kind of key this stack holds, which names its KMS key, its tables and key rotation. */
 const SEALING_KIND = "sealing";
@@ -20,12 +27,15 @@ export function frontdoorSealingKeysStackName(
 }
 
 /**
- * The sealing keys: the KMS key that wraps their private keys, and key rotation, which makes the
- * keys under it and keeps them in its two tables. One stack, in the frontdoor account, in the
- * region the platform's keys are kept in.
+ * The sealing keys: the KMS key that wraps their private keys, key rotation, which makes the keys
+ * under it and keeps them in its two tables, and the JWKS function, which publishes the public
+ * keys. One stack, in the frontdoor account, in the region the platform's keys are kept in.
  *
- * Nothing reads the keys yet: no role may decrypt with the KMS key, and neither table has a
- * reader.
+ * Nothing decrypts with the keys yet: no role may decrypt with the KMS key, and no role reads the
+ * private keys. The public keys' one reader is the JWKS function's role.
+ *
+ * AWS generates the host of the function's URL here, and the distribution is in us-east-1, so the
+ * stack writes the host to a parameter there for the frontdoor's stack to read.
  *
  * Protected from deletion, and the key and the tables are retained: without them, nothing sealed
  * to a key they hold could ever be opened.
@@ -42,7 +52,8 @@ export class FrontdoorSealingKeysStack extends Stack {
     });
 
     const { account } = environment.frontdoor;
-    // By the name the role is created with, below: a policy names a role, never refers to it.
+    // By the names the roles are created with, both below: a policy names a role, never refers
+    // to it.
     const roleArn = (name: string) => `arn:aws:iam::${account}:role/${name}`;
 
     new WrappingKey(this, "SealingKey", {
@@ -58,7 +69,18 @@ export class FrontdoorSealingKeysStack extends Stack {
       kind: SEALING_KIND,
       keyAlias: wrappingKeyAliasName(environment.name, SEALING_KIND),
       privateKeyReaderRoleArns: [],
-      publicKeyReaderRoleArns: [],
+      publicKeyReaderRoleArns: [roleArn(jwksRoleName(environment.name))],
+    });
+    const jwks = new JwksFunction(this, "Jwks", {
+      environment: environment.name,
+      publicKeysTableName: publicKeysTableName(environment.name, SEALING_KIND),
+    });
+
+    new CrossRegionParameters(this, "CrossRegion", {
+      logGroupName: jwksOriginHostWriterLogGroupName(environment.name),
+      parameters: {
+        [FRONTDOOR_REGION]: { [JWKS_ORIGIN_HOST_PARAMETER]: jwks.urlHost },
+      },
     });
   }
 }

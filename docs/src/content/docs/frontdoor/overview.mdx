@@ -43,7 +43,10 @@ redirect. The distribution serves from CloudFront's edges in North America and E
 (`PriceClass_100`). It publishes CloudFront's additional metrics, which include the 401 rate and
 origin latency.
 
-It has one behaviour, for every path:
+It has two behaviours. One is for a single path, `/.well-known/jwks.json`, the public
+[sealing keys](/flex-platform/frontdoor/sealing-keys/#behind-cloudfront), which is cached and
+needs no token, so neither of the edge's functions runs for it. The other is for every other
+path:
 
 - **Every method reaches the CloudFront Function,** which refuses the ones the platform doesn't
   serve.
@@ -78,6 +81,9 @@ The policy also removes the headers Amazon API Gateway adds that name its intern
 `x-amz-apigw-id`, `x-amzn-trace-id` and API Gateway's `x-amzn-remapped-*` set. CloudFront refuses
 to remove `x-amzn-requestid`, so that one reaches the caller.
 
+The sealing keys' path has a policy of its own, with the same headers but `Cache-Control`, which
+[its function sets](/flex-platform/frontdoor/sealing-keys/#behind-cloudfront).
+
 ## WAF
 
 The web ACL, `frontdoor-<environment>-web-acl`, allows a request unless a rule blocks it. WAF
@@ -98,7 +104,8 @@ whole of every body that gets through.
 
 The per-token limit counts the header's exact value. That is why both edge functions accept a
 token in [one form only](/flex-platform/frontdoor/cloudfront-function/#one-form-per-token). A
-request without the header isn't counted per token, and the CloudFront Function refuses it.
+request without the header isn't counted per token, and the CloudFront Function refuses it. The
+one exception is the sealing keys' path, which needs no token.
 
 The 413 and the 429 have JSON bodies in the
 [shape of every rejection](/flex-platform/frontdoor/cloudfront-function/#rejections):
@@ -125,12 +132,13 @@ its stack is deleted.
 | `aws-waf-logs-frontdoor-<environment>-web-acl` | us-east-1 | WAF |
 | `/aws/cloudfront/function/frontdoor-<environment>-viewer-request` | us-east-1 | The CloudFront Function, from every edge |
 | `/flex/frontdoor/<environment>/origin-request` | eu-west-2 | Lambda@Edge |
+| `/flex/frontdoor/<environment>/jwks` | eu-west-2 | The [JWKS function](/flex-platform/frontdoor/sealing-keys/#the-function) |
 
 Each copy of Lambda@Edge writes in the region it ran in, to the group the function names. That
 group exists only in eu-west-2, in a stack of its own,
 `frontdoor-<environment>-edge-logs-eu-west-2`, and the role may write only there. So no copy creates a log group anywhere else, and **lines from
-copies that ran outside eu-west-2 are dropped.** The access logs and the CloudFront Function's
-lines still cover every request.
+copies that ran outside eu-west-2 are dropped.** The access logs still cover every request, and
+the CloudFront Function's lines cover every request it runs for.
 
 To write to a log group encrypted with a customer managed key, a writer needs that key as well as
 the log group:

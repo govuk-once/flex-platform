@@ -339,6 +339,9 @@ importers:
 
   frontdoor/infra:
     dependencies:
+      '@repo/frontdoor-jwks':
+        specifier: workspace:*
+        version: link:../jwks
       '@repo/frontdoor-key-rotation':
         specifier: workspace:*
         version: link:../key-rotation

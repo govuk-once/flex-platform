@@ -57,7 +57,7 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
       ORIGIN_REQUEST_LOG_REGION,
     );
     const callerTokenKeys = new FrontdoorCallerTokenKeysStack(app, environment);
-    new FrontdoorSealingKeysStack(app, environment);
+    const sealingKeys = new FrontdoorSealingKeysStack(app, environment);
     const frontdoor = new FrontdoorStack(
       app,
       environment,
@@ -72,6 +72,11 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
     frontdoor.addStackDependency(
       callerTokenKeys,
       "The edge signs the caller token with the key key rotation makes, and decrypts it with the signing key.",
+    );
+
+    frontdoor.addStackDependency(
+      sealingKeys,
+      "The distribution reads the host of the JWKS function's URL from SSM, where the sealing keys stack writes it.",
     );
 
     for (const domainAccount of environment.domainAccounts) {

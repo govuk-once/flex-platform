@@ -1,6 +1,6 @@
 import { cdkApp } from "@repo/infra-constructs";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   domain,
@@ -11,12 +11,14 @@ import {
 import { buildApp } from "../build-app.ts";
 import type { HostedDomainConfig, StageConfig } from "../config/types.ts";
 import { selectTarget } from "../config/utils/select-target.ts";
+import { inventory } from "../inventory.ts";
 import { domainStackName } from "./domain.ts";
 import {
   domainRoutes,
   FrontdoorStack,
   frontdoorStackName,
 } from "./frontdoor.ts";
+import { frontdoorSealingKeysStackName } from "./frontdoor-sealing-keys.ts";
 
 const PROD = FIXTURE_STAGES[2];
 const [DEV] = PROD.environments;
@@ -90,14 +92,66 @@ describe("FrontdoorStack", () => {
       RoleName: `frontdoor-${DEV.name}-edge`,
     });
 
-    // The one parameter is CDK's bootstrap check, not a value read from an account. The one
+    // One parameter is CDK's bootstrap check, and the other the one value AWS generates in
+    // another region, read from SSM when the stack deploys: neither is read at synth. The one
     // output is the name CloudFront gives the distribution, which nothing can derive.
     const { Parameters, Outputs } = template.toJSON() as {
       Parameters?: Record<string, unknown>;
       Outputs?: Record<string, unknown>;
     };
-    expect(Object.keys(Parameters ?? {})).toEqual(["BootstrapVersion"]);
+    expect(
+      Object.keys(Parameters ?? {}).map((name) =>
+        name.startsWith("SsmParameterValue") ? "SsmParameterValue" : name,
+      ),
+    ).toEqual(["SsmParameterValue", "BootstrapVersion"]);
     expect(Object.keys(Outputs ?? {})).toEqual(["DistributionDomainName"]);
+  });
+
+  // No cross-stack reference: the sealing keys' stack is in another region, and an export would
+  // tie the two together.
+  it("reads the JWKS function's host from SSM in its own region, as the origin of the key set's path alone", () => {
+    const template = Template.fromStack(
+      new FrontdoorStack(cdkApp(), DEV, DEV.frontdoor.issuers),
+    );
+    const { Parameters } = template.toJSON() as {
+      Parameters: Record<string, { Type: string; Default?: string }>;
+    };
+    const [name, ...others] = Object.keys(Parameters).filter(
+      (key) => key !== "BootstrapVersion",
+    );
+    assert(name !== undefined);
+
+    expect(others).toEqual([]);
+    expect(Parameters[name]).toEqual({
+      Type: "AWS::SSM::Parameter::Value<String>",
+      Default: "/flex/cross-region/frontdoor/jwks-origin-host",
+    });
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        Origins: [
+          Match.objectLike({ Id: "default" }),
+          Match.objectLike({ Id: "jwks", DomainName: { Ref: name } }),
+        ],
+        DefaultCacheBehavior: Match.objectLike({ TargetOriginId: "default" }),
+        CacheBehaviors: [
+          Match.objectLike({
+            PathPattern: "/.well-known/jwks.json",
+            TargetOriginId: "jwks",
+          }),
+        ],
+      }),
+    });
+  });
+
+  it("deploys after the sealing keys' stack, which writes that host", () => {
+    const stacks = inventory(synthesizedStage(PROD));
+
+    for (const environment of PROD.environments) {
+      expect(
+        stacks.find(({ name }) => name === frontdoorStackName(environment))
+          ?.dependencies,
+      ).toContain(frontdoorSealingKeysStackName(environment));
+    }
   });
 
   // The CloudFront Function's code holds its issuers, as Lambda@Edge's bundle does.

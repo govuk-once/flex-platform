@@ -89,7 +89,8 @@
     "region": "us-east-1",
     "dependencies": [
       "frontdoor-development-caller-token-keys",
-      "frontdoor-development-edge-logs-eu-west-2"
+      "frontdoor-development-edge-logs-eu-west-2",
+      "frontdoor-development-sealing-keys"
     ],
     "resources": [
       {
@@ -143,6 +144,18 @@
       {
         "logicalId": "EdgeDistributionMonitoringSubscription5F8A9097",
         "type": "AWS::CloudFront::MonitoringSubscription"
+      },
+      {
+        "logicalId": "EdgeJwksCache95E2167E",
+        "type": "AWS::CloudFront::CachePolicy"
+      },
+      {
+        "logicalId": "EdgeJwksOriginAccessControlD8D05544",
+        "type": "AWS::CloudFront::OriginAccessControl"
+      },
+      {
+        "logicalId": "EdgeJwksResponseHeadersPolicyE221D566",
+        "type": "AWS::CloudFront::ResponseHeadersPolicy"
       },
       {
         "logicalId": "EdgeOriginRequest16780D45",
@@ -273,6 +286,46 @@
     "dependencies": [],
     "resources": [
       {
+        "logicalId": "AWS679f53fac002430cb0da5b7982bd22872D164C4C",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "CrossRegionLogsLogGroup9D681D96",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "CrossRegionRole8F289DB2",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "CrossRegionuseast1frontdoorjwksoriginhostB07380B1",
+        "type": "Custom::CrossRegionParameter"
+      },
+      {
+        "logicalId": "JwksFunctionEE348678",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "JwksFunctionFunctionUrl542B4BC1",
+        "type": "AWS::Lambda::Url"
+      },
+      {
+        "logicalId": "JwksFunctionInvokeFromCloudFront15672AAC",
+        "type": "AWS::Lambda::Permission"
+      },
+      {
+        "logicalId": "JwksFunctionInvokeUrlFromCloudFront02692181",
+        "type": "AWS::Lambda::Permission"
+      },
+      {
+        "logicalId": "JwksLogsLogGroupE62001BC",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "JwksRole2A20B453",
+        "type": "AWS::IAM::Role"
+      },
+      {
         "logicalId": "KeyRotationFailedRuns9B762AFC",
         "type": "AWS::CloudWatch::Alarm"
       },
@@ -324,7 +377,8 @@
     "region": "us-east-1",
     "dependencies": [
       "frontdoor-production-caller-token-keys",
-      "frontdoor-production-edge-logs-eu-west-2"
+      "frontdoor-production-edge-logs-eu-west-2",
+      "frontdoor-production-sealing-keys"
     ],
     "resources": [
       {
@@ -378,6 +432,18 @@
       {
         "logicalId": "EdgeDistributionMonitoringSubscription5F8A9097",
         "type": "AWS::CloudFront::MonitoringSubscription"
+      },
+      {
+        "logicalId": "EdgeJwksCache95E2167E",
+        "type": "AWS::CloudFront::CachePolicy"
+      },
+      {
+        "logicalId": "EdgeJwksOriginAccessControlD8D05544",
+        "type": "AWS::CloudFront::OriginAccessControl"
+      },
+      {
+        "logicalId": "EdgeJwksResponseHeadersPolicyE221D566",
+        "type": "AWS::CloudFront::ResponseHeadersPolicy"
       },
       {
         "logicalId": "EdgeOriginRequest16780D45",
@@ -508,6 +574,46 @@
     "dependencies": [],
     "resources": [
       {
+        "logicalId": "AWS679f53fac002430cb0da5b7982bd22872D164C4C",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "CrossRegionLogsLogGroup9D681D96",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "CrossRegionRole8F289DB2",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "CrossRegionuseast1frontdoorjwksoriginhostB07380B1",
+        "type": "Custom::CrossRegionParameter"
+      },
+      {
+        "logicalId": "JwksFunctionEE348678",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "JwksFunctionFunctionUrl542B4BC1",
+        "type": "AWS::Lambda::Url"
+      },
+      {
+        "logicalId": "JwksFunctionInvokeFromCloudFront15672AAC",
+        "type": "AWS::Lambda::Permission"
+      },
+      {
+        "logicalId": "JwksFunctionInvokeUrlFromCloudFront02692181",
+        "type": "AWS::Lambda::Permission"
+      },
+      {
+        "logicalId": "JwksLogsLogGroupE62001BC",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "JwksRole2A20B453",
+        "type": "AWS::IAM::Role"
+      },
+      {
         "logicalId": "KeyRotationFailedRuns9B762AFC",
         "type": "AWS::CloudWatch::Alarm"
       },
@@ -559,7 +665,8 @@
     "region": "us-east-1",
     "dependencies": [
       "frontdoor-staging-caller-token-keys",
-      "frontdoor-staging-edge-logs-eu-west-2"
+      "frontdoor-staging-edge-logs-eu-west-2",
+      "frontdoor-staging-sealing-keys"
     ],
     "resources": [
       {
@@ -613,6 +720,18 @@
       {
         "logicalId": "EdgeDistributionMonitoringSubscription5F8A9097",
         "type": "AWS::CloudFront::MonitoringSubscription"
+      },
+      {
+        "logicalId": "EdgeJwksCache95E2167E",
+        "type": "AWS::CloudFront::CachePolicy"
+      },
+      {
+        "logicalId": "EdgeJwksOriginAccessControlD8D05544",
+        "type": "AWS::CloudFront::OriginAccessControl"
+      },
+      {
+        "logicalId": "EdgeJwksResponseHeadersPolicyE221D566",
+        "type": "AWS::CloudFront::ResponseHeadersPolicy"
       },
       {
         "logicalId": "EdgeOriginRequest16780D45",
@@ -742,6 +861,46 @@
     "region": "eu-west-2",
     "dependencies": [],
     "resources": [
+      {
+        "logicalId": "AWS679f53fac002430cb0da5b7982bd22872D164C4C",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "CrossRegionLogsLogGroup9D681D96",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "CrossRegionRole8F289DB2",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "CrossRegionuseast1frontdoorjwksoriginhostB07380B1",
+        "type": "Custom::CrossRegionParameter"
+      },
+      {
+        "logicalId": "JwksFunctionEE348678",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "JwksFunctionFunctionUrl542B4BC1",
+        "type": "AWS::Lambda::Url"
+      },
+      {
+        "logicalId": "JwksFunctionInvokeFromCloudFront15672AAC",
+        "type": "AWS::Lambda::Permission"
+      },
+      {
+        "logicalId": "JwksFunctionInvokeUrlFromCloudFront02692181",
+        "type": "AWS::Lambda::Permission"
+      },
+      {
+        "logicalId": "JwksLogsLogGroupE62001BC",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "JwksRole2A20B453",
+        "type": "AWS::IAM::Role"
+      },
       {
         "logicalId": "KeyRotationFailedRuns9B762AFC",
         "type": "AWS::CloudWatch::Alarm"

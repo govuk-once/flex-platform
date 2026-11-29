@@ -21,6 +21,7 @@ const PROD = FIXTURE_STAGES[2];
 const [DEV] = PROD.environments;
 const { account: ACCOUNT } = DEV.frontdoor;
 const ROTATION_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-${DEV.name}-sealing-key-rotation`;
+const JWKS_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-${DEV.name}-jwks`;
 const table = (name: string) =>
   `arn:aws:dynamodb:eu-west-2:${ACCOUNT}:table/frontdoor-${DEV.name}-sealing-${name}-keys`;
 
@@ -76,7 +77,7 @@ describe("FrontdoorSealingKeysStack", () => {
     expect(SIGNING_KEY_REGION).toBe("eu-west-2");
   });
 
-  // Nothing waits on it.
+  // The frontdoor's stack reads the host this one writes, and nothing else waits on it.
   it.each(
     [...FIXTURE_STAGES, ...STAGES].map((stage) => [stage.name, stage] as const),
   )(
@@ -117,7 +118,11 @@ describe("FrontdoorSealingKeysStack", () => {
           without.findIndex((wave) => wave.includes(frontdoor)),
         );
         for (const stack of stacks) {
-          expect(stack.dependencies).not.toContain(name);
+          if (stack.name === frontdoor) {
+            expect(stack.dependencies).toContain(name);
+          } else {
+            expect(stack.dependencies).not.toContain(name);
+          }
         }
       }
     },
@@ -191,60 +196,115 @@ describe("FrontdoorSealingKeysStack", () => {
     template.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
   });
 
-  it.each(["private", "public"])(
-    "keeps the %s keys where key rotation alone reads them, retained",
-    (name) => {
-      const template = Template.fromStack(build());
-      const resource = [table(name), `${table(name)}/index/*`];
+  it("keeps the private keys where key rotation alone reads them, retained", () => {
+    const template = Template.fromStack(build());
+    const resource = [table("private"), `${table("private")}/index/*`];
 
-      template.hasResource("AWS::DynamoDB::Table", {
-        Properties: {
-          TableName: `frontdoor-${DEV.name}-sealing-${name}-keys`,
-          DeletionProtectionEnabled: true,
-          PointInTimeRecoverySpecification: {
-            PointInTimeRecoveryEnabled: true,
-          },
-          // No statement admits anyone: rotation's own policy is all that reads them.
-          ResourcePolicy: {
-            PolicyDocument: {
-              Statement: [
-                {
-                  Sid: "DenyOthersAllButManagingTheTable",
-                  Effect: "Deny",
-                  Principal: { AWS: "*" },
-                  NotAction: [...TABLE_MANAGEMENT_ACTIONS],
-                  Resource: resource,
-                  Condition: {
-                    ArnNotLike: { "aws:PrincipalArn": [ROTATION_ROLE] },
-                  },
+    template.hasResource("AWS::DynamoDB::Table", {
+      Properties: {
+        TableName: `frontdoor-${DEV.name}-sealing-private-keys`,
+        DeletionProtectionEnabled: true,
+        PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+        // No statement admits anyone: rotation's own policy is all that reads them.
+        ResourcePolicy: {
+          PolicyDocument: {
+            Statement: [
+              {
+                Sid: "DenyOthersAllButManagingTheTable",
+                Effect: "Deny",
+                Principal: { AWS: "*" },
+                NotAction: [...TABLE_MANAGEMENT_ACTIONS],
+                Resource: resource,
+                Condition: {
+                  ArnNotLike: { "aws:PrincipalArn": [ROTATION_ROLE] },
                 },
-                {
-                  Sid: "DenyKeyRotationAllButItsWork",
-                  Effect: "Deny",
-                  Principal: { AWS: "*" },
-                  NotAction: [
-                    "dynamodb:DeleteItem",
-                    "dynamodb:PutItem",
-                    "dynamodb:Scan",
-                  ],
-                  Resource: resource,
-                  Condition: {
-                    ArnLike: { "aws:PrincipalArn": [ROTATION_ROLE] },
-                  },
-                },
-              ],
-              Version: "2012-10-17",
-            },
+              },
+              {
+                Sid: "DenyKeyRotationAllButItsWork",
+                Effect: "Deny",
+                Principal: { AWS: "*" },
+                NotAction: [
+                  "dynamodb:DeleteItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:Scan",
+                ],
+                Resource: resource,
+                Condition: { ArnLike: { "aws:PrincipalArn": [ROTATION_ROLE] } },
+              },
+            ],
+            Version: "2012-10-17",
           },
         },
-        DeletionPolicy: "Retain",
-        UpdateReplacePolicy: "Retain",
-      });
-      // No other account is named anywhere in the stack.
-      const accounts = JSON.stringify(template.toJSON()).match(/\b\d{12}\b/g);
-      expect(new Set(accounts)).toEqual(new Set([ACCOUNT]));
-    },
-  );
+      },
+      DeletionPolicy: "Retain",
+      UpdateReplacePolicy: "Retain",
+    });
+  });
+
+  it("lets the JWKS function's role alone, named exactly, scan the public keys, and do nothing else to them", () => {
+    const template = Template.fromStack(build());
+    const resource = [table("public"), `${table("public")}/index/*`];
+
+    expect(JWKS_ROLE).not.toMatch(/[*?]/);
+    template.hasResource("AWS::DynamoDB::Table", {
+      Properties: {
+        TableName: `frontdoor-${DEV.name}-sealing-public-keys`,
+        DeletionProtectionEnabled: true,
+        ResourcePolicy: {
+          PolicyDocument: {
+            Statement: [
+              {
+                Sid: "AllowItsReadersToScan",
+                Effect: "Allow",
+                Principal: { AWS: `arn:aws:iam::${ACCOUNT}:root` },
+                Action: "dynamodb:Scan",
+                Resource: table("public"),
+                Condition: { ArnLike: { "aws:PrincipalArn": [JWKS_ROLE] } },
+              },
+              {
+                Sid: "DenyOthersAllButManagingTheTable",
+                Effect: "Deny",
+                Principal: { AWS: "*" },
+                NotAction: [...TABLE_MANAGEMENT_ACTIONS],
+                Resource: resource,
+                Condition: {
+                  ArnNotLike: {
+                    "aws:PrincipalArn": [JWKS_ROLE, ROTATION_ROLE],
+                  },
+                },
+              },
+              {
+                Sid: "DenyKeyRotationAllButItsWork",
+                Effect: "Deny",
+                Principal: { AWS: "*" },
+                NotAction: [
+                  "dynamodb:DeleteItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:Scan",
+                ],
+                Resource: resource,
+                Condition: { ArnLike: { "aws:PrincipalArn": [ROTATION_ROLE] } },
+              },
+              {
+                Sid: "DenyReadersAllButItsWork",
+                Effect: "Deny",
+                Principal: { AWS: "*" },
+                NotAction: "dynamodb:Scan",
+                Resource: resource,
+                Condition: { ArnLike: { "aws:PrincipalArn": [JWKS_ROLE] } },
+              },
+            ],
+            Version: "2012-10-17",
+          },
+        },
+      },
+      DeletionPolicy: "Retain",
+      UpdateReplacePolicy: "Retain",
+    });
+    // No other account is named anywhere in the stack.
+    const accounts = JSON.stringify(template.toJSON()).match(/\b\d{12}\b/g);
+    expect(new Set(accounts)).toEqual(new Set([ACCOUNT]));
+  });
 
   it("runs the kind's own key rotation, with its schedule, alarm and log group, each named for the kind", () => {
     const template = Template.fromStack(build());
@@ -302,7 +362,7 @@ describe("FrontdoorSealingKeysStack", () => {
   });
 
   // The function's code as CDK staged it for upload, found by the key the function names.
-  it("builds key rotation with the sealing keys' policy, KMS key and tables", () => {
+  it("builds each function with the sealing keys' tables, and key rotation with their policy and KMS key", () => {
     const app = cdkApp();
     const template = Template.fromStack(
       new FrontdoorSealingKeysStack(app, DEV),
@@ -321,6 +381,9 @@ describe("FrontdoorSealingKeysStack", () => {
       );
     };
 
+    expect(code(`frontdoor-${DEV.name}-jwks`)).toContain(
+      `publicKeysTable: "frontdoor-${DEV.name}-sealing-public-keys"`,
+    );
     const rotation = code(`frontdoor-${DEV.name}-sealing-key-rotation`);
     expect(rotation).toContain('keyPairSpec: "RSA_4096"');
     expect(rotation).toContain('purpose: "flex-sealing"');
@@ -334,6 +397,69 @@ describe("FrontdoorSealingKeysStack", () => {
     expect(rotation).toContain(
       `publicKeysTable: "frontdoor-${DEV.name}-sealing-public-keys"`,
     );
+  });
+
+  it("holds the JWKS function, whose role may scan the public keys and write its logs, and nothing else", () => {
+    const template = Template.fromStack(build());
+
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: `frontdoor-${DEV.name}-jwks`,
+      LoggingConfig: { LogGroup: { Ref: Match.stringLikeRegexp("^JwksLogs") } },
+    });
+    template.hasResourceProperties("AWS::Logs::LogGroup", {
+      LogGroupName: `/flex/frontdoor/${DEV.name}/jwks`,
+      RetentionInDays: 365,
+    });
+
+    const statements = roleStatements(template, `frontdoor-${DEV.name}-jwks`);
+    expect(actionsOf(statements)).toEqual([
+      "dynamodb:Scan",
+      "kms:Encrypt",
+      "kms:GenerateDataKey*",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]);
+    expect(
+      statements.filter(({ Action }) => Action === "dynamodb:Scan"),
+    ).toEqual([
+      { Effect: "Allow", Action: "dynamodb:Scan", Resource: table("public") },
+    ]);
+    // The key it may use is its log group's, through CloudWatch Logs, never the sealing keys'.
+    expect(
+      statements.filter(({ Action }) =>
+        JSON.stringify(Action).includes("kms:"),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        Resource: {
+          "Fn::GetAtt": [expect.stringMatching(/^LogGroupKey/), "Arn"],
+        },
+        Condition: expect.objectContaining({
+          StringEquals: { "kms:ViaService": "logs.eu-west-2.amazonaws.com" },
+        }) as unknown,
+      }),
+    ]);
+  });
+
+  it("gives the function a URL only CloudFront may call, and writes its host to us-east-1 for the distribution", () => {
+    const template = Template.fromStack(build());
+
+    template.resourceCountIs("AWS::Lambda::Url", 1);
+    template.hasResourceProperties("AWS::Lambda::Url", { AuthType: "AWS_IAM" });
+    const [urlId] = Object.keys(template.findResources("AWS::Lambda::Url"));
+    const writers = Object.values(
+      template.findResources("Custom::CrossRegionParameter"),
+    );
+    expect(writers).toHaveLength(1);
+    const create = JSON.stringify(
+      (writers[0]?.Properties as { Create: unknown }).Create,
+    );
+    expect(create).toContain("/flex/cross-region/frontdoor/jwks-origin-host");
+    expect(create).toContain("us-east-1");
+    expect(create).toContain(urlId);
+    template.hasResourceProperties("AWS::Logs::LogGroup", {
+      LogGroupName: `/flex/frontdoor/${DEV.name}/jwks-origin-host-writer`,
+    });
   });
 
   it("holds nothing of the caller token's, and reads nothing back from a deployment", () => {

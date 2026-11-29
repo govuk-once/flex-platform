@@ -1,6 +1,7 @@
 import { domainHost } from "@repo/domain-infra";
 import {
   Edge,
+  JWKS_ORIGIN_HOST_PARAMETER,
   OriginRequestFunction,
   viewerRequestFunctionName,
 } from "@repo/frontdoor-infra";
@@ -9,6 +10,7 @@ import { buildViewerRequestFunction } from "@repo/frontdoor-viewer-request/build
 import { PlatformCloudFrontFunction } from "@repo/infra-constructs";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 import { CfnOutput, Stack } from "aws-cdk-lib";
+import { StringParameter } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 
 import type { EnvironmentConfig } from "../config/types.ts";
@@ -22,8 +24,10 @@ export function frontdoorStackName(environment: EnvironmentConfig): string {
 }
 
 /**
- * One environment's edge, in its frontdoor account, trusting the issuers `trustedIssuers` builds. Nothing it creates is exposed: another stack
- * that reached in would take a dependency on this one.
+ * One environment's edge, in its frontdoor account, trusting the issuers `trustedIssuers` builds.
+ * It reads the host of the JWKS function's URL from the parameter the sealing keys' stack writes
+ * in this region. Nothing it creates is exposed: another stack that reached in would take a
+ * dependency on this one.
  */
 export class FrontdoorStack extends Stack {
   constructor(
@@ -64,6 +68,10 @@ export class FrontdoorStack extends Stack {
       },
       viewerRequestFunction: viewerRequest.function,
       originRequestFunction: originRequest.version,
+      jwksOriginHost: StringParameter.valueForStringParameter(
+        this,
+        JWKS_ORIGIN_HOST_PARAMETER,
+      ),
     });
 
     // The one value nothing can derive: CloudFront names the distribution.

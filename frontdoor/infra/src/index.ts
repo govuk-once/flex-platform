@@ -1,7 +1,11 @@
 export { Edge } from "./edge.ts";
+export { JwksFunction } from "./jwks-function.ts";
 export { KeyRotation } from "./key-rotation.ts";
 export {
   edgeRoleName,
+  JWKS_ORIGIN_HOST_PARAMETER,
+  jwksOriginHostWriterLogGroupName,
+  jwksRoleName,
   keyRotationRoleName,
   ORIGIN_REQUEST_LOG_REGION,
   publicKeysTableName,

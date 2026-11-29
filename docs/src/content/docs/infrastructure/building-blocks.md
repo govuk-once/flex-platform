@@ -23,6 +23,8 @@ host.
   `--force` after the value changes.
 
 `shared-management` reads the host of the pipeline API's function URL this way.
+`frontdoor-<environment>` reads the host of the
+[JWKS function's](/flex-platform/frontdoor/sealing-keys/#behind-cloudfront) URL the same way.
 
 CloudFormation holds the custom resource, not the parameter. So these parameters are the one
 thing the stacks create that the [inventory](/flex-platform/infrastructure/checks-and-tests/#tests) doesn't list. Each is under
