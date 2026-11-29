@@ -2,10 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   accessLogsName,
+  DISTRIBUTION_ID_PARAMETER,
+  distributionIdWriterLogGroupName,
   edgeRoleName,
   JWKS_ORIGIN_HOST_PARAMETER,
   jwksCachePolicyName,
   jwksFunctionName,
+  jwksInvalidationAlarmName,
+  jwksInvalidationFunctionName,
+  jwksInvalidationLogGroupName,
+  jwksInvalidationPolicyName,
+  jwksInvalidationRoleName,
   jwksLogGroupName,
   jwksOriginAccessControlName,
   jwksOriginHostWriterLogGroupName,
@@ -82,6 +89,30 @@ describe("names", () => {
     );
     expect(jwksOriginHostWriterLogGroupName("sandbox")).toBe(
       "/flex/frontdoor/sandbox/jwks-origin-host-writer",
+    );
+  });
+
+  it("name the JWKS invalidation function, what lets it invalidate, and where the distribution's ID is written", () => {
+    expect(jwksInvalidationFunctionName("sandbox")).toBe(
+      "frontdoor-sandbox-jwks-invalidation",
+    );
+    expect(jwksInvalidationRoleName("sandbox")).toBe(
+      "frontdoor-sandbox-jwks-invalidation",
+    );
+    expect(jwksInvalidationLogGroupName("sandbox")).toBe(
+      "/flex/frontdoor/sandbox/jwks-invalidation",
+    );
+    expect(jwksInvalidationAlarmName("sandbox")).toBe(
+      "frontdoor-sandbox-jwks-invalidation-failed",
+    );
+    expect(jwksInvalidationPolicyName("sandbox")).toBe(
+      "frontdoor-sandbox-jwks-invalidation",
+    );
+    expect(DISTRIBUTION_ID_PARAMETER).toBe(
+      "/flex/cross-region/frontdoor/distribution-id",
+    );
+    expect(distributionIdWriterLogGroupName("sandbox")).toBe(
+      "/flex/frontdoor/sandbox/distribution-id-writer",
     );
   });
 

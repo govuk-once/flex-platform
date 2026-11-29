@@ -15,7 +15,12 @@ import {
   ComparisonOperator,
   TreatMissingData,
 } from "aws-cdk-lib/aws-cloudwatch";
-import { AttributeType, BillingMode, Table } from "aws-cdk-lib/aws-dynamodb";
+import {
+  AttributeType,
+  BillingMode,
+  StreamViewType,
+  Table,
+} from "aws-cdk-lib/aws-dynamodb";
 import {
   AccountPrincipal,
   Effect,
@@ -71,6 +76,11 @@ export interface KeyRotationProps {
    * wildcard: in each account, a pattern every reader's role matches.
    */
   readonly publicKeyReaderRoleArns: readonly string[];
+  /**
+   * Whether the public keys table has a stream, for a function that acts when the keys change.
+   * It carries each changed item's key ID and nothing else of the item, so it is no way to one.
+   */
+  readonly publicKeysStream?: boolean;
 }
 
 /**
@@ -119,6 +129,7 @@ export class KeyRotation extends Construct {
       id: string,
       tableName: string,
       readerRoleArns: readonly string[],
+      stream = false,
     ) => {
       const readers = sortedNames(new Set(readerRoleArns));
       // By name, since the policy is part of the table, which can't name its own ARN.
@@ -147,6 +158,7 @@ export class KeyRotation extends Construct {
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
         deletionProtection: true,
         removalPolicy: RemovalPolicy.RETAIN,
+        ...(stream && { stream: StreamViewType.KEYS_ONLY }),
         resourcePolicy: tablePolicy({
           tableArn: arn,
           roles: [
@@ -172,6 +184,7 @@ export class KeyRotation extends Construct {
       "PublicKeys",
       publicKeysTable,
       props.publicKeyReaderRoleArns,
+      props.publicKeysStream,
     );
 
     const kmsKey = stack.formatArn({

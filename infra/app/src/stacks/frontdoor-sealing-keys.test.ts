@@ -462,6 +462,73 @@ describe("FrontdoorSealingKeysStack", () => {
     });
   });
 
+  it("holds the JWKS invalidation function, which the public keys' stream invokes, and whose role reads that stream and the distribution's ID", () => {
+    const template = Template.fromStack(build());
+    const [tableId] = Object.keys(
+      template.findResources("AWS::DynamoDB::Table", {
+        Properties: { TableName: `frontdoor-${DEV.name}-sealing-public-keys` },
+      }),
+    );
+    assert(tableId !== undefined);
+    const stream = { "Fn::GetAtt": [tableId, "StreamArn"] };
+
+    // Key IDs alone: the stream is no way to an item.
+    template.hasResourceProperties("AWS::DynamoDB::Table", {
+      TableName: `frontdoor-${DEV.name}-sealing-public-keys`,
+      StreamSpecification: { StreamViewType: "KEYS_ONLY" },
+    });
+    template.hasResourceProperties("AWS::DynamoDB::Table", {
+      TableName: `frontdoor-${DEV.name}-sealing-private-keys`,
+      StreamSpecification: Match.absent(),
+    });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: `frontdoor-${DEV.name}-jwks-invalidation`,
+    });
+    template.resourceCountIs("AWS::Lambda::EventSourceMapping", 1);
+    template.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
+      EventSourceArn: stream,
+      MaximumRecordAgeInSeconds: 3600,
+    });
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: `frontdoor-${DEV.name}-jwks-invalidation-failed`,
+    });
+    template.hasResourceProperties("AWS::Logs::LogGroup", {
+      LogGroupName: `/flex/frontdoor/${DEV.name}/jwks-invalidation`,
+      RetentionInDays: 365,
+    });
+
+    const statements = roleStatements(
+      template,
+      `frontdoor-${DEV.name}-jwks-invalidation`,
+    );
+    // No invalidation: the distribution's stack grants it, naming the distribution.
+    expect(actionsOf(statements)).toEqual([
+      "dynamodb:DescribeStream",
+      "dynamodb:GetRecords",
+      "dynamodb:GetShardIterator",
+      "dynamodb:ListStreams",
+      "kms:Encrypt",
+      "kms:GenerateDataKey*",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "ssm:GetParameter",
+    ]);
+    expect(
+      statements.filter(({ Action }) => Action === "ssm:GetParameter"),
+    ).toEqual([
+      {
+        Effect: "Allow",
+        Action: "ssm:GetParameter",
+        Resource: `arn:aws:ssm:eu-west-2:${ACCOUNT}:parameter/flex/cross-region/frontdoor/distribution-id`,
+      },
+    ]);
+    expect(
+      statements.filter(({ Action }) =>
+        JSON.stringify(Action).includes("dynamodb:GetRecords"),
+      ),
+    ).toEqual([expect.objectContaining({ Resource: stream })]);
+  });
+
   it("holds nothing of the caller token's, and reads nothing back from a deployment", () => {
     const template = Template.fromStack(build());
     const text = JSON.stringify(template.toJSON());

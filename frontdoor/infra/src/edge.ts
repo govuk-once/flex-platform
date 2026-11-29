@@ -28,6 +28,7 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
+import { Effect, Policy, PolicyStatement, Role } from "aws-cdk-lib/aws-iam";
 import type { IVersion, Version } from "aws-cdk-lib/aws-lambda";
 import type { LogGroup } from "aws-cdk-lib/aws-logs";
 import { HostedZone, type HostedZoneAttributes } from "aws-cdk-lib/aws-route53";
@@ -37,6 +38,8 @@ import { Construct } from "constructs";
 import {
   accessLogsName,
   jwksCachePolicyName,
+  jwksInvalidationPolicyName,
+  jwksInvalidationRoleName,
   jwksOriginAccessControlName,
   jwksResponseHeadersPolicyName,
   responseHeadersPolicyName,
@@ -96,6 +99,10 @@ export interface EdgeProps {
  * One path has a behaviour of its own: the public key set, which the JWKS function answers and
  * CloudFront caches. It needs no token, so neither of the edge's functions runs for it. Every
  * other path is the default behaviour's.
+ *
+ * The JWKS invalidation function has CloudFront drop its copies of the key set. Its role is in
+ * another stack, and the edge attaches a policy to it by its name, so the policy can name this
+ * distribution exactly.
  */
 export class Edge extends Construct {
   public readonly webAcl: CloudFrontWebAcl;
@@ -105,6 +112,8 @@ export class Edge extends Construct {
   /** Where CloudFront delivers its standard access logs. */
   public readonly accessLogGroup: LogGroup;
   public readonly distribution: Distribution;
+  /** Lets the JWKS invalidation function's role create invalidations on this distribution. */
+  public readonly jwksInvalidationPolicy: Policy;
   /** The URL the app calls. */
   public readonly url: string;
 
@@ -258,6 +267,25 @@ export class Edge extends Construct {
         "The S3 origin is an empty bucket that resolves for Lambda@Edge, and must refuse every request: origin access control would let CloudFront read it, and would replace the caller's Authorization header with a signature.",
     });
     apexAliases(this, zone, domainName, this.distribution);
+
+    // IAM holds an invalidation to a distribution, never to a path: the function names the path.
+    this.jwksInvalidationPolicy = new Policy(this, "JwksInvalidation", {
+      policyName: jwksInvalidationPolicyName(props.environment),
+      statements: [
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ["cloudfront:CreateInvalidation"],
+          resources: [this.distribution.distributionArn],
+        }),
+      ],
+      roles: [
+        Role.fromRoleName(
+          this,
+          "JwksInvalidationRole",
+          jwksInvalidationRoleName(props.environment),
+        ),
+      ],
+    });
 
     this.url = `https://${domainName}`;
   }

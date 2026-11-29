@@ -143,6 +143,43 @@ describe("FrontdoorStack", () => {
     });
   });
 
+  // The other way: the JWKS invalidation function is in the sealing keys' stack, which deploys
+  // first, so it reads the ID when it runs, and no stack depends on this one for it.
+  it("writes the distribution's ID to eu-west-2 for the JWKS invalidation function, once its role may invalidate", () => {
+    const template = Template.fromStack(
+      new FrontdoorStack(cdkApp(), DEV, DEV.frontdoor.issuers),
+    );
+    const [distributionId] = Object.keys(
+      template.findResources("AWS::CloudFront::Distribution"),
+    );
+    const [policyId] = Object.keys(
+      template.findResources("AWS::IAM::Policy", {
+        Properties: {
+          PolicyName: `frontdoor-${DEV.name}-jwks-invalidation`,
+          Roles: [`frontdoor-${DEV.name}-jwks-invalidation`],
+        },
+      }),
+    );
+    assert(distributionId !== undefined);
+    assert(policyId !== undefined);
+
+    const writers = Object.values(
+      template.findResources("Custom::CrossRegionParameter"),
+    );
+    expect(writers).toHaveLength(1);
+    const [writer] = writers;
+    const create = JSON.stringify(
+      (writer?.Properties as { Create: unknown }).Create,
+    );
+    expect(create).toContain("/flex/cross-region/frontdoor/distribution-id");
+    expect(create).toContain("eu-west-2");
+    expect(create).toContain(distributionId);
+    expect(writer?.DependsOn).toContain(policyId);
+    template.hasResourceProperties("AWS::Logs::LogGroup", {
+      LogGroupName: `/flex/frontdoor/${DEV.name}/distribution-id-writer`,
+    });
+  });
+
   it("deploys after the sealing keys' stack, which writes that host", () => {
     const stacks = inventory(synthesizedStage(PROD));
 
