@@ -1,4 +1,3 @@
-import type { KeyKind } from "@repo/frontdoor-key-rotation";
 import {
   type OriginRequestConfig,
   SIGNING_REGION,
@@ -39,6 +38,7 @@ import {
 import { LogGroup } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 
+import type { KeyKind } from "./key-kinds.ts";
 import {
   edgeRoleName,
   ORIGIN_REQUEST_LOG_REGION,
@@ -47,7 +47,7 @@ import {
   originRequestLogsPolicyName,
   privateKeysTableName,
   pushIdSecretName,
-  signingKeyAliasName,
+  wrappingKeyAliasName,
 } from "./names.ts";
 
 /** The kind of key the edge signs the caller token with, whose tables it reads. */
@@ -135,7 +135,10 @@ export class OriginRequestFunction extends Construct {
         resources: [signingKey],
         conditions: {
           "ForAnyValue:StringEquals": {
-            "kms:ResourceAliases": signingKeyAliasName(environment),
+            "kms:ResourceAliases": wrappingKeyAliasName(
+              environment,
+              CALLER_TOKEN_KIND,
+            ),
           },
           StringEquals: {
             "kms:EncryptionContext:purpose": SIGNING_KEY_PURPOSE,

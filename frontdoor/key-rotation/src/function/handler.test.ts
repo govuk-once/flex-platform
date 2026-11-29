@@ -1,12 +1,12 @@
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
+import { POLICY } from "../../test/policy.ts";
 import { MemoryPorts } from "../../test/ports.ts";
 import { createHandler as createKindHandler } from "./handler.ts";
-import { CALLER_TOKEN_POLICY } from "./policy.ts";
 import type { RotationPorts } from "./rotation.ts";
 
 const createHandler = (ports: RotationPorts, now: () => Date) =>
-  createKindHandler(ports, CALLER_TOKEN_POLICY, now);
+  createKindHandler(ports, POLICY, now);
 
 const NOW = new Date("2026-11-06T12:00:00Z");
 

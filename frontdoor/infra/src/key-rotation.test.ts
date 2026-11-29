@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { buildKeyRotationFunction } from "@repo/frontdoor-key-rotation/build";
 import { TABLE_MANAGEMENT_ACTIONS } from "@repo/infra-constructs";
 import { sortedNames } from "@repo/utils/sorted-names";
+import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { stackIn } from "../test/helpers.ts";
+import { KEY_KINDS } from "./key-kinds.ts";
 import { KeyRotation, type KeyRotationProps } from "./key-rotation.ts";
 
 const ACCOUNT = "123456789012";
@@ -148,6 +154,34 @@ describe("KeyRotation", () => {
         AlarmActions: Match.absent(),
       },
     );
+  });
+
+  it("builds the function with its kind's policy, KMS key and tables, and no other kind's", () => {
+    const { stack } = build();
+    const template = Template.fromStack(stack);
+    const [resource] = Object.values(
+      template.findResources("AWS::Lambda::Function"),
+    );
+    const app = App.of(stack);
+    assert(app !== undefined);
+    // CDK stages the asset in the app's output directory, named by the hash its key carries.
+    const key = (resource?.Properties as { Code: { S3Key: string } }).Code
+      .S3Key;
+    const code = readFileSync(
+      path.join(app.outdir, `asset.${key.replace(/\.zip$/, "")}`, "index.js"),
+      "utf8",
+    );
+
+    expect(code).toBe(
+      buildKeyRotationFunction({
+        policy: KEY_KINDS["caller-token"].policy,
+        keyAlias: "alias/frontdoor-sandbox-caller-token",
+        privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
+        publicKeysTable: "frontdoor-sandbox-caller-token-public-keys",
+      }),
+    );
+    expect(code).toContain('purpose: "flex-caller-token"');
+    expect(code).not.toContain("flex-sealing");
   });
 
   it("makes key pairs only under the signing key, by alias, for the caller token's purpose", () => {
@@ -308,6 +342,82 @@ describe("KeyRotation", () => {
           },
         },
       ]),
+    });
+  });
+
+  it("names everything for its kind, and holds its role to the kind's key and purpose", () => {
+    const { stack } = build("eu-west-2", false, {
+      environment: "sandbox",
+      kind: "sealing",
+      keyAlias: "alias/frontdoor-sandbox-sealing",
+      privateKeyReaderRoleArns: [],
+      publicKeyReaderRoleArns: [
+        `arn:aws:iam::${ACCOUNT}:role/frontdoor-sandbox-jwks`,
+      ],
+    });
+    const template = Template.fromStack(stack);
+
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      FunctionName: "frontdoor-sandbox-sealing-key-rotation",
+      ReservedConcurrentExecutions: 1,
+    });
+    template.hasResourceProperties("AWS::Scheduler::Schedule", {
+      Name: "frontdoor-sandbox-sealing-key-rotation",
+      Description: "Runs the sealing key rotation",
+      ScheduleExpression: "rate(15 minutes)",
+    });
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: "frontdoor-sandbox-sealing-key-rotation-failed",
+      AlarmDescription: Match.stringLikeRegexp(
+        "^The sealing key rotation in sandbox failed .* See the sealing page ",
+      ),
+    });
+    template.hasResourceProperties("AWS::Logs::LogGroup", {
+      LogGroupName: "/flex/frontdoor/sandbox/sealing-key-rotation",
+    });
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "frontdoor-sandbox-sealing-key-rotation-schedule",
+    });
+    for (const table of ["private", "public"]) {
+      template.hasResourceProperties("AWS::DynamoDB::Table", {
+        TableName: `frontdoor-sandbox-sealing-${table}-keys`,
+      });
+    }
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "frontdoor-sandbox-sealing-key-rotation",
+      Policies: [
+        {
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              Match.objectLike({
+                Action: "kms:GenerateDataKeyPairWithoutPlaintext",
+                Condition: {
+                  "ForAnyValue:StringEquals": {
+                    "kms:ResourceAliases": "alias/frontdoor-sandbox-sealing",
+                  },
+                  StringEquals: {
+                    "kms:EncryptionContext:purpose": "flex-sealing",
+                  },
+                },
+              }),
+              Match.objectLike({
+                Action: ["kms:ReEncryptFrom", "kms:ReEncryptTo"],
+                Condition: Match.objectLike({
+                  StringEquals: {
+                    "kms:EncryptionContext:purpose": "flex-sealing",
+                  },
+                }),
+              }),
+              Match.objectLike({
+                Resource: [
+                  `arn:aws:dynamodb:eu-west-2:${ACCOUNT}:table/frontdoor-sandbox-sealing-private-keys`,
+                  `arn:aws:dynamodb:eu-west-2:${ACCOUNT}:table/frontdoor-sandbox-sealing-public-keys`,
+                ],
+              }),
+            ]),
+          },
+        },
+      ],
     });
   });
 

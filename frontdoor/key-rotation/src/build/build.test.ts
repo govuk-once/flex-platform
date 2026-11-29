@@ -6,16 +6,17 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { POLICY } from "../../test/policy.ts";
 import type { KeyRotationConfig } from "../function/types.ts";
 import { buildKeyRotationFunction } from "./build.ts";
 
 const execFile = promisify(execFileCb);
 
 const CONFIG: KeyRotationConfig = {
-  kind: "caller-token",
-  keyAlias: "alias/frontdoor-sandbox-caller-token",
-  privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
-  publicKeysTable: "frontdoor-sandbox-caller-token-public-keys",
+  policy: POLICY,
+  keyAlias: "alias/frontdoor-sandbox-example",
+  privateKeysTable: "frontdoor-sandbox-example-private-keys",
+  publicKeysTable: "frontdoor-sandbox-example-public-keys",
 };
 
 const directories: string[] = [];
@@ -27,10 +28,12 @@ afterEach(() => {
 });
 
 describe("buildKeyRotationFunction", () => {
-  it("bakes in the config", () => {
-    expect(buildKeyRotationFunction(CONFIG)).toContain(
-      "frontdoor-sandbox-caller-token-public-keys",
-    );
+  it("bakes in the config, with its policy", () => {
+    const code = buildKeyRotationFunction(CONFIG);
+
+    expect(code).toContain("frontdoor-sandbox-example-public-keys");
+    expect(code).toContain('purpose: "example-purpose"');
+    expect(code).toContain('keyPairSpec: "ECC_NIST_EDWARDS25519"');
   });
 
   // As Lambda loads it: `index.js` alone, outside the workspace, so nothing it needs can be
@@ -51,12 +54,28 @@ describe("buildKeyRotationFunction", () => {
     expect(stdout).toBe("function");
   });
 
-  it("refuses a kind with no policy", () => {
+  it("refuses a policy with no purpose", () => {
     expect(() =>
       buildKeyRotationFunction({
         ...CONFIG,
-        kind: "nothing" as KeyRotationConfig["kind"],
+        policy: { ...POLICY, purpose: "" },
       }),
-    ).toThrow('No key policy is named "nothing"');
+    ).toThrow("A key policy needs a purpose to bind its keys to");
   });
+
+  it.each(["periodMs", "minimumLeadMs", "retiredKeptMs", "revokedKeptMs"])(
+    "refuses a policy whose %s isn't a whole number of milliseconds, a second or more",
+    (name) => {
+      for (const time of [0, 999, 1000.5, Number.NaN]) {
+        expect(() =>
+          buildKeyRotationFunction({
+            ...CONFIG,
+            policy: { ...POLICY, [name]: time },
+          }),
+        ).toThrow(
+          `A key policy's ${name} is a whole number of milliseconds, a second or more`,
+        );
+      }
+    },
+  );
 });

@@ -73,9 +73,15 @@ export function keyRotationRoleName(environment: string, kind: string): string {
   return `frontdoor-${environment}-${kind}-key-rotation`;
 }
 
-/** The alias of the key that wraps the caller token's signing keys. */
-export function signingKeyAliasName(environment: string): string {
-  return `alias/frontdoor-${environment}-caller-token`;
+/**
+ * The alias of the KMS key that wraps a kind of key's private keys, such as the caller token's
+ * signing keys.
+ */
+export function wrappingKeyAliasName(
+  environment: string,
+  kind: string,
+): string {
+  return `alias/frontdoor-${environment}-${kind}`;
 }
 
 /**

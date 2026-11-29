@@ -5,10 +5,10 @@ export {
   keyRotationRoleName,
   ORIGIN_REQUEST_LOG_REGION,
   publicKeysTableName,
-  signingKeyAliasName,
   viewerRequestFunctionName,
+  wrappingKeyAliasName,
 } from "./names.ts";
 export { OriginRequestFunction } from "./origin-request-function.ts";
 export { OriginRequestLogs } from "./origin-request-logs.ts";
 export { PushIdSecret } from "./push-id-secret.ts";
-export { SigningKey } from "./signing-key.ts";
+export { WrappingKey } from "./wrapping-key.ts";

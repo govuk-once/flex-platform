@@ -4,8 +4,8 @@ import {
   keyRotationRoleName,
   publicKeysTableName,
   PushIdSecret,
-  SigningKey,
-  signingKeyAliasName,
+  WrappingKey,
+  wrappingKeyAliasName,
 } from "@repo/frontdoor-infra";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
 import { gatewayRolePattern } from "@repo/gateway-infra";
@@ -61,8 +61,9 @@ export class FrontdoorCallerTokenKeysStack extends Stack {
     // The edge's role, which reads the private keys and decrypts them to sign.
     const edgeRoleArn = roleArn(edgeRoleName(environment.name));
 
-    new SigningKey(this, "SigningKey", {
+    new WrappingKey(this, "SigningKey", {
       environment: environment.name,
+      kind: CALLER_TOKEN_KIND,
       decryptRoleArns: [edgeRoleArn],
       rotationRoleArn: roleArn(
         keyRotationRoleName(environment.name, CALLER_TOKEN_KIND),
@@ -72,7 +73,7 @@ export class FrontdoorCallerTokenKeysStack extends Stack {
     new KeyRotation(this, "KeyRotation", {
       environment: environment.name,
       kind: CALLER_TOKEN_KIND,
-      keyAlias: signingKeyAliasName(environment.name),
+      keyAlias: wrappingKeyAliasName(environment.name, CALLER_TOKEN_KIND),
       privateKeyReaderRoleArns: [edgeRoleArn],
       // Every gateway's role, by its name's pattern, in each domain account that runs a gateway. A
       // pattern, so adding a gateway doesn't change this stack, nor grow the policy toward its
