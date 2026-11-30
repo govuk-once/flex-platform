@@ -376,7 +376,7 @@ describe("Edge", () => {
     );
   });
 
-  it("forwards five headers and every query string to the origin, and no cookies", () => {
+  it("forwards seven headers and every query string to the origin, and no cookies", () => {
     const { stack } = buildEdge();
     const template = Template.fromStack(stack);
 
@@ -392,6 +392,8 @@ describe("Edge", () => {
             "accept",
             "x-correlation-id",
             "x-flex-secure",
+            "x-flex-sealed",
+            "x-flex-unsealed",
           ],
         },
         QueryStringsConfig: { QueryStringBehavior: "all" },

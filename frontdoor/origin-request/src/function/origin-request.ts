@@ -1,5 +1,6 @@
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
 import { ALLOWED_METHODS, isRoutable } from "@repo/frontdoor-shared";
+import { SEALED_HEADER } from "@repo/frontdoor-shared/sealed-value";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import { authorizationToken } from "./authorization.ts";
@@ -14,6 +15,7 @@ import {
   unsupportedMediaType,
 } from "./responses.ts";
 import { routeFor, type Routes } from "./route.ts";
+import { readSealedValue, type SealedValue } from "./sealed-value.ts";
 import { type SignRequest, UnsignableQuery } from "./sign.ts";
 import type { RequestIds } from "./telemetry.ts";
 import { logFailure, logOutcome } from "./telemetry.ts";
@@ -24,19 +26,22 @@ import type {
   CloudFrontResultResponse,
   OriginRequestEvent,
 } from "./types.ts";
+import type { Unseal } from "./unseal.ts";
 
 export interface OriginRequestOptions {
   readonly verifyToken: VerifyToken;
   readonly routes: Routes;
   readonly sign: SignRequest;
   readonly signCallerToken: SignCallerToken;
+  readonly unseal: Unseal;
 }
 
-// Verify the token, route the request to its domain, sign the caller token, and sign the request.
-// A query that can't be signed is the caller's fault, answered with a 400. Every other error after
-// reading the IDs is answered with a 500, so the runtime never prints an error, whose text can
-// hold a claim, and nothing unsigned is ever forwarded. If reading the IDs failed, CloudFront would answer the
-// request itself and forward nothing.
+// Verify the token, route the request to its domain, sign the caller token, unseal a sealed value
+// if the request carries one, and sign the request. A query that can't be signed and a sealed
+// value that can't be unsealed are the caller's fault, each answered with a 400. Every other error
+// after reading the IDs is answered with a 500, so the runtime never prints an error, whose text
+// can hold a claim, and nothing unsigned is ever forwarded. If reading the IDs failed, CloudFront
+// would answer the request itself and forward nothing.
 export function createOriginRequestHandler(options: OriginRequestOptions) {
   return async (
     event: OriginRequestEvent,
@@ -93,19 +98,46 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
         return notFound(ids.traceId);
       }
 
+      // What needs no key first, so a value the edge would never unseal costs no read.
+      const sealedValues = request.headers[SEALED_HEADER] ?? [];
+      let sealed: SealedValue | undefined;
+      if (sealedValues.length > 0) {
+        const read = readSealedValue(sealedValues, route.domain);
+        if ("reason" in read) {
+          logOutcome("origin_request_sealed_rejected", ids, {
+            reason: read.reason,
+          });
+          return badRequest(ids.traceId);
+        }
+        sealed = read;
+      }
+
       // No key to sign with fails the request, as anything else here does: nothing is forwarded
-      // without the token.
-      const callerToken = await options.signCallerToken({
-        pairwiseId: verified.pairwiseId,
-        jti: config.requestId,
-      });
-      const forwarded = await forward(
-        request,
-        route,
-        options.sign,
+      // without the token. Together, so a cold start waits for the slower of the token and the
+      // unsealing, not for both.
+      const [callerToken, unsealed] = await Promise.all([
+        options.signCallerToken({
+          pairwiseId: verified.pairwiseId,
+          jti: config.requestId,
+        }),
+        sealed === undefined ? undefined : options.unseal(sealed),
+      ]);
+      if (unsealed !== undefined && "reason" in unsealed) {
+        logOutcome("origin_request_sealed_rejected", ids, {
+          reason: unsealed.reason,
+          ...(unsealed.kid !== undefined && { sealingKeyId: unsealed.kid }),
+        });
+        return badRequest(ids.traceId);
+      }
+      const forwarded = await forward(request, route, options.sign, {
         callerToken,
-      );
-      logOutcome("origin_request_forwarded", ids, { domain: route.domain });
+        ...(unsealed !== undefined && { unsealed: unsealed.value }),
+      });
+      logOutcome("origin_request_forwarded", ids, {
+        domain: route.domain,
+        unsealed: unsealed !== undefined,
+        ...(unsealed !== undefined && { sealingKeyId: unsealed.kid }),
+      });
       return forwarded;
     } catch (error) {
       if (error instanceof UnsignableQuery) {

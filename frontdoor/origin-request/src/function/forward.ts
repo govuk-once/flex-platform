@@ -1,6 +1,11 @@
 // Turns a verified request into the one CloudFront sends to the domain: its origin, its path,
 // without the caller's token, and signed.
 
+import {
+  SEALED_HEADER,
+  UNSEALED_HEADER,
+} from "@repo/frontdoor-shared/sealed-value";
+
 import type { Route } from "./route.ts";
 import { SIGNED_HEADERS, type SignRequest } from "./sign.ts";
 import type {
@@ -39,6 +44,7 @@ const SET_HEADERS = new Map([
   ["x-amz-date", "X-Amz-Date"],
   ["x-amz-security-token", "X-Amz-Security-Token"],
   [CALLER_TOKEN_HEADER, "X-Flex-Secure"],
+  [UNSEALED_HEADER, "X-Flex-Unsealed"],
 ]);
 
 /** The headers the function sets on a forwarded request. */
@@ -57,11 +63,18 @@ export class TruncatedBody extends Error {}
 // platform can't control or forward the log. Refused here instead, as the fixed 500.
 export class InvalidResult extends Error {}
 
+/** What the edge says of a request, each in a header of its own. */
+export interface PlatformValues {
+  readonly callerToken: string;
+  /** The request's sealed value, unsealed, as base64url. Left out when it carried none. */
+  readonly unsealed?: string;
+}
+
 export async function forward(
   request: CloudFrontRequest,
   route: Route,
   sign: SignRequest,
-  callerToken: string,
+  { callerToken, unsealed }: PlatformValues,
 ): Promise<CloudFrontRequest> {
   if (request.body.inputTruncated) throw new TruncatedBody();
   const encoding = request.body.encoding === "base64" ? "base64" : "utf8";
@@ -74,6 +87,13 @@ export async function forward(
   // Set before signing, so the signature covers it. The CloudFront Function has already removed
   // any copy a caller sent.
   headers[CALLER_TOKEN_HEADER] = [{ key: "X-Flex-Secure", value: callerToken }];
+  // A domain never sees a sealed value, and sees an unsealed one only when the edge unsealed it:
+  // both are removed whatever the request carried, the CloudFront Function's removal aside.
+  delete headers[SEALED_HEADER];
+  delete headers[UNSEALED_HEADER];
+  if (unsealed !== undefined) {
+    headers[UNSEALED_HEADER] = [{ key: "X-Flex-Unsealed", value: unsealed }];
+  }
 
   const signing = await sign({
     method: request.method,

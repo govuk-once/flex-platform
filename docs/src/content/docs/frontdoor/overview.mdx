@@ -19,7 +19,8 @@ isn't paid to look at it:
 2. The [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/) checks the request's
    structure: its method, the token's shape, the path and the content type.
 3. [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/) verifies the Cognito access token, routes
-   the request to its domain, and signs it.
+   the request to its domain, [unseals](/flex-platform/frontdoor/sealing-keys/#unsealing) a sealed
+   value if it carries one, and signs it.
 
 <FrontdoorDiagram />
 
@@ -116,8 +117,9 @@ WAF logs every request to `aws-waf-logs-frontdoor-<environment>-web-acl`, in us-
 four headers from the logs, and replaces them in sampled requests:
 
 - `authorization` and `cookie`, so no credential reaches either;
-- `x-flex-sealed`, so no [sealed value](/flex-platform/frontdoor/sealing-keys/) does;
-- `x-flex-unsealed`, the header planned for an unsealed value, which a caller could send today.
+- `x-flex-sealed`, so no [sealed value](/flex-platform/frontdoor/sealing-keys/#sealing-a-value)
+  does;
+- `x-flex-unsealed`, which only the edge sets, and a caller could still send.
 
 Each rule publishes metrics under its own name.
 

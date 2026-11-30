@@ -16,6 +16,15 @@ import {
   token,
   TRACE_ID,
 } from "../../test/helpers.ts";
+import {
+  type FakeSealingAws,
+  fakeSealingAws,
+  seal,
+  SEALING_TABLE,
+  sealingKey,
+  withHeader,
+  withPart,
+} from "../../test/sealing.ts";
 import type { SignCallerToken } from "./caller-token.ts";
 import { createOriginRequestHandler } from "./origin-request.ts";
 import { createRequestSigner, type SignRequest } from "./sign.ts";
@@ -26,6 +35,11 @@ import type {
   CloudFrontResultResponse,
   OriginRequestEvent,
 } from "./types.ts";
+import {
+  createSealingKeyLoader,
+  createUnsealer,
+  type Unseal,
+} from "./unseal.ts";
 
 const HOST = "udp.development.flex-domain00.once.service.gov.uk";
 const ROUTES = new Map([["udp", HOST]]);
@@ -53,10 +67,18 @@ const signCallerToken = vi.fn<SignCallerToken>(({ pairwiseId, jti }) =>
   Promise.resolve(`caller-token.${pairwiseId}.${jti}`),
 );
 
+// A request with no sealed value never asks for one to be unsealed.
+const unsealNothing = vi.fn<Unseal>(() =>
+  Promise.reject(
+    new Error("asked to unseal for a request with no sealed value"),
+  ),
+);
+
 function handlerWith(
   verifyToken?: VerifyToken,
   sign: SignRequest = SIGN,
   signToken: SignCallerToken = signCallerToken,
+  unseal: Unseal = unsealNothing,
 ) {
   const { fetcher } = fakeFetcher({
     [jwksUri(ISSUER)]: jwks([{ kid: KID, key: ISSUER_KEY }]),
@@ -66,6 +88,7 @@ function handlerWith(
     routes: ROUTES,
     sign,
     signCallerToken: signToken,
+    unseal,
   });
 }
 
@@ -194,7 +217,12 @@ describe("createOriginRequestHandler", () => {
         message: "telemetry",
         telemetry: {
           event: "origin_request_forwarded",
-          details: { traceId: TRACE_ID, requestId: REQUEST_ID, domain: "udp" },
+          details: {
+            traceId: TRACE_ID,
+            requestId: REQUEST_ID,
+            domain: "udp",
+            unsealed: false,
+          },
         },
       },
     ]);
@@ -554,6 +582,7 @@ describe("createOriginRequestHandler", () => {
       routes: ROUTES,
       sign: SIGN,
       signCallerToken,
+      unseal: unsealNothing,
     });
 
     const response = await handler(originRequestEvent());
@@ -586,6 +615,429 @@ describe("createOriginRequestHandler", () => {
     const line = log.mock.calls.map(String).join("\n");
     expect(line).not.toContain("SYNTHETIC");
     expect(line).toMatch(/origin-request\.test\.ts:\d+:\d+/);
+  });
+
+  describe("a sealed value", () => {
+    const KEY = sealingKey("20261106T120000Z");
+    // A value that must reach no log and no answer.
+    const VALUE = "SYNTHETIC_SEALED_VALUE";
+    const UNSEALED = Buffer.from(VALUE).toString("base64url");
+
+    const BAD_REQUEST = {
+      status: "400",
+      statusDescription: "Bad request",
+      headers: {
+        "content-type": [{ key: "Content-Type", value: "application/json" }],
+        "x-correlation-id": [{ key: "X-Correlation-Id", value: TRACE_ID }],
+        "x-rejected-by": [{ key: "X-Rejected-By", value: "lambda-edge" }],
+      },
+      body: '{"message":"Bad request","type":"client_error"}',
+      bodyEncoding: "text",
+    };
+
+    // The real unsealing, over a table and a KMS key that hold `aws.keys`.
+    function sealingHandler(
+      aws: FakeSealingAws,
+      sign: SignRequest = SIGN,
+      signToken: SignCallerToken = signCallerToken,
+    ) {
+      return handlerWith(
+        undefined,
+        sign,
+        signToken,
+        createUnsealer(
+          createSealingKeyLoader({
+            dynamodb: aws.dynamodb,
+            kms: aws.kms,
+            tableName: SEALING_TABLE,
+          }),
+        ),
+      );
+    }
+
+    function sealedEvent(
+      sealed: string | readonly string[],
+      headers: Record<string, string | readonly string[]> = {},
+    ): OriginRequestEvent {
+      return originRequestEvent({
+        headers: {
+          authorization: `Bearer ${token()}`,
+          "x-correlation-id": TRACE_ID,
+          "x-flex-sealed": sealed,
+          ...headers,
+        },
+      });
+    }
+
+    function sealedRefusal(reason: string, sealingKeyId?: string) {
+      return [
+        {
+          level: "INFO",
+          message: "telemetry",
+          telemetry: {
+            event: "origin_request_sealed_rejected",
+            details: {
+              traceId: TRACE_ID,
+              requestId: REQUEST_ID,
+              reason,
+              ...(sealingKeyId !== undefined && { sealingKeyId }),
+            },
+          },
+        },
+      ];
+    }
+
+    it("is unsealed and sent to its domain as x-flex-unsealed, under the signature", async () => {
+      const aws = fakeSealingAws([KEY]);
+      const sign = vi.fn<SignRequest>(SIGN);
+
+      const forwarded = asRequest(
+        await sealingHandler(aws, sign)(sealedEvent(await seal(VALUE, KEY))),
+      );
+
+      expect(forwarded.headers["x-flex-unsealed"]).toEqual([
+        { key: "X-Flex-Unsealed", value: UNSEALED },
+      ]);
+      expect(forwarded.headers).not.toHaveProperty("x-flex-sealed");
+      expect(sign).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            "x-flex-unsealed": UNSEALED,
+          }) as unknown,
+        }),
+      );
+      expect(forwarded.headers.authorization?.[0]?.value).toContain(
+        "SignedHeaders=host;x-amz-date;x-amz-security-token;x-correlation-id;x-flex-secure;x-flex-unsealed,",
+      );
+      expect(aws.reads()).toHaveLength(1);
+      expect(loggedLines()).toEqual([
+        {
+          level: "INFO",
+          message: "telemetry",
+          telemetry: {
+            event: "origin_request_forwarded",
+            details: {
+              traceId: TRACE_ID,
+              requestId: REQUEST_ID,
+              domain: "udp",
+              unsealed: true,
+              sealingKeyId: KEY.kid,
+            },
+          },
+        },
+      ]);
+    });
+
+    it("reads no sealing key for a request without one", async () => {
+      const aws = fakeSealingAws([KEY]);
+
+      const forwarded = asRequest(
+        await sealingHandler(aws)(originRequestEvent()),
+      );
+
+      expect(forwarded.headers).not.toHaveProperty("x-flex-unsealed");
+      expect(aws.reads()).toHaveLength(0);
+      expect(aws.decrypts()).toHaveLength(0);
+    });
+
+    it.each<[string, string | readonly string[]]>([
+      ["once", "forged"],
+      ["twice", ["forged", "forged-again"]],
+    ])(
+      "never sends on an x-flex-unsealed the request came with, sent %s",
+      async (_, forged) => {
+        const aws = fakeSealingAws([KEY]);
+        const handler = sealingHandler(aws);
+
+        const without = asRequest(
+          await handler(
+            originRequestEvent({
+              headers: {
+                authorization: `Bearer ${token()}`,
+                "x-flex-unsealed": forged,
+              },
+            }),
+          ),
+        );
+        const withSealed = asRequest(
+          await handler(
+            sealedEvent(await seal(VALUE, KEY), { "x-flex-unsealed": forged }),
+          ),
+        );
+
+        expect(without.headers).not.toHaveProperty("x-flex-unsealed");
+        expect(without.headers.authorization?.[0]?.value).not.toContain(
+          "x-flex-unsealed",
+        );
+        expect(withSealed.headers["x-flex-unsealed"]).toEqual([
+          { key: "X-Flex-Unsealed", value: UNSEALED },
+        ]);
+      },
+    );
+
+    // Every refusal is the one answer, whichever step refused, and reads only what it needed to.
+    it.each<{
+      refused: string;
+      sealed: () => Promise<string | readonly string[]>;
+      reason: string;
+      reads: number;
+      keys?: readonly ReturnType<typeof sealingKey>[];
+      sealingKeyId?: string;
+    }>([
+      {
+        refused: "sent twice",
+        sealed: async () => [await seal(VALUE, KEY), await seal(VALUE, KEY)],
+        reason: "repeated",
+        reads: 0,
+      },
+      {
+        refused: "over the limit",
+        sealed: () => seal(new Uint8Array(3000), KEY),
+        reason: "too_long",
+        reads: 0,
+      },
+      {
+        refused: "that isn't five parts",
+        sealed: async () => (await seal(VALUE, KEY)).replace(".", ""),
+        reason: "malformed",
+        reads: 0,
+      },
+      {
+        refused: "that isn't base64url",
+        sealed: async () => `${await seal(VALUE, KEY)}=`,
+        reason: "malformed",
+        reads: 0,
+      },
+      {
+        refused: "whose header isn't an object",
+        sealed: async () => withHeader(await seal(VALUE, KEY), [VALUE]),
+        reason: "header",
+        reads: 0,
+      },
+      {
+        refused: "whose header holds another member",
+        sealed: async () =>
+          withHeader(await seal(VALUE, KEY), {
+            alg: "RSA-OAEP-256",
+            enc: "A256GCM",
+            kid: KEY.kid,
+            domain: "udp",
+            crit: [VALUE],
+          }),
+        reason: "header_member",
+        reads: 0,
+      },
+      {
+        refused: "sealed with another algorithm",
+        sealed: () => seal(VALUE, KEY, { alg: "RSA-OAEP" }),
+        reason: "algorithm",
+        reads: 0,
+      },
+      {
+        refused: "whose key ID isn't one",
+        sealed: async () =>
+          withHeader(await seal(VALUE, KEY), {
+            alg: "RSA-OAEP-256",
+            enc: "A256GCM",
+            kid: VALUE,
+            domain: "udp",
+          }),
+        reason: "key_id",
+        reads: 0,
+      },
+      {
+        refused: "sealed for another domain",
+        sealed: () => seal(VALUE, KEY, { domain: "other" }),
+        reason: "domain",
+        reads: 0,
+      },
+      {
+        refused: "sealed to a key the table doesn't hold",
+        sealed: () => seal(VALUE, sealingKey("20261101T120000Z")),
+        reason: "unknown_key",
+        reads: 1,
+      },
+      {
+        refused: "sealed to a key that hasn't started",
+        sealed: () => seal(VALUE, KEY),
+        reason: "key_not_started",
+        reads: 1,
+        keys: [{ ...KEY, activeFrom: NOW + 60 }],
+        sealingKeyId: KEY.kid,
+      },
+      {
+        refused: "whose tag doesn't match",
+        sealed: async () =>
+          withPart(await seal(VALUE, KEY), 4, (tag) => tag.reverse()),
+        reason: "undecryptable",
+        reads: 1,
+        sealingKeyId: KEY.kid,
+      },
+    ])(
+      "$refused is answered with the one 400, and forwards nothing",
+      async ({ sealed, reason, reads, keys, sealingKeyId }) => {
+        const aws = fakeSealingAws(keys ?? [KEY]);
+        const sign = vi.fn<SignRequest>(SIGN);
+
+        const response = await sealingHandler(
+          aws,
+          sign,
+        )(sealedEvent(await sealed()));
+
+        expect(response).toEqual(BAD_REQUEST);
+        expect(sign).not.toHaveBeenCalled();
+        expect(aws.reads()).toHaveLength(reads);
+        expect(loggedLines()).toEqual(sealedRefusal(reason, sealingKeyId));
+        expect(log.mock.calls.map(String).join("\n")).not.toContain(
+          "SYNTHETIC",
+        );
+      },
+    );
+
+    it("is refused from the first request after its key is revoked", async () => {
+      const aws = fakeSealingAws([KEY]);
+      const handler = sealingHandler(aws);
+      const sealed = await seal(VALUE, KEY);
+      asRequest(await handler(sealedEvent(sealed)));
+
+      // Revoked: rotation removes it from the table.
+      aws.keys = [];
+
+      expect(await handler(sealedEvent(sealed))).toEqual(BAD_REQUEST);
+      expect(aws.decrypts()).toHaveLength(1);
+    });
+
+    it("is unsealed with a key that has stopped, while the table holds it", async () => {
+      const stopped = { ...KEY, activeFrom: NOW - 100, activeUntil: NOW - 50 };
+      const aws = fakeSealingAws([stopped]);
+
+      const forwarded = asRequest(
+        await sealingHandler(aws)(sealedEvent(await seal(VALUE, KEY))),
+      );
+
+      expect(forwarded.headers["x-flex-unsealed"]?.[0]?.value).toBe(UNSEALED);
+    });
+
+    it("is answered with a 500 when the keys can't be read, and the next request reads again", async () => {
+      const aws = fakeSealingAws([KEY]);
+      const handler = sealingHandler(aws);
+      const sealed = await seal(VALUE, KEY);
+
+      aws.tableDown = true;
+      expect(await handler(sealedEvent(sealed))).toEqual(INTERNAL_ERROR);
+      expect(loggedLines()).toEqual([
+        expect.objectContaining({
+          level: "ERROR",
+          telemetry: expect.objectContaining({
+            event: "origin_request_failed",
+          }) as unknown,
+        }),
+      ]);
+      // A request with no sealed value is forwarded all the while.
+      asRequest(await handler(originRequestEvent()));
+      aws.tableDown = false;
+
+      const forwarded = asRequest(await handler(sealedEvent(sealed)));
+      expect(forwarded.headers["x-flex-unsealed"]?.[0]?.value).toBe(UNSEALED);
+      expect(aws.reads()).toHaveLength(2);
+    });
+
+    it("is unsealed while the caller token is signed, not after it", async () => {
+      // Each waits for the other to have started, so one after the other would never finish.
+      let started = 0;
+      let release: () => void = () => undefined;
+      const both = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const begin = () => {
+        started += 1;
+        if (started === 2) release();
+        return both;
+      };
+      const handler = handlerWith(
+        undefined,
+        SIGN,
+        async () => {
+          await begin();
+          return "caller-token";
+        },
+        async ({ kid }) => {
+          await begin();
+          return { value: UNSEALED, kid };
+        },
+      );
+
+      const forwarded = asRequest(
+        await handler(sealedEvent(await seal(VALUE, KEY))),
+      );
+
+      expect(forwarded.headers["x-flex-unsealed"]?.[0]?.value).toBe(UNSEALED);
+    });
+
+    it("forwards nothing when there's no key to sign the caller token with, whatever it holds", async () => {
+      const aws = fakeSealingAws([KEY]);
+      const handler = sealingHandler(aws, SIGN, () =>
+        Promise.reject(new Error("No signing key: the last read failed")),
+      );
+
+      expect(await handler(sealedEvent(await seal(VALUE, KEY)))).toEqual(
+        INTERNAL_ERROR,
+      );
+      expect(
+        await handler(
+          sealedEvent(await seal(VALUE, sealingKey("20261101T120000Z"))),
+        ),
+      ).toEqual(INTERNAL_ERROR);
+    });
+
+    it.each<[string, (event: OriginRequestEvent) => void, string]>([
+      [
+        "the token",
+        (event) => delete event.Records[0].cf.request.headers.authorization,
+        "401",
+      ],
+      [
+        "the route",
+        (event) => {
+          event.Records[0].cf.request.uri = "/app/unknown/v1";
+        },
+        "404",
+      ],
+    ])("is looked at only after %s", async (_, change, status) => {
+      const aws = fakeSealingAws([KEY]);
+      const event = sealedEvent("not a sealed value");
+      change(event);
+
+      expect(asResponse(await sealingHandler(aws)(event)).status).toBe(status);
+      expect(aws.reads()).toHaveLength(0);
+    });
+
+    it("reaches no log and no answer, sealed or unsealed", async () => {
+      const aws = fakeSealingAws([KEY]);
+      const sealed = await seal(VALUE, KEY);
+      const handler = sealingHandler(aws);
+
+      const forwarded = asRequest(await handler(sealedEvent(sealed)));
+      aws.tableDown = true;
+      const failed = await handler(sealedEvent(sealed));
+      aws.tableDown = false;
+      aws.keys = [];
+      const refused = await handler(sealedEvent(sealed));
+      const quoting = handlerWith(undefined, SIGN, signCallerToken, () => {
+        throw new Error(`could not unseal ${sealed} to ${VALUE}`);
+      });
+      const thrown = await quoting(sealedEvent(sealed));
+
+      expect(forwarded.headers["x-flex-unsealed"]?.[0]?.value).toBe(UNSEALED);
+      const output = [
+        ...log.mock.calls.map(String),
+        JSON.stringify([failed, refused, thrown]),
+      ].join("\n");
+      expect(log.mock.calls).toHaveLength(4);
+      expect(output).not.toContain("SYNTHETIC");
+      expect(output).not.toContain(UNSEALED);
+      expect(sharedRun(output, sealed)).toBeUndefined();
+    });
   });
 
   describe("never logs or answers with the token or its claims", () => {

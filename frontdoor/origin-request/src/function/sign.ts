@@ -14,12 +14,13 @@ const SERVICE = "execute-api";
 // The only headers the signature covers, besides the host and its own. CloudFront adds and
 // changes headers after the function returns (`Via`, `X-Forwarded-For`), so a signature over
 // those would fail at the origin. Each is signed only when it has one value, so what is signed is
-// exactly what is sent. `x-flex-secure` is the function's own.
+// exactly what is sent. `x-flex-secure` and `x-flex-unsealed` are the function's own.
 export const SIGNED_HEADERS = [
   "accept",
   "content-type",
   "x-correlation-id",
   "x-flex-secure",
+  "x-flex-unsealed",
 ];
 
 // A query name an object literal reads as its prototype. The signer canonicalises a query through
