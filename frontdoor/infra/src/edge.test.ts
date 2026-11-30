@@ -570,11 +570,18 @@ describe("Edge", () => {
   });
 
   // A token in a log is a token anyone who reads the log can use until it expires.
-  it("keeps credentials out of the web ACL's logs and samples", () => {
+  it("keeps credentials and sealed values out of the web ACL's logs and samples", () => {
     const { stack } = buildEdge();
     const template = Template.fromStack(stack);
 
-    expect(REDACTED_HEADERS).toEqual(["authorization", "cookie"]);
+    // A sealed value as the app sends it, and an unsealed one, which only a caller forging the
+    // edge's own header would send.
+    expect(REDACTED_HEADERS).toEqual([
+      "authorization",
+      "cookie",
+      "x-flex-sealed",
+      "x-flex-unsealed",
+    ]);
     template.hasResourceProperties("AWS::Logs::LogGroup", {
       LogGroupName: "aws-waf-logs-frontdoor-sandbox-web-acl",
     });
@@ -585,12 +592,12 @@ describe("Edge", () => {
     });
     template.hasResourceProperties("AWS::WAFv2::WebACL", {
       DataProtectionConfig: {
-        DataProtections: Match.arrayWith([
+        DataProtections: REDACTED_HEADERS.map((header) =>
           Match.objectLike({
             Action: "SUBSTITUTION",
-            Field: { FieldType: "SINGLE_HEADER", FieldKeys: ["authorization"] },
+            Field: { FieldType: "SINGLE_HEADER", FieldKeys: [header] },
           }),
-        ]),
+        ),
       },
     });
   });
