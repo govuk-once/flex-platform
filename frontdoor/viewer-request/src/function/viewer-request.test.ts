@@ -78,6 +78,10 @@ const METHOD_NOT_ALLOWED = rejection(
 const UNAUTHORIZED = rejection(401, "Unauthorized", "auth_error");
 const NOT_FOUND = rejection(404, "Not found", "client_error");
 const UNSUPPORTED = rejection(415, "Unsupported media type", "client_error");
+const BAD_REQUEST = rejection(400, "Bad request", "client_error");
+
+// Five base64url parts, which is all the function asks of a sealed value.
+const SEALED = "aGVhZGVy.a2V5.aXY.dGV4dA.dGFn";
 
 describe("viewerRequest", () => {
   // Everything CloudFront sends survives, apart from the headers the function owns.
@@ -138,6 +142,94 @@ describe("viewerRequest", () => {
       "x-correlation-id",
       "x-flexible",
     ]);
+  });
+
+  describe("a sealed value", () => {
+    it("is the one x-flex- header a caller's request keeps", () => {
+      const result = run({
+        headers: {
+          authorization: AUTHORIZATION,
+          "x-flex-sealed": SEALED,
+          "x-flex-unsealed": "forged",
+          "x-flex-secure": "forged",
+        },
+      });
+
+      expect(result.headers).toEqual({
+        authorization: { value: AUTHORIZATION },
+        "x-correlation-id": { value: TRACE_ID },
+        "x-flex-sealed": { value: SEALED },
+      });
+      expect(loggedEvents()).toEqual([
+        telemetry("viewer_request_token_validated"),
+      ]);
+    });
+
+    it("passes one of 4,096 characters", () => {
+      const sealed = `${"A".repeat(4096 - 21)}.a2V5.aXY.dGV4dA.dGFn`;
+      const result = run({
+        headers: { authorization: AUTHORIZATION, "x-flex-sealed": sealed },
+      });
+
+      expect(sealed).toHaveLength(4096);
+      expect(result.headers["x-flex-sealed"]).toEqual({ value: sealed });
+    });
+
+    it.each<[string, string | readonly string[], string]>([
+      ["sent twice", [SEALED, SEALED], "repeated"],
+      [
+        "over 4,096 characters",
+        `${"A".repeat(4097 - 21)}.a2V5.aXY.dGV4dA.dGFn`,
+        "too_long",
+      ],
+      ["empty", "", "malformed"],
+      ["of four parts", "aGVhZGVy.a2V5.aXY.dGV4dA", "malformed"],
+      ["of six parts", `${SEALED}.dGFn`, "malformed"],
+      ["with an empty part", "aGVhZGVy..aXY.dGV4dA.dGFn", "malformed"],
+      ["not base64url", "aGVhZGVy.a2V5.a+Y.dGV4dA.dGFn", "malformed"],
+      ["padded", "aGVhZGVy.a2V5.aXY=.dGV4dA.dGFn", "malformed"],
+      // A value a caller made up, which must reach no log.
+      ["plain text", "SYNTHETIC_SEALED_VALUE", "malformed"],
+    ])("answers one %s with a 400, and logs only why", (_, sealed, reason) => {
+      const result = run({
+        headers: { authorization: AUTHORIZATION, "x-flex-sealed": sealed },
+      });
+
+      expect(result).toEqual(BAD_REQUEST);
+      expect(loggedEvents()).toEqual([
+        telemetry("viewer_request_sealed_rejected", reason),
+      ]);
+      expect(logLines.join("\n")).not.toContain("SYNTHETIC");
+    });
+
+    // A caller with no token learns nothing of what a sealed value must be.
+    it.each<[string, Parameters<typeof viewerRequestEvent>[0], number]>([
+      ["the token", { headers: { "x-flex-sealed": "malformed" } }, 401],
+      [
+        "the path",
+        {
+          uri: "/elsewhere",
+          headers: {
+            authorization: AUTHORIZATION,
+            "x-flex-sealed": "malformed",
+          },
+        },
+        404,
+      ],
+      [
+        "the content type",
+        {
+          method: "POST",
+          headers: {
+            authorization: AUTHORIZATION,
+            "x-flex-sealed": "malformed",
+          },
+        },
+        415,
+      ],
+    ])("is checked after %s", (_, event, statusCode) => {
+      expect(run(event)).toMatchObject({ statusCode });
+    });
   });
 
   // Each outcome's whole response, and one log line naming it, with nothing from the request.
