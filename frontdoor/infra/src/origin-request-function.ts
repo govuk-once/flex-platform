@@ -12,6 +12,7 @@ import {
   SIGNING_KEY_REGION,
   type TrustedIssuer,
 } from "@repo/frontdoor-shared";
+import { SEALING_KEY_PURPOSE } from "@repo/frontdoor-shared/sealed-value";
 import { bundledCode, requireRegion, tableArn } from "@repo/infra-constructs";
 import {
   ArnFormat,
@@ -53,6 +54,9 @@ import {
 /** The kind of key the edge signs the caller token with, whose tables it reads. */
 const CALLER_TOKEN_KIND: KeyKind = "caller-token";
 
+/** The kind of key the edge unseals a sealed value with. */
+const SEALING_KIND: KeyKind = "sealing";
+
 /**
  * Lambda gives CPU in proportion to memory, which speeds the cold path (the key fetch, TLS) and
  * the signature check. A full vCPU, at 1,769 MB, is the room left to grow.
@@ -74,7 +78,8 @@ export interface OriginRequestFunctionProps {
 
 /**
  * The Lambda@Edge function that verifies each request's token, with an environment's issuers
- * baked in, and its role.
+ * baked in, and its role. It signs the caller token and unseals a sealed value, so the role reads
+ * both kinds of private key.
  *
  * Each copy logs in the region it ran in, to the group the function names. The role may write
  * only to that group in `ORIGIN_REQUEST_LOG_REGION`, through the policy the group's own stack
@@ -110,41 +115,47 @@ export class OriginRequestFunction extends Construct {
         resource: "*",
       }),
     );
-    // The caller token's private keys: their table, and their KMS key, found by alias, since KMS
-    // generates the key's ID, and only for the caller token's purpose.
+    // Each kind of private key the edge reads: its table, and its KMS key, found by alias, since
+    // KMS generates the key's ID, and only for that kind's purpose. The caller token's, which it
+    // signs with, and the sealing keys, which it unseals with.
     const environment = props.environment;
     const privateKeysTable = privateKeysTableName(
       environment,
       CALLER_TOKEN_KIND,
     );
-    const signingKey = stack.formatArn({
+    const anyKmsKey = stack.formatArn({
       service: "kms",
       region: SIGNING_KEY_REGION,
       resource: "key",
       resourceName: "*",
     });
-    const statements = [
+    const privateKeys = (kind: KeyKind, purpose: string) => [
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ["dynamodb:Scan"],
-        resources: [tableArn(stack, privateKeysTable, SIGNING_KEY_REGION)],
+        resources: [
+          tableArn(
+            stack,
+            privateKeysTableName(environment, kind),
+            SIGNING_KEY_REGION,
+          ),
+        ],
       }),
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ["kms:Decrypt"],
-        resources: [signingKey],
+        resources: [anyKmsKey],
         conditions: {
           "ForAnyValue:StringEquals": {
-            "kms:ResourceAliases": wrappingKeyAliasName(
-              environment,
-              CALLER_TOKEN_KIND,
-            ),
+            "kms:ResourceAliases": wrappingKeyAliasName(environment, kind),
           },
-          StringEquals: {
-            "kms:EncryptionContext:purpose": SIGNING_KEY_PURPOSE,
-          },
+          StringEquals: { "kms:EncryptionContext:purpose": purpose },
         },
       }),
+    ];
+    const statements = [
+      ...privateKeys(CALLER_TOKEN_KIND, SIGNING_KEY_PURPOSE),
+      ...privateKeys(SEALING_KIND, SEALING_KEY_PURPOSE),
       // The push ID's secret. Secrets Manager ends its ARN in six characters of its own, and
       // encrypts it with the account's key for Secrets Manager, which needs no grant.
       new PolicyStatement({
@@ -189,9 +200,9 @@ export class OriginRequestFunction extends Construct {
       inlinePolicies: { Edge: new PolicyDocument({ statements }) },
     });
     Validations.of(this.role).acknowledge({
-      id: `AwsSolutions-IAM5[Resource::${signingKey}]`,
+      id: `AwsSolutions-IAM5[Resource::${anyKmsKey}]`,
       reason:
-        "KMS generates the signing key's ID, so the grant names its alias by condition, which holds it to the one key.",
+        "KMS generates a key's ID, so each grant names its key's alias by condition, which holds it to the one key.",
     });
     for (const api of apis) {
       Validations.of(this.role).acknowledge({

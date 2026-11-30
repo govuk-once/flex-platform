@@ -22,6 +22,8 @@ const [DEV] = PROD.environments;
 const { account: ACCOUNT } = DEV.frontdoor;
 const ROTATION_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-${DEV.name}-sealing-key-rotation`;
 const JWKS_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-${DEV.name}-jwks`;
+// The edge's role, which the frontdoor's stack creates, in us-east-1.
+const EDGE_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-${DEV.name}-edge`;
 const table = (name: string) =>
   `arn:aws:dynamodb:eu-west-2:${ACCOUNT}:table/frontdoor-${DEV.name}-sealing-${name}-keys`;
 
@@ -145,7 +147,8 @@ describe("FrontdoorSealingKeysStack", () => {
     });
   });
 
-  it("lets no one decrypt with the KMS key, and key rotation alone encrypt with it", () => {
+  it("lets the edge's role alone decrypt with the KMS key, named exactly, and key rotation alone encrypt with it", () => {
+    expect(EDGE_ROLE).not.toMatch(/[*?]/);
     Template.fromStack(build()).hasResourceProperties("AWS::KMS::Key", {
       Description: "Wraps the sealing keys' private keys",
       KeyPolicy: {
@@ -157,13 +160,13 @@ describe("FrontdoorSealingKeysStack", () => {
             Action: "kms:*",
             Resource: "*",
           },
-          // No condition: no role is left out of it.
           {
             Sid: "DenyDecryptToAllButItsReaders",
             Effect: "Deny",
             Principal: { AWS: "*" },
             Action: "kms:Decrypt",
             Resource: "*",
+            Condition: { ArnNotLike: { "aws:PrincipalArn": [EDGE_ROLE] } },
           },
           Match.objectLike({
             Sid: "DenyEncryptingToAllButKeyRotation",
@@ -185,6 +188,7 @@ describe("FrontdoorSealingKeysStack", () => {
     });
   });
 
+  // The edge's role is the frontdoor's stack's. Nothing this stack creates decrypts.
   it("gives no role in the stack kms:Decrypt on any key", () => {
     const template = Template.fromStack(build());
     const roles = Object.values(template.findResources("AWS::IAM::Role"));
@@ -196,7 +200,7 @@ describe("FrontdoorSealingKeysStack", () => {
     template.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
   });
 
-  it("keeps the private keys where key rotation alone reads them, retained", () => {
+  it("lets the edge's role alone, named exactly, scan the private keys, and do nothing else to them, retained", () => {
     const template = Template.fromStack(build());
     const resource = [table("private"), `${table("private")}/index/*`];
 
@@ -205,10 +209,17 @@ describe("FrontdoorSealingKeysStack", () => {
         TableName: `frontdoor-${DEV.name}-sealing-private-keys`,
         DeletionProtectionEnabled: true,
         PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
-        // No statement admits anyone: rotation's own policy is all that reads them.
         ResourcePolicy: {
           PolicyDocument: {
             Statement: [
+              {
+                Sid: "AllowItsReadersToScan",
+                Effect: "Allow",
+                Principal: { AWS: `arn:aws:iam::${ACCOUNT}:root` },
+                Action: "dynamodb:Scan",
+                Resource: table("private"),
+                Condition: { ArnLike: { "aws:PrincipalArn": [EDGE_ROLE] } },
+              },
               {
                 Sid: "DenyOthersAllButManagingTheTable",
                 Effect: "Deny",
@@ -216,7 +227,9 @@ describe("FrontdoorSealingKeysStack", () => {
                 NotAction: [...TABLE_MANAGEMENT_ACTIONS],
                 Resource: resource,
                 Condition: {
-                  ArnNotLike: { "aws:PrincipalArn": [ROTATION_ROLE] },
+                  ArnNotLike: {
+                    "aws:PrincipalArn": [EDGE_ROLE, ROTATION_ROLE],
+                  },
                 },
               },
               {
@@ -230,6 +243,14 @@ describe("FrontdoorSealingKeysStack", () => {
                 ],
                 Resource: resource,
                 Condition: { ArnLike: { "aws:PrincipalArn": [ROTATION_ROLE] } },
+              },
+              {
+                Sid: "DenyReadersAllButItsWork",
+                Effect: "Deny",
+                Principal: { AWS: "*" },
+                NotAction: "dynamodb:Scan",
+                Resource: resource,
+                Condition: { ArnLike: { "aws:PrincipalArn": [EDGE_ROLE] } },
               },
             ],
             Version: "2012-10-17",
@@ -534,7 +555,6 @@ describe("FrontdoorSealingKeysStack", () => {
     const text = JSON.stringify(template.toJSON());
 
     expect(text).not.toContain("caller-token");
-    expect(text).not.toContain(`frontdoor-${DEV.name}-edge`);
     template.resourceCountIs("AWS::SecretsManager::Secret", 0);
     const { Parameters } = template.toJSON() as {
       Parameters: Record<string, unknown>;

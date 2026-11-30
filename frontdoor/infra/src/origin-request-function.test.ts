@@ -26,15 +26,17 @@ function build(region = "us-east-1", apiAccounts = API_ACCOUNTS) {
   };
 }
 
-// The caller token's private keys table, decrypting with its key, by alias, for the caller token's
-// purpose alone, and the push ID's secret, whose ARN Secrets Manager ends in six characters of its
-// own.
-const SIGNING_GRANTS = [
+// The private keys the edge reads, and the push ID's secret: both kinds' private keys tables; each
+// kind's KMS key, by alias, for that kind's purpose alone, so neither grant decrypts the other
+// kind's keys; and the secret, whose ARN Secrets Manager ends in six characters of its own.
+const KEY_GRANTS = [
   {
     Action: "dynamodb:Scan",
     Effect: "Allow",
-    Resource:
+    Resource: [
       "arn:aws:dynamodb:eu-west-2:123456789012:table/frontdoor-sandbox-caller-token-private-keys",
+      "arn:aws:dynamodb:eu-west-2:123456789012:table/frontdoor-sandbox-sealing-private-keys",
+    ],
   },
   {
     Action: "kms:Decrypt",
@@ -45,6 +47,17 @@ const SIGNING_GRANTS = [
         "kms:ResourceAliases": "alias/frontdoor-sandbox-caller-token",
       },
       StringEquals: { "kms:EncryptionContext:purpose": "flex-caller-token" },
+    },
+  },
+  {
+    Action: "kms:Decrypt",
+    Effect: "Allow",
+    Resource: "arn:aws:kms:eu-west-2:123456789012:key/*",
+    Condition: {
+      "ForAnyValue:StringEquals": {
+        "kms:ResourceAliases": "alias/frontdoor-sandbox-sealing",
+      },
+      StringEquals: { "kms:EncryptionContext:purpose": "flex-sealing" },
     },
   },
   {
@@ -136,7 +149,7 @@ describe("OriginRequestFunction", () => {
     );
   });
 
-  it("has a role of its own that Lambda@Edge can assume, writing logs and calling domain APIs", () => {
+  it("has a role of its own that Lambda@Edge can assume, writing logs, reading both kinds of private key and calling domain APIs", () => {
     const { stack } = build();
     const template = Template.fromStack(stack);
 
@@ -168,7 +181,7 @@ describe("OriginRequestFunction", () => {
           PolicyName: "Edge",
           PolicyDocument: {
             Statement: [
-              ...SIGNING_GRANTS,
+              ...KEY_GRANTS,
               {
                 Action: "execute-api:Invoke",
                 Effect: "Allow",
@@ -186,14 +199,14 @@ describe("OriginRequestFunction", () => {
     );
   });
 
-  it("can call no API when the environment has no domain accounts, but still reads its signing key and the push ID's secret", () => {
+  it("can call no API when the environment has no domain accounts, but still reads its keys and the push ID's secret", () => {
     Template.fromStack(build("us-east-1", []).stack).hasResourceProperties(
       "AWS::IAM::Role",
       {
         Policies: [
           {
             PolicyName: "Edge",
-            PolicyDocument: { Statement: SIGNING_GRANTS },
+            PolicyDocument: { Statement: KEY_GRANTS },
           },
         ],
       },
