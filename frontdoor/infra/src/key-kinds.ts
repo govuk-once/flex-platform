@@ -3,6 +3,7 @@
 
 import type { KeyPolicy } from "@repo/frontdoor-key-rotation";
 import { SIGNING_KEY_PURPOSE } from "@repo/frontdoor-shared";
+import { SEALING_KEY_PURPOSE } from "@repo/frontdoor-shared/sealed-value";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -41,10 +42,10 @@ export const KEY_KINDS = {
     description: "Wraps the sealing keys' private keys",
     policy: {
       keyPairSpec: "RSA_4096",
-      purpose: "flex-sealing",
+      purpose: SEALING_KEY_PURPOSE,
       periodMs: 90 * DAY,
-      // Nothing holds a key ahead of its start yet, so this only keeps a key made late from being
-      // used the moment it is written.
+      // The edge reads the keys for each sealed value, and holds none ahead of its start. So this
+      // only keeps a key made late from being published the moment it is written.
       minimumLeadMs: HOUR,
       retiredKeptMs: 7 * DAY,
       revokedKeptMs: DAY,
