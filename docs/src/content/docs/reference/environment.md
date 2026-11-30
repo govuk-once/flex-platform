@@ -1,6 +1,6 @@
 ---
 title: Environment
-description: The environment variables a deployed gateway reads, and the secret it expects.
+description: The environment variables a deployed gateway reads, the secret it expects, and the variables in a domain's function.
 ---
 
 A deployed gateway reads five environment variables of its own, plus `AWS_REGION`, which Lambda
@@ -110,3 +110,15 @@ whole.
 A failure during initialisation happens outside the handler, so it returns no gateway error
 envelope. A secret that turns out invalid on a read after startup fails the affected call as
 `INTERNAL` instead.
+
+## A domain's function
+
+The platform sets one variable on a domain's function. Lambda sets the other that the platform's code
+there reads:
+
+| Variable | Set by | Read by | Purpose |
+|---|---|---|---|
+| `FLEX_ENVIRONMENT` | A [release](/flex-platform/domains/release-pipeline/#what-a-release-does) | The [gateway client](/flex-platform/domains/calling-gateways/) | The environment's name, which each gateway's function name is built from |
+| `_X_AMZN_TRACE_ID` | Lambda, for each invocation | The domain SDK's [Lambda handler](/flex-platform/domains/lambda-handler/#what-it-reads-from-the-invocation) | The X-Ray trace, logged as `xrayTraceId` |
+
+The AWS SDK in the gateway client also takes the region and credentials that Lambda sets.

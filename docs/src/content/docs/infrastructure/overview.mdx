@@ -10,7 +10,9 @@ The platform deploys with AWS CDK, from one app in `infra/app`. The app builds:
 - the [Frontdoor](/flex-platform/frontdoor/overview/)'s stacks;
 - each domain account's [network](/flex-platform/infrastructure/network/);
 - the stacks that [host the domains](/flex-platform/domains/hosting/);
-- each stage's [test users](#test-users).
+- each [gateway](/flex-platform/reference/environment/#the-lambda-function)'s stack;
+- each stage's [test users](#test-users), and the
+  [pipeline API](/flex-platform/domains/release-pipeline/) that domains release through.
 
 This page describes the accounts, the stages and the stacks, and the rules every stack added to
 the app follows. [Config](/flex-platform/infrastructure/config/) holds every stage's values, and

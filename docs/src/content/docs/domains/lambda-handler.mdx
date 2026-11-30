@@ -1,0 +1,109 @@
+---
+title: The Lambda handler
+description: How the domain SDK makes a function's handler, what it reads from the API's event and the invocation, and how long it spends on a request.
+---
+
+import DomainDeadlineDiagram from "../../../components/DomainDeadlineDiagram.astro";
+
+One function serves every route a domain declares. `createLambdaHandler`, from the
+[domain SDK](/flex-platform/domains/overview/#domain-sdk), makes the function's handler from the
+domain's [configuration](/flex-platform/domains/configuration/):
+
+```ts title="src/function/handler.ts"
+import { createLambdaHandler } from "@govuk-once/flex-domain-sdk";
+
+import domain from "../domain.ts";
+
+export const handler = createLambdaHandler(domain);
+```
+
+The domain bundles this file so that the function runs it as `index.handler`, the handler every
+[release](/flex-platform/domains/release-pipeline/#what-a-release-does) sets. The SDK's code for it
+is in `domains/sdk/src/lambda/`.
+
+## As the function loads
+
+`createLambdaHandler` does what is the same for every request once:
+
+1. **It checks the configuration.** The compiler refuses a configuration that `defineDomain` did
+   not return. The SDK makes every [check](/flex-platform/domains/configuration/#errors) again, so
+   one that got past the compiler stops the function from starting.
+2. **It creates the logger.** See [Logging](/flex-platform/domains/logging/).
+3. **It compiles each route:** its key, its schemas, and how to read its parameters from text.
+4. **It replaces `console`,** so that what the domain's code and its libraries print is
+   [logged](/flex-platform/domains/logging/#console-output) as everything else is.
+
+## What it reads from the event
+
+The handler takes the event of the domain's
+[API](/flex-platform/domains/hosting/#routing-a-request), a REST API's Lambda proxy integration. The
+event is payload format 1.0. The SDK turns it into a request, and refuses nothing as it does. Whether
+a request can be answered is decided by [its steps](/flex-platform/domains/requests/).
+
+| Part | Read from | How |
+|---|---|---|
+| Method | `httpMethod` | As it is |
+| Path | `path` | As the API passes it on. The SDK never resolves it, and takes it to be still percent-encoded |
+| Query | `multiValueQueryStringParameters` | Already decoded. A parameter sent more than once keeps every value |
+| Headers | `multiValueHeaders` | By name, whatever its case. The values of one sent more than once are joined with `, `, so a second caller token makes the token unreadable rather than being dropped |
+| Body | `body` | Decoded from base64 if `isBase64Encoded` is set, without any byte order mark |
+
+API Gateway's documentation does not say whether `path` is still percent-encoded. The SDK
+[decodes each path parameter](/flex-platform/domains/requests/#a-request-in-order) once, on the
+understanding that it is.
+
+### An event it can't read
+
+The SDK can't read an event that is `null`, or one whose body is not text. It answers with a 500, and
+logs `sdk: failed while answering the request`. The API sends no such event, so this takes an invoke
+from elsewhere. The request's `x-correlation-id` can't be read either, so it is not sent back or
+logged.
+
+## What it reads from the invocation
+
+| Value | Read from | Used for |
+|---|---|---|
+| The time left | `getRemainingTimeInMillis()` on Lambda's context | The [deadline](#the-deadline) |
+| When the API received the request | The event's `requestContext.requestTimeEpoch` | The deadline |
+| Lambda's request ID | `awsRequestId` on Lambda's context | `lambdaRequestId` on each [log line](/flex-platform/domains/logging/) |
+| The X-Ray trace ID | The `Root` of `_X_AMZN_TRACE_ID`, which Lambda sets for each invocation | `xrayTraceId` on each log line |
+
+## The deadline
+
+The deadline bounds how long the SDK spends on a request. The SDK sets it once, as the request
+arrives. It is the earlier of these two, less 500 milliseconds kept back to answer in:
+
+- when the invocation's time runs out;
+- when the API stops waiting. The API waits 29 seconds from when it receives the request, API
+  Gateway's own default.
+
+The two differ on a cold start. The API's wait starts before the function does, so the API can stop
+waiting before the invocation's time runs out:
+
+<DomainDeadlineDiagram />
+
+If the event doesn't hold the time the API received the request, the deadline follows the invocation
+alone.
+
+Reading the input, the handler and the response's schema each run until the deadline. If any of
+them passes it, the SDK answers with a 504. The SDK never calls a handler once the deadline has
+passed.
+
+When the deadline passes, the SDK stops waiting. It doesn't stop the work:
+
+- **A handler's** `signal` aborts. The gateway client has the same deadline, so it abandons a call
+  still waiting, and refuses to send one made after it.
+- **A schema** runs on, with no signal.
+
+See [How long each part waits](/flex-platform/start/platform/#how-long-each-part-waits) for where the
+deadline sits in the whole request.
+
+## What it returns
+
+The handler returns the status, the headers and the body as text, never in base64. It returns a
+result for every request, including one it answers with a 500. To Lambda each such invocation
+succeeded, so the function's `Errors` metric does not count it.
+
+The SDK does not catch an error in code that the domain starts and does not await, including a
+listener on a handler's `signal`. Such an error ends the function's process. Lambda then answers for
+the request instead of the SDK.

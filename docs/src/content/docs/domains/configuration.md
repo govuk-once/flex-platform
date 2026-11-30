@@ -1,24 +1,33 @@
 ---
 title: Domain configuration
-description: The fields of a domain's configuration, the rules each is held to, and how a handler is typed from it.
+description: The fields of a domain's configuration, the rules each is held to, and the problems it reports.
 ---
 
 A domain declares its name and routes in `src/domain.ts`, with `defineDomain` from the
 [domain SDK](/flex-platform/domains/overview/#domain-sdk). The SDK uses this configuration to:
 
-- type each handler;
+- type each [handler](/flex-platform/domains/handlers/);
 - check the configuration as it loads;
-- [answer requests](/flex-platform/domains/requests/);
-- build the domain's [OpenAPI document](/flex-platform/domains/configuration/#the-openapi-document).
+- [serve requests](/flex-platform/domains/lambda-handler/) from the domain's function;
+- build the domain's [OpenAPI document](/flex-platform/domains/openapi-document/).
+
+The platform reads nothing from it, and sets the
+[function's settings](/flex-platform/domains/hosting/#the-domains-function) itself.
 
 ## An example
 
-```ts
-// src/domain.ts
+```ts title="src/domain.ts"
 import { defineDomain } from "@govuk-once/flex-domain-sdk";
 
+import { getTodo } from "./routes/get-todo.ts";
 import { listTodos } from "./routes/list-todos.ts";
-import { TodoListSchema, TodoQuerySchema } from "./schemas.ts";
+import {
+  TodoErrorSchema,
+  TodoListSchema,
+  TodoParamsSchema,
+  TodoQuerySchema,
+  TodoSchema,
+} from "./schemas.ts";
 
 const domain = defineDomain({
   name: "domain-a",
@@ -27,6 +36,11 @@ const domain = defineDomain({
       handler: listTodos,
       query: TodoQuerySchema,
       responses: { 200: TodoListSchema },
+    },
+    "GET /v1/todos/{id}": {
+      handler: getTodo,
+      params: TodoParamsSchema,
+      responses: { 200: TodoSchema, 404: TodoErrorSchema },
     },
     // add more routes...
   },
@@ -41,8 +55,11 @@ declare module "@govuk-once/flex-domain-sdk" {
 }
 ```
 
-The SDK's test fixture, in `domains/sdk/test/fixtures/`, is a complete example domain with five
-routes, its schemas and its handlers.
+The `Register` declaration is what types a handler by its route's key.
+[`createLambdaHandler`](/flex-platform/domains/lambda-handler/) takes the default export.
+
+The SDK's test fixture, in `domains/sdk/test/fixtures/`, is a complete example of a configuration,
+with five routes, their schemas and their handlers.
 
 ## The domain
 
@@ -70,7 +87,7 @@ The SDK refuses them. Two keys that can match one request, such as `GET /v1/todo
 
 | Field | Required | Rule |
 |---|---|---|
-| `handler` | Yes | Annotated with this route's key: see [Handlers](#handlers) |
+| `handler` | Yes | Annotated with this route's key: see [Handlers](/flex-platform/domains/handlers/#typing-a-handler) |
 | `operationId` | No | The route's name in the OpenAPI document, for a generated client. Camel case, such as `getTodo`, and unique across the domain |
 | `description` | No | What the route does, shown in the OpenAPI document. Not blank |
 | `params` | When the key has parameters | A Zod object with exactly the key's parameters: see [Path and query fields](#path-and-query-fields) |
@@ -79,7 +96,9 @@ The SDK refuses them. Two keys that can match one request, such as `GET /v1/todo
 | `responses` | Yes | A Zod schema, or `null` for no body, for each status the route answers with: see [Responses](#responses) |
 
 A route declares no headers, because the Frontdoor forwards only the
-[headers it signs](/flex-platform/frontdoor/lambda-edge/#signing).
+[headers it signs](/flex-platform/frontdoor/lambda-edge/#signing). It has no function settings of its
+own either, such as a timeout, because [one function](/flex-platform/domains/hosting/#the-domains-function)
+serves every route.
 
 ### Path and query fields
 
@@ -98,10 +117,11 @@ A field may carry refinements, which check a value without changing it.
 The SDK reads each value strictly. It converts only text written in the one way its type is
 written. Anything else stays text, and the schema refuses it:
 
-- a number is a plain decimal: `-12`, `0` or `2.5`, not `+7`, `007`, `1e3`, `0x10`, `.5`, `-0` or
-  `Infinity`. A whole number past 2<sup>53</sup> has no exact double, so it stays text;
-- a boolean is `true` or `false`, in lower case;
-- a string is the text as it is.
+| Type | Read | Left as text |
+|---|---|---|
+| Number | A plain decimal: `-12`, `0`, `2.5`, or `1.50`, which is 1.5 | `+7`, `007`, `1e3`, `0x10`, `.5`, `Infinity`, a negative zero such as `-0` or `-0.0`, and a whole number past 2<sup>53</sup>, which has no exact double |
+| Boolean | `true`, `false` | Any other case or word |
+| String | The text as it is | |
 
 A query parameter sent once is one value. A query parameter sent more than once is a list. A field
 declared as an array takes either as a list. Any other field takes one value, so it refuses a
@@ -116,7 +136,8 @@ does each side of an intersection. Responses need not be strict.
 
 No input may convert its value before checking it. The SDK refuses `z.coerce`, `z.stringbool()` and
 `z.preprocess` in `params`, `query` and `body`, because they accept far more than they appear to.
-For example, they read an empty string as 0. A transform after the check is kept in `body`.
+For example, `z.coerce.number()` reads an empty string as 0. A transform after the check is kept in
+`body`.
 
 ### Responses
 
@@ -139,107 +160,11 @@ refuses every other status:
   [expired token](/flex-platform/frontdoor/cloudfront-function/#rejections) and sends the request
   again;
 - those about the request's method, length or media type, such as 405, 413 and 415, because the
-  SDK or API Gateway answers them, so a route's own would read as the platform's;
+  SDK or another part of the platform answers them, so a route's own would read as the platform's;
 - those that need a header the Frontdoor doesn't forward or a handler can't set, such as 206 and
   412, and WebDAV's;
-- a 5xx status: [any handler](#handlers) may return a 500, 502, 503 or 504, and no route declares
-  one.
-
-## Handlers
-
-Annotate each handler with its route's key. The type finds the route through the `Register`
-declaration:
-
-```ts
-// src/routes/get-todo.ts
-import type { Handler } from "@govuk-once/flex-domain-sdk";
-import { notFound } from "@govuk-once/flex-domain-sdk";
-
-import { findTodo } from "../todos.ts";
-
-export const getTodo: Handler<"GET /v1/todos/{id}"> = ({ params, log }) => {
-  const todo = findTodo(params.id);
-
-  if (todo === undefined) {
-    log.info("todo not found");
-
-    return notFound({
-      error: { code: "todo_not_found", message: "No such todo" },
-    });
-  }
-
-  return { status: 200, body: todo };
-};
-```
-
-The type gives a handler the [context](/flex-platform/domains/requests/#the-handlers-context) its
-route declares, and nothing else. A handler returns either:
-
-- one of the route's `responses` as `{ status, body }`, with the body typed by its schema's input;
-- a 500, 502, 503 or 504 with no body.
-
-A handler may be `async`.
-
-The SDK exports a function for each common failure. Each function returns the response written out.
-For example, `notFound()` returns `{ status: 404 }`, and `notFound(body)` returns
-`{ status: 404, body }`.
-
-| Function | Status | Body |
-|---|---|---|
-| `badRequest`, `notFound`, `conflict`, `unprocessable`, `tooManyRequests` | 400, 404, 409, 422, 429 | The one the route declares for that status, or none |
-| `internalError`, `badGateway`, `unavailable`, `gatewayTimeout` | 500, 502, 503, 504 | None |
-
-Use `Handler<...>` as an annotation, not with `satisfies`. The compiler reports `satisfies` as a
-circular reference. The compiler refuses a handler on its route's `handler` field if the handler
-has no annotation, or is annotated with another route's key. A program registers one domain.
-
-## The OpenAPI document
-
-The SDK builds a domain's OpenAPI 3.1 document from its configuration alone, without running a
-handler. The SDK
-does not yet export anything a domain can build the document with.
-
-The document describes the domain's routes and schemas, and the answers the SDK sends itself:
-
-- **Each route as an operation.** The operation holds the route's `operationId` and `description`
-  if it sets them, its path and query parameters, its body, and each response it declares. A
-  parameter is required unless its field is optional or has a default.
-- **What the SDK answers on every operation.** These are the SDK's
-  [own answers](/flex-platform/domains/requests/#the-sdks-own-answers) on a route: 400, 500, 502
-  and 504, plus 415 on a route with a body. They also include 503, the one server error that only a
-  handler answers with. Each has the platform's failure body, `PlatformError`. If a route declares
-  a 400 too, the body is `anyOf` the two. `oneOf` would refuse a route's body that also matches
-  `PlatformError`. The 404 and 405 for a path or method that no route has belong to no operation,
-  so the document does not describe them.
-
-Publishing a domain's document is planned. A domain will upload it through an endpoint for its
-metadata uploads, and an endpoint in the Frontdoor will serve the published documents. When a
-document is published, the platform adds what it applies to every domain:
-
-- the server;
-- the access token;
-- the Frontdoor's and API Gateway's answers.
-
-The SDK's document leaves these out, so that the platform writes what it owns rather than accepting
-it from a domain.
-
-Each schema is described as Zod writes it in JSON Schema. A parameter or body is described as the
-request is validated, and a response as it is sent. So a field with a default is optional in a body
-and always there in a response.
-
-A schema named with `.meta({ id })` becomes a component that every use refers to. It becomes two
-components, `<id>` and `<id>Input`, if its input and output differ, or if a named schema it holds
-becomes two. A recursive schema must be named, so that a client has a name for its type.
-
-Building the document checks the configuration first. It then throws a `DomainConfigError` that
-lists every schema it can't describe, each as `<field>: <problem>, <fix>`. It can't describe:
-
-- a schema holding what JSON doesn't carry, such as `z.date()`, or a response with a transform;
-- a recursive schema with no name;
-- an id used for two different schemas, or holding a character other than letters, digits, `.`,
-  `_` and `-`;
-- a component name already taken, such as `PlatformError`, or an id `TodoInput` beside a `Todo`
-  that is two.
+- a 5xx status: [any handler](/flex-platform/domains/handlers/#what-a-handler-returns) may return a
+  500, 502, 503 or 504, and no route declares one.
 
 ## Errors
 
@@ -250,7 +175,8 @@ rest as `src/domain.ts` is imported:
 - strict and unconverted inputs;
 - path and query fields that can't be read from text;
 - two keys for one route;
-- an `operationId` used twice.
+- an `operationId` that isn't camel case, or is used twice;
+- a blank `description`.
 
 It also checks what the types hold, in case a configuration bypassed them. It throws a
 `DomainConfigError` that lists every problem, each written as `<field>: <problem>, <fix>`:
@@ -263,5 +189,5 @@ The domain's configuration is not valid:
   - routes: duplicate routes, parameter names do not tell apart: "GET /v1/todos/{id}", "GET /v1/todos/{todoId}"
 ```
 
-Anything that imports `src/domain.ts`, such as a domain's tests and its CI, fails on the same
-problems.
+Anything that imports `src/domain.ts` fails on the same problems: a domain's tests, its CI and its
+function as it loads.

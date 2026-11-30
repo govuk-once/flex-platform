@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { inspect } from "node:util";
 
+import { isRecord } from "@repo/utils/is-record";
 import type { DestinationStream, Logger } from "pino";
 import pino from "pino";
 
@@ -9,21 +11,62 @@ export type LineFields = Readonly<Record<string, unknown>>;
 
 export const REDACTED = "[redacted]";
 
-const REQUEST_FIELDS: ReadonlySet<string> = new Set(["traceId", "route"]);
+// What a handler cannot write on its own lines, since the SDK does.
+const RESERVED_FIELDS: ReadonlySet<string> = new Set([
+  "traceId",
+  "lambdaRequestId",
+  "xrayTraceId",
+  "route",
+]);
 
-// The caller's token and IDs, while a handler runs and in anything it starts.
-const callerValues = new AsyncLocalStorage<readonly string[]>();
+// The request being answered, from its route being found, in its schemas, its handler and anything
+// they start.
+interface CurrentRequest {
+  /** The handler's `log`, which `console` writes through. */
+  readonly log: Logger;
+  /** The caller's token and IDs, in each form a line could hold them. */
+  readonly callerValues: readonly string[];
+}
 
-/** Runs `run` with `values` replaced in every line written while it, or what it starts, runs. */
-export function withCallerValues<Value>(
-  values: readonly string[],
+const currentRequest = new AsyncLocalStorage<CurrentRequest>();
+
+// Text as JSON writes it inside a string.
+function jsonEscaped(text: string): string {
+  return JSON.stringify(text).slice(1, -1);
+}
+
+// A value as it is, and as JSON or `console` writes it inside other text, where a quote or a
+// control character is escaped.
+function writtenForms(value: string): readonly string[] {
+  return [
+    value,
+    jsonEscaped(value),
+    inspect(value, { maxStringLength: Infinity, colors: false }).slice(1, -1),
+  ];
+}
+
+/**
+ * Runs `run` as the request whose handler logs to `log`. What it or anything it starts writes to
+ * `console` goes through `log`, and `callerValues` are replaced in every line.
+ */
+export function withRequest<Value>(
+  log: Logger,
+  callerValues: readonly string[],
   run: () => Value,
 ): Value {
   // An empty value is in every text, and would redact the whole line.
-  return callerValues.run(
-    values.filter((value) => value !== ""),
-    run,
-  );
+  const forms = [
+    ...new Set(
+      callerValues.filter((value) => value !== "").flatMap(writtenForms),
+    ),
+  ];
+
+  return currentRequest.run({ log, callerValues: forms }, run);
+}
+
+/** The logger `console` writes through: the current request's, or `fallback` outside one. */
+export function currentLogger(fallback: Logger): Logger {
+  return currentRequest.getStore()?.log ?? fallback;
 }
 
 function redacted(value: unknown, held: readonly string[]): unknown {
@@ -35,7 +78,7 @@ function redacted(value: unknown, held: readonly string[]): unknown {
     return value.map((item: unknown) => redacted(item, held));
   }
 
-  if (typeof value === "object" && value !== null) {
+  if (isRecord(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         redacted(key, held),
@@ -47,19 +90,27 @@ function redacted(value: unknown, held: readonly string[]): unknown {
   return value;
 }
 
+// Each value is replaced as it is and as JSON escapes it. The longest text goes first, so one that
+// is part of another never leaves the rest of it behind.
+function redactedText(line: string, held: readonly string[]): string {
+  return held
+    .flatMap((value) => [value, jsonEscaped(value)])
+    .sort((left, right) => right.length - left.length)
+    .reduce((text, value) => text.replaceAll(value, REDACTED), line);
+}
+
 // Redacts the finished line, since a handler can put a value in its message, its fields, or the
 // bindings of a child it creates, and only the line holds all three. A line is parsed only when
 // one of the values, as written or as JSON escapes it, appears in its text, and is then redacted
 // field by field, so a value found inside a number or a key name cannot break the line. A line that
 // does not parse has each value replaced as text.
 function redactLine(line: string): string {
-  const held = callerValues.getStore();
+  const held = currentRequest.getStore()?.callerValues;
 
   if (held === undefined) return line;
 
   const found = held.filter(
-    (value) =>
-      line.includes(value) || line.includes(JSON.stringify(value).slice(1, -1)),
+    (value) => line.includes(value) || line.includes(jsonEscaped(value)),
   );
 
   if (found.length === 0) return line;
@@ -69,22 +120,25 @@ function redactLine(line: string): string {
   try {
     parsed = JSON.parse(line);
   } catch {
-    return found.reduce(
-      (text, value) => text.replaceAll(value, REDACTED),
-      line,
-    );
+    return redactedText(line, found);
   }
 
   return `${JSON.stringify(redacted(parsed, found))}\n`;
 }
 
+// Synchronous, as Pino's own default is not: Lambda freezes or ends the process between requests,
+// and a line still waiting to be written then is delayed, or lost.
+function standardOutput(): DestinationStream {
+  return pino.destination({ dest: 1, sync: true });
+}
+
 /**
  * Writes lines under the domain's name, to standard output unless given a destination. A line
- * written within withCallerValues has those values replaced.
+ * holding a value of the current request's caller has it replaced.
  */
 export function createLogger(
   domainName: string,
-  destination?: DestinationStream,
+  destination: DestinationStream = standardOutput(),
 ): Logger {
   return pino(
     { name: domainName, hooks: { streamWrite: redactLine } },
@@ -92,27 +146,33 @@ export function createLogger(
   );
 }
 
-/** The request's own fields on every line: those it has of its trace ID and route. */
-export function requestFields(
-  traceId: string | undefined,
-  routeKey: string | undefined,
-): LineFields {
+/**
+ * What ties a request's lines to the rest of the platform's. `traceId` is the Frontdoor's, sent as
+ * `x-correlation-id`. `lambdaRequestId` is on Lambda's own lines. `xrayTraceId` is on API Gateway's
+ * access log, whose own `requestId` is a different ID, as CloudFront's is.
+ */
+export interface RequestIds {
+  readonly traceId?: string | undefined;
+  readonly lambdaRequestId?: string | undefined;
+  readonly xrayTraceId?: string | undefined;
+}
+
+/** The fields on every line of a request: those it has of its IDs. */
+export function requestFields(ids: RequestIds): LineFields {
   return Object.fromEntries(
-    Object.entries({ traceId, route: routeKey }).filter(
-      ([, value]) => value !== undefined,
-    ),
+    Object.entries(ids).filter(([, value]) => value !== undefined),
   );
 }
 
-function withoutRequestFields(fields: object): LineFields {
+function withoutReservedFields(fields: object): LineFields {
   return Object.fromEntries(
-    Object.entries(fields).filter(([key]) => !REQUEST_FIELDS.has(key)),
+    Object.entries(fields).filter(([key]) => !RESERVED_FIELDS.has(key)),
   );
 }
 
 // The request's fields are written by a formatter rather than bound, so what a handler writes
-// under either name, in a line's fields or with `setBindings`, is dropped. A child the handler
-// binds either name on writes it, and the request's after it. A child given its own `log`
+// under any of their names, in a line's fields or with `setBindings`, is dropped. A child the
+// handler binds one on writes it, and the request's after it. A child given its own `log`
 // formatter replaces this one.
 /** A handler's `log`: a child of `logger` whose every line holds the request's `fields`. */
 export function createRequestLogger(
@@ -123,8 +183,8 @@ export function createRequestLogger(
     {},
     {
       formatters: {
-        bindings: withoutRequestFields,
-        log: (line) => ({ ...withoutRequestFields(line), ...fields }),
+        bindings: withoutReservedFields,
+        log: (line) => ({ ...withoutReservedFields(line), ...fields }),
       },
     },
   );

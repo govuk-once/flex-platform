@@ -1,0 +1,130 @@
+---
+title: Requests
+description: The steps the domain SDK takes a request through, in order, how it routes one, and what it answers itself.
+---
+
+import DomainRequestDiagram from "../../../components/DomainRequestDiagram.astro";
+
+The [domain SDK](/flex-platform/domains/overview/#domain-sdk) answers each request to a domain from
+its [configuration](/flex-platform/domains/configuration/). It reads the request from the event its
+[Lambda handler](/flex-platform/domains/lambda-handler/) is given.
+
+## A request, in order
+
+The SDK takes each request through the steps below, in order. The first step that answers ends the
+request.
+
+<DomainRequestDiagram />
+
+1. **The caller.** The SDK reads `pairwiseId` and `pushId` from the
+   [caller token](/flex-platform/frontdoor/caller-token/) in `x-flex-secure`. It can read a token
+   that is three segments of unpadded base64url, each written the one way an encoder writes it,
+   whose payload holds both IDs. If it can't read one, it answers with a 500.
+2. **The path.** The SDK refuses a path that could be read as another, with a 400. Such a path has
+   an empty segment, a `.` or `..` segment, a `\`, or an encoded `/`, `\` or `.`. The Frontdoor
+   [refuses the same paths](/flex-platform/frontdoor/cloudfront-function/#the-checks).
+3. **The route.** See [Routing](#routing). If no route has the path, the SDK answers with a 404.
+   If a route has the path but none has the method, it answers with a 405, and an `Allow` header
+   naming the methods the path's routes do take.
+4. **The query.** A route without `query` refuses any query parameter. Otherwise the SDK
+   [reads each parameter from its text](/flex-platform/domains/configuration/#path-and-query-fields),
+   and the route's `query` schema validates the result.
+5. **The path parameters.** The SDK decodes each one once. It refuses one that doesn't decode, or
+   that decodes to text holding a `/`. It then reads each from its text, and the route's `params`
+   schema validates the result.
+6. **The body.** A route without `body` refuses a body that is not empty. A route with `body`
+   refuses:
+   - a request with no body;
+   - a `content-type` other than `application/json`, with a 415. Parameters such as `charset` are
+     allowed;
+   - text that is not JSON;
+   - JSON nested more than 64 objects or arrays deep;
+   - JSON holding a `__proto__` key at any depth;
+   - JSON its `body` schema refuses.
+7. **The handler.** The SDK calls the [handler](/flex-platform/domains/handlers/) with its context,
+   inside the gateway client's
+   [caller context](/flex-platform/domains/calling-gateways/#the-caller-context).
+8. **The result.** The SDK holds what the handler returned to the
+   [route's responses](/flex-platform/domains/handlers/#what-a-handler-returns), and sends it.
+
+Steps 4 to 6 answer with a 400 for anything else they refuse. So a handler never sees input its
+schemas refuse. Steps 4 to 8 run until the
+[deadline](/flex-platform/domains/lambda-handler/#the-deadline).
+
+Nothing a handler or a schema throws escapes: the SDK answers any error that nothing else answers
+with a 500. Input the SDK reads is also safe from inherited names. It reads every object in the body,
+and the parameters themselves, without a prototype. So a schema finds a field only where the request
+set it, never one such as `toString` that every object inherits.
+
+### Why the caller comes first
+
+The Frontdoor sends a caller token on every request. So if a request has no readable token, the
+platform is at fault, and the SDK answers with a 500 rather than a 401. It does this before it reads
+the path, so the request learns nothing of the routes.
+
+The SDK does not verify the token. API Gateway admits only requests the Frontdoor signed, and a
+gateway verifies the token on every call. So reading it is not an authentication control.
+
+### Schemas
+
+Schemas run with Zod's `safeParseAsync`, so a refinement or transform may be `async`. A schema that
+throws has failed, rather than refused a value, so the SDK answers with a 500.
+
+Input schemas run before the handler, outside its caller context. So the gateway client refuses a
+call made from an input schema. It refuses one made from a response's schema too.
+
+## Routing
+
+The SDK matches a request's method and path to a
+[route key](/flex-platform/domains/configuration/#route-keys). It matches the path the domain's API
+passes on, after the Frontdoor
+[removes the domain's segment](/flex-platform/frontdoor/lambda-edge/#routing). A path matches a key
+if:
+
+- it has as many segments as the key;
+- each literal segment is equal once decoded, case and all;
+- each parameter's segment is not empty.
+
+A query string plays no part. If two keys match one request, the key with a literal segment takes it,
+at the first segment where the two differ. This holds wherever either key is declared.
+
+For a domain that declares `GET /v1/todos`, `GET /v1/todos/{id}` and `GET /v1/todos/archived`:
+
+| Request | Goes to |
+|---|---|
+| `GET /v1/todos` | `GET /v1/todos` |
+| `GET /v1/%74odos` | `GET /v1/todos`, because `%74` decodes to `t` |
+| `GET /v1/todos/42` | `GET /v1/todos/{id}` |
+| `GET /v1/todos/archived` | `GET /v1/todos/archived` |
+| `GET /v1/todos/%61rchived` | `GET /v1/todos/archived`. An encoded spelling of the literal counts as the literal, so `{id}` is never `archived` |
+| `GET /v1/Todos` | No route: a 404 |
+| `POST /v1/todos` | No route for the method: a 405, with `Allow: GET` |
+| `GET /v1/todos/` | Refused before routing with a 400, because its last segment is empty |
+
+## The SDK's own answers
+
+The SDK answers 400, 404, 405, 415, 500, 502 and 504 itself, with `x-rejected-by: domain`. It uses
+the platform's failure body, which the Frontdoor and the domain's API also answer in:
+
+```json
+{ "message": "Not found", "type": "client_error" }
+```
+
+The message is the status's name. `type` is `client_error` for a 4xx and `server_error` for a 5xx.
+The body never says what was wrong with the request. The
+[log line](/flex-platform/domains/logging/#the-sdks-line) does.
+
+Each part of the platform that can answer a request names itself in `x-rejected-by`:
+
+| `x-rejected-by` | Answered by |
+|---|---|
+| `cloudfront-function` | The Frontdoor's [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#rejections) |
+| `lambda-edge` | [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#responses) |
+| `api-gateway` | The domain's [API](/flex-platform/domains/hosting/#errors) |
+| `domain` | The domain SDK |
+| None | The domain's handler, or [WAF](/flex-platform/frontdoor/overview/#waf) |
+
+A request may send an `x-correlation-id` that is a trace ID in the format the
+[Frontdoor sets](/flex-platform/frontdoor/cloudfront-function/#the-checks), such as
+`1-67a1b2c3-0123456789abcdef01234567`. If it does, the SDK sends it back on the response, whatever
+the status, and logs it as `traceId`. The SDK ignores any other value.

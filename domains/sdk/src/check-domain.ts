@@ -16,9 +16,14 @@ import { ZodObject, ZodType } from "zod";
 
 import { NULL_BODY_STATUS_CODES, RESPONSE_STATUS_CODES } from "./http.ts";
 import type { ParameterLocation } from "./input-rules.ts";
-import { parameterTypes, strictInputProblems } from "./input-rules.ts";
+import {
+  acceptsUndeclaredFields,
+  NOT_STRICT_PROBLEM,
+  parameterTypes,
+  strictInputProblems,
+} from "./input-rules.ts";
 import { parseRouteKey } from "./route-key.ts";
-import type { ParsedRouteKey } from "./types.ts";
+import type { DomainBrand, ParsedRouteKey } from "./types.ts";
 
 const DOMAIN_CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "name",
@@ -235,11 +240,15 @@ function routeProblems(
     ...paramsProblems(`${at}.params`, params, parsed),
   );
 
+  // A query's fields are held to how they are read from text, which refuses one that converts its
+  // input too, so the object itself is checked only for the fields it takes.
   if (query !== undefined) {
     problems.push(
       ...(query instanceof ZodObject
         ? [
-            ...strictInputProblems(query, `${at}.query`),
+            ...(acceptsUndeclaredFields(query)
+              ? [`${at}.query: ${NOT_STRICT_PROBLEM}`]
+              : []),
             ...parameterProblems(query, "query", `${at}.query`),
           ]
         : [`${at}.query: invalid type, must be an object schema`]),
@@ -386,7 +395,9 @@ function domainProblems(config: unknown): readonly string[] {
  * Throws a DomainConfigError listing every problem with a domain's configuration, each as the
  * field and the rule it broke.
  */
-export function checkDomain(config: unknown): void {
+export function checkDomain<Config>(
+  config: Config,
+): asserts config is Config & DomainBrand {
   const problems = domainProblems(config);
 
   if (problems.length > 0) throw new DomainConfigError(problems);

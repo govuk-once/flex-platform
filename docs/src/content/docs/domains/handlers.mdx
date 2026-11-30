@@ -1,0 +1,118 @@
+---
+title: Handlers
+description: How a route's handler is typed, what it is called with, what it may return, and what the SDK answers when it fails.
+---
+
+import HandlerResultDiagram from "../../../components/HandlerResultDiagram.astro";
+
+A handler is the function that answers one route. A route's
+[configuration](/flex-platform/domains/configuration/#routes) names its handler, and the
+[domain SDK](/flex-platform/domains/overview/#domain-sdk) calls it once the request's input has passed
+the route's schemas. See [Requests](/flex-platform/domains/requests/) for the steps before it.
+
+## Typing a handler
+
+Annotate each handler with its route's key. The type finds the route through the `Register`
+declaration beside the [configuration](/flex-platform/domains/configuration/#an-example):
+
+```ts title="src/routes/get-todo.ts"
+import type { Handler } from "@govuk-once/flex-domain-sdk";
+import { notFound } from "@govuk-once/flex-domain-sdk";
+
+import { findTodo } from "../todos.ts";
+
+export const getTodo: Handler<"GET /v1/todos/{id}"> = ({ params, log }) => {
+  const todo = findTodo(params.id);
+
+  if (todo === undefined) {
+    log.info("todo not found");
+
+    return notFound({
+      error: { code: "todo_not_found", message: "No such todo" },
+    });
+  }
+
+  return { status: 200, body: todo };
+};
+```
+
+The type gives the handler the parts of the request its route declares, and nothing else. It holds
+what the handler returns to the route's responses. A handler may be `async`.
+
+Use `Handler<...>` as an annotation, not with `satisfies`. The compiler reports `satisfies` as a
+circular reference. The compiler refuses a handler on its route's `handler` field if the handler
+has no annotation, or is annotated with another route's key. A program registers one domain.
+
+## The handler's context
+
+The SDK calls a handler with the `params`, `query` and `body` its route declares, each as its
+schema outputs it. It also passes:
+
+| Field | What it is |
+|---|---|
+| `caller` | `{ pairwiseId, pushId }`, read from the [caller token](/flex-platform/frontdoor/caller-token/). Each is a string wherever a string is taken, branded so one can't stand in for the other |
+| `signal` | An `AbortSignal` that aborts when the [deadline](/flex-platform/domains/lambda-handler/#the-deadline) passes |
+| `log` | A logger for the handler's own [log lines](/flex-platform/domains/logging/#a-handlers-own-lines) |
+
+The SDK exports the types `Caller`, `PairwiseId`, `PushId` and `RequestContext`, for code a handler
+passes these to.
+
+## What a handler returns
+
+A handler returns an object of `status` and `body` and nothing else, so it sets no header. It
+returns one of:
+
+- a status the route declares, with a body its schema accepts, or no body for a status declared
+  `null`. The body is typed by the schema's input. The SDK sends what the schema outputs, as JSON. So
+  an object schema that drops fields it doesn't declare keeps them from leaving;
+- a 500, 502, 503 or 504, with no body, which any handler may return. The SDK sends it in the
+  [platform's failure body](/flex-platform/domains/requests/#the-sdks-own-answers), without
+  `x-rejected-by`.
+
+<HandlerResultDiagram />
+
+Anything else is a mistake in the handler, and the SDK answers with a 500. That covers:
+
+- a result that is not an object;
+- a field other than `status` and `body`;
+- a status that is not a number, or not declared;
+- a body on a status that takes none;
+- a body its schema refuses;
+- a body JSON can't write, such as a `BigInt`.
+
+If the response's schema throws, the SDK answers with a 500 too, and logs it as the schema's failure
+rather than the handler's.
+
+### Functions for failures
+
+The SDK exports a function for each common failure. Each function returns the response written out.
+For example, `notFound()` returns `{ status: 404 }`, and `notFound(body)` returns
+`{ status: 404, body }`.
+
+| Function | Status | Body |
+|---|---|---|
+| `badRequest` | 400 | The one the route declares for that status, or none |
+| `notFound` | 404 | The same |
+| `conflict` | 409 | The same |
+| `unprocessable` | 422 | The same |
+| `tooManyRequests` | 429 | The same |
+| `internalError` | 500 | None |
+| `badGateway` | 502 | None |
+| `unavailable` | 503 | None |
+| `gatewayTimeout` | 504 | None |
+
+## When a gateway call fails
+
+A gateway's error envelope is an answer, and the handler decides what it means for the app. If a call
+fails without an answer, the gateway client throws a
+[`GatewayInvocationError`](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer).
+If the handler lets it through, the SDK answers according to its `reason`:
+
+| Reason | Status | Why |
+|---|---|---|
+| `timed_out` | 504 | The call had the request's deadline, so the request ran out of time |
+| `function_error`, `invalid_response` | 502 | The gateway failed |
+| `invoke_failed`, `aborted` | 500 | Lambda refused the call, or the handler abandoned it: the domain's own |
+
+A domain's gateway client can be newer than the SDK. The SDK answers a `reason` it does not know as
+it answers any other error the handler throws, with a 500.

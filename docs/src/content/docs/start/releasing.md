@@ -20,7 +20,8 @@ Nothing is published from a laptop. `@repo/release`, in `packages/release`, does
 | `@govuk-once/flex-gateway-client` | its `build` script, into `dist/` | declared | as the release merges |
 | Each gateway's [client package](/flex-platform/codegen/overview/#the-client-package) | `codegen`, into `.gen/client/package/` | derived | at production (planned) |
 
-A gateway's package is listed because it is in `gateways/services/`. Nothing needs to be added.
+A gateway's package is listed because it is in `gateways/services/`. Nothing needs to be added. The
+[domain SDK](/flex-platform/domains/overview/#domain-sdk) is not listed, so it is not published.
 
 ## Versions
 

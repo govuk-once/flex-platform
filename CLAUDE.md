@@ -1,9 +1,9 @@
 # CLAUDE.md
 
 Flex is the platform behind the GOV.UK app. This repository holds the platform: the Frontdoor,
-domain hosting, the gateways and their libraries, the CDK app that deploys them, and shared
-development tooling. `docs/src/content/docs/start/platform.mdx` says what is built and what is
-planned.
+domain hosting, the domain SDK, the gateways and their libraries, the CDK app that deploys them, and
+shared development tooling. `docs/src/content/docs/start/platform.mdx` says what is built and what
+is planned.
 
 The documentation site in `docs/src/content/docs/` is the source of truth for how the platform
 works and the rules for changing it. The pages below hold the rules every change follows, and are
@@ -53,7 +53,13 @@ A link on the site such as `/flex-platform/gateways/overview/#a-request` is the 
 | DNS Firewall and the allowlist | `infrastructure/dns-filtering.md` |
 | The caller token, its keys and their rotation | `frontdoor/caller-token.mdx`, `frontdoor/key-rotation.mdx` |
 | Adding a gateway | `gateways/creating-a-gateway.md` |
-| The domain SDK, a domain's configuration, and how a request is answered | `domains/overview.mdx`, `domains/configuration.md`, `domains/requests.md` |
+| The domain SDK, and a domain's files | `domains/overview.mdx` |
+| A domain's configuration and its checks | `domains/configuration.md` |
+| A handler's types, context and results | `domains/handlers.mdx` |
+| The domain function's Lambda handler, its event and the deadline | `domains/lambda-handler.mdx` |
+| How the SDK answers a request, and routing | `domains/requests.mdx` |
+| A domain's log lines, `console` and redaction | `domains/logging.mdx` |
+| The OpenAPI document | `domains/openapi-document.mdx` |
 | The gateway client and the caller context | `domains/calling-gateways.md` |
 | A domain's stacks, permissions and routing | `domains/hosting.mdx` |
 | Releasing a domain, the pipeline API and the release worker | `domains/releasing.mdx`, `domains/release-pipeline.mdx` |

@@ -1,0 +1,164 @@
+---
+title: Logging
+description: The line the domain SDK writes for each request, the lines a handler and console write, what is redacted from them, and the IDs that join them to the rest of the platform's.
+---
+
+import DomainLoggingDiagram from "../../../components/DomainLoggingDiagram.astro";
+
+The [domain SDK](/flex-platform/domains/overview/#domain-sdk) writes JSON lines to standard output
+with [Pino](https://getpino.io/), under the domain's name. A handler's own lines and the process's
+`console` output go through the same logger:
+
+<DomainLoggingDiagram />
+
+The SDK writes each line before it goes on. Lambda can freeze or end the process once the function
+has answered, and a line still waiting to be written then would be delayed or lost.
+
+## The SDK's line
+
+The SDK writes exactly one line for every request, as it answers. The line holds:
+
+| Field | What it is |
+|---|---|
+| `msg` | `<subject>: <what happened>` |
+| `status` | The status answered with |
+| `durationMs` | The time it took |
+| `route` | The key of the route that took the request, once one did |
+| `traceId` | The request's trace ID, if it [sent one](/flex-platform/domains/requests/#the-sdks-own-answers) |
+| `lambdaRequestId` | The invocation's request ID |
+| `xrayTraceId` | The invocation's X-Ray trace ID, if Lambda gives one |
+
+The line's level says whose the outcome is:
+
+- `info` for an answer the route declares;
+- `warn` for the request's mistake, or a failure the SDK understands;
+- `error` when the domain's code is wrong, or the SDK itself fails.
+
+If code threw, the line carries `frames`: where the error was thrown, as file, line and column.
+
+The SDK's line holds only fixed text and values that the configuration or the platform set. It
+never holds a value from a request or a response, other than the trace ID, whose format holds no text
+of a caller's. Nor does it hold an error's message, name or stack text, because those can hold
+request or response values.
+
+### Messages
+
+| Message | Status | Level |
+|---|---|---|
+| `request: answered by its route` | Declared | `info` |
+| `caller: failed to read caller token` | 500 | `warn` |
+| `request: refused, its path is not plain` | 400 | `warn` |
+| `route: none matches the path` | 404 | `warn` |
+| `route: none for the method on this path` | 405 | `warn` |
+| `query: refused, not declared by the route` | 400 | `warn` |
+| `query: refused, rejected by its schema` | 400 | `warn` |
+| `params: refused, does not decode to one segment` | 400 | `warn` |
+| `params: refused, rejected by its schema` | 400 | `warn` |
+| `body: refused, not declared by the route` | 400 | `warn` |
+| `body: refused, missing` | 400 | `warn` |
+| `body: refused, content type is not JSON` | 415 | `warn` |
+| `body: refused, malformed JSON` | 400 | `warn` |
+| `body: refused, nested too deeply` | 400 | `warn` |
+| `body: refused, holds a __proto__ key` | 400 | `warn` |
+| `body: refused, rejected by its schema` | 400 | `warn` |
+| `query: failed, its schema threw`, and the same for `params` and `body` | 500 | `error` |
+| `request: passed its deadline before its handler ran` | 504 | `warn` |
+| `handler: passed the request's deadline` | 504 | `warn` |
+| `handler: returned a server error` | 500, 502, 503 or 504 | `warn` |
+| `handler: returned a result its route does not allow`, with `problem` | 500 | `error` |
+| `handler: threw an unexpected error` | 500 | `error` |
+| `gateway: call failed, uncaught by the handler`, with `reason` | 500, 502 or 504 | `warn` |
+| `response: failed, its schema threw` | 500 | `error` |
+| `response: passed the request's deadline` | 504 | `warn` |
+| `sdk: failed while answering the request` | 500 | `error` |
+
+A `problem` names the field and the rule it broke, such as
+`status: 401 not declared, must be one of: 200, 500, 502, 503, 504`. It names no value from the
+result except its status.
+
+## Following a request
+
+Each part of the platform logs the IDs it has. A domain's lines hold two that other parts also log,
+so they join the Frontdoor's lines to the domain API's:
+
+| Logged by | Trace ID | CloudFront's request ID | X-Ray trace ID | Lambda's request ID |
+|---|---|---|---|---|
+| [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#logs) | Yes | Yes | No | No |
+| [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#logs) | Yes | Yes | No | No |
+| The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | No | No | `xrayTraceId` | No |
+| The domain SDK, and a handler's `log` | `traceId` | No | `xrayTraceId` | `lambdaRequestId` |
+| A [gateway](/flex-platform/frontdoor/caller-token/#verifying), for a call it verified | No | `frontdoorRequestId` | No | No |
+
+`lambdaRequestId` is the ID Lambda's own lines for the domain's function hold. The access log's
+`requestId` is API Gateway's own, and CloudFront's lines hold a `requestId` of CloudFront's.
+
+## A handler's own lines
+
+A handler's `log` is a child of the SDK's logger, so each line it writes carries the request's
+`traceId`, `lambdaRequestId`, `xrayTraceId` and `route`. A handler logs what it chooses, at any
+level, with two exceptions. The [caller's values are redacted](#redaction), and those four fields
+are always the request's.
+
+```ts
+log.info({ id: params.id }, "todo not found");
+```
+
+The SDK drops any value a handler writes under one of the four, in a line's fields or with
+`setBindings`. A child the handler creates with one of them in its bindings writes that value too.
+The request's value follows it, and a JSON reader keeps the later one. A child created with its own
+`log` formatter replaces the formatter that writes them.
+
+`log` is a Pino `Logger`, so a handler has the whole of Pino's
+[logger API](https://getpino.io/#/docs/api?id=logger).
+
+## Console output
+
+[`createLambdaHandler`](/flex-platform/domains/lambda-handler/#as-the-function-loads) replaces the
+methods of `console` that print, for the whole process. Each call becomes one line, written through
+the request's `log`, or through the SDK's logger outside a request. So the output of a domain's code
+and of the libraries it uses carries the request's fields and is [redacted](#redaction).
+
+The line's `msg` is the text `console` would have printed, without the stack `trace` adds, the
+indentation of a `group`, or any options given to `dir`. The text never becomes the line's own
+fields, so `console.log({ status: 500 })` can't pass for a request's status. The line's `console`
+field names the method.
+
+| Method | Level |
+|---|---|
+| `debug` | `debug`, which Pino leaves out at its default level, as it does for `log.debug` |
+| `log`, `info`, `dir`, `dirxml` | `info` |
+| `warn` | `warn` |
+| `error`, `trace` | `error` |
+| `fatal`, which Lambda adds | `fatal` |
+
+A method that prints through one of these takes its level: `table`, `count` and `group` print
+through `log`, and a failed `assert` through `warn`. If a value throws as it is printed, the line's
+`msg` is `console: output could not be formatted`, and nothing is thrown.
+
+## Redaction
+
+The SDK replaces any text that holds the caller token, `pairwiseId` or `pushId` with `[redacted]`,
+wherever it is on the line: the message, a field, a field's name, or a binding. This covers every
+line written through `log`, any child of it, or `console`, once the request's route is found. It
+covers the route's schemas, its handler, and anything they start.
+
+The SDK looks for each exact value, and for the value as JSON or `console` escapes it inside other
+text. It does not find a part of the token, or a value encoded in any other way.
+
+A handler's own Pino serializer can make a line that is not JSON. On such a line the SDK replaces
+each value where it is found, and leaves the text around it.
+
+### What redaction does not cover
+
+Redaction follows the request's asynchronous context, not the logger. A line written outside that
+context has no caller's values redacted, or has another request's redacted. This includes:
+
+- a line written through a logger kept beyond the request, such as one stored at module scope;
+- a line written from a callback that something created in an earlier request runs later, such as
+  a pooled connection's.
+
+Redaction does not cover what never goes through `log` or the replaced `console`:
+
+- a logger the domain creates itself;
+- a write to `process.stdout` or `process.stderr`;
+- a `console` method taken before `createLambdaHandler` was called.

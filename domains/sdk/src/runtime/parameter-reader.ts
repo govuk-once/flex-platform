@@ -32,14 +32,15 @@ const BOOLEANS: ReadonlyMap<string, boolean> = new Map([
 ]);
 
 // A whole number past 2^53 has no exact double, so reading it would round it to a neighbour that
-// still validates; it stays text, as the openapi-rest driver reads a header. So does "-0", which
-// would reach a handler as a negative zero, and so do enough digits to overflow to Infinity.
+// still validates; it stays text, as the openapi-rest driver reads a header. So does any spelling
+// of negative zero, such as "-0" or "-0.0", which would reach a handler as a negative zero, and so
+// do enough digits to overflow to Infinity.
 function numberFromText(text: string): number | string {
-  if (!DECIMAL.test(text) || text === "-0") return text;
+  if (!DECIMAL.test(text)) return text;
 
   const number = Number(text);
 
-  if (!Number.isFinite(number)) return text;
+  if (!Number.isFinite(number) || Object.is(number, -0)) return text;
 
   return Number.isInteger(number) && !Number.isSafeInteger(number)
     ? text

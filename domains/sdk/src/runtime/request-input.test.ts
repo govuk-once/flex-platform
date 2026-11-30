@@ -1,21 +1,7 @@
 import { isRecord } from "@repo/utils/is-record";
 import { assert, describe, expect, it } from "vitest";
 
-import { parseJson, pathParameters, queryParameters } from "./request-input.ts";
-
-describe("queryParameters", () => {
-  it("gives a parameter sent once as text, and one sent more than once as a list, in order", () => {
-    const search = new URLSearchParams("page=2&tag=a&tag=b&tag=c&empty=");
-
-    expect(queryParameters(search)).toEqual(
-      new Map<string, string | readonly string[]>([
-        ["page", "2"],
-        ["tag", ["a", "b", "c"]],
-        ["empty", ""],
-      ]),
-    );
-  });
-});
+import { parseJson, pathParameters } from "./request-input.ts";
 
 describe("pathParameters", () => {
   it("decodes each parameter once", () => {

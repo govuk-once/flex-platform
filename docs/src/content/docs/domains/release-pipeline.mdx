@@ -384,7 +384,8 @@ A release sets the function's:
 - tracing, active, so Lambda sends its traces to X-Ray;
 - runtime, `nodejs26.x`, on arm64, with the handler `index.handler`, 1,024 MB of memory and a
   29-second timeout. A domain doesn't choose these. The timeout is how long the domain's API waits
-  for the function, so a function never runs on after no one is waiting;
+  for the function. On a cold start the API's wait begins before the invocation does, so the domain
+  SDK's [deadline](/flex-platform/domains/lambda-handler/#the-deadline) follows whichever ends first;
 - code, the bundle's object by its S3 version. Lambda reads the code from the bucket in place and
   keeps no copy. So the bucket [lets Lambda read it](/flex-platform/domains/release-pipeline/#the-code-bucket) for as long as the
   function uses it.

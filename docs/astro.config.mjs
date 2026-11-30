@@ -51,8 +51,12 @@ export default defineConfig({
               label: "Building a domain",
               items: [
                 "domains/configuration",
+                "domains/handlers",
+                "domains/lambda-handler",
                 "domains/requests",
+                "domains/logging",
                 "domains/calling-gateways",
+                "domains/openapi-document",
               ],
             },
             {

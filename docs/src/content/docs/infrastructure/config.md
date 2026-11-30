@@ -49,8 +49,9 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
   Another team creates one in each account, already delegated, named
   `<environment>.flex-<account role>.once.service.gov.uk`. An account writes records only into its
   own zone. The Frontdoor answers at its zone's apex. Each domain answers at
-  `<domain>.<its domain account's zone>`. Nothing answers in a shared account's zone,
-  `shared.zone`, yet.
+  `<domain>.<its domain account's zone>`. The
+  [pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api) answers at the apex of
+  the shared account's zone, `shared.zone`.
 - `network.availabilityZones` lists the zones the account's network uses, in any order. Each zone
   has its own NAT gateway. See
   [availability zones](/flex-platform/infrastructure/network/#availability-zones).

@@ -298,7 +298,9 @@ refused:
 | Any other 4xx | 4xx | `{"message":<API Gateway's own message>,"type":"client_error"}`. Its messages are fixed, so no caller's text reaches the body. |
 | Any 5xx | 5xx | `{"message":"Internal server error","type":"server_error"}` |
 
-A response from the domain's own code passes through unchanged.
+A response from the domain's own code passes through unchanged. That includes the
+[domain SDK's own answers](/flex-platform/domains/requests/#the-sdks-own-answers), which have the same
+shape.
 
 ### TLS
 
@@ -311,15 +313,16 @@ IPv4, so the host has one A record.
 The domain's API answers every path and method under the domain's root, and passes each request to
 the domain's function unchanged. It has `ANY` methods on `/` and on `/{proxy+}`. The API checks that
 the Frontdoor signed the request, and nothing about the path, method or body. The domain's code
-decides which routes exist and how it handles each. It answers anything else itself, such as with a
-404. So a domain adds or changes a route by releasing its code. No change to the platform's config
-or stacks is needed.
+decides which routes exist and how it handles each. The
+[domain SDK](/flex-platform/domains/requests/#routing) in it routes each request, and answers a path
+no route has with a 404. So a domain adds or changes a route by releasing its code. No change to the
+platform's config or stacks is needed.
 
 Two paths at a domain's root never reach it: `/ping` and `/sping`. API Gateway keeps both for its
 own health check at the root of a custom domain name. It answers them itself, without checking a
 signature or running the domain's code. So the Frontdoor answers `/app/<domain>/ping` and
-`/app/<domain>/sping` with its own 404. Give such a route another name, or put it under another
-segment, such as `/v1/ping`.
+`/app/<domain>/sping` with its own 404. A route declared with the domain SDK starts with a version,
+such as `/v1/ping`, so it never has either path.
 
 The API invokes the function's `live` alias through a role of its own, by an ARN built from the
 function's name. The role has these limits:
@@ -342,5 +345,11 @@ with a 500.
 The function is named `domain-<environment>-<name>`, built by `domainFunctionName` in
 `@repo/domain-infra`. Everything that refers to the function finds it by this name.
 
-A release creates the function and sets everything about it. See
-[what a release does](/flex-platform/domains/release-pipeline/#what-a-release-does).
+One function serves all of a domain's routes. The domain SDK makes its
+[handler](/flex-platform/domains/lambda-handler/), which routes each request inside it. So a route
+has no function settings of its own, such as a timeout or memory size.
+
+A release creates the function and sets everything about it, the same for every domain. See
+[what a release does](/flex-platform/domains/release-pipeline/#what-a-release-does). Within the
+function's timeout, the SDK gives each request a
+[deadline](/flex-platform/domains/lambda-handler/#the-deadline).

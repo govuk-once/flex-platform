@@ -18,9 +18,8 @@ import Diagram from "./Diagram.astro";
       Lambda@Edge verifies the token, routes the request by the path segment after /app, and signs
       it with SigV4. The domain's API Gateway, in the domain account, checks the signature with IAM
       authorisation and invokes the domain's function at its live alias. Inside the function, the
-      domain SDK routes the request, reads the caller token, validates the input and calls the
-      handler; serving requests with the SDK is planned. The handler calls the gateway client,
-      which invokes a gateway's live alias through the lambda endpoint, and the gateway calls its
+      domain SDK reads the caller token, routes the request, validates the input and calls the
+      handler. The handler calls the gateway client, which invokes a gateway's live alias through the lambda endpoint, and the gateway calls its
       upstream. A release: the domain's pipeline proves its repository with GitHub's OIDC token.
       It asks the pipeline API, under /ci in the stage's shared account, to upload and release, and
       sends its bundle to the code bucket at an address the API signs. The API queues the release
@@ -110,9 +109,9 @@ import Diagram from "./Diagram.astro";
     <text class="label" x="390" y="696">The domain's function</text>
     <text class="sub" x="390" y="715">at its <tspan class="mono">live</tspan> alias</text>
 
-    <rect class="external" x="80" y="735" width="300" height="70" rx="6"></rect>
-    <text class="label" x="230" y="757">Domain SDK · planned</text>
-    <text class="sub" x="230" y="776">routes · reads the caller token</text>
+    <rect class="box" x="80" y="735" width="300" height="70" rx="6"></rect>
+    <text class="label" x="230" y="757">Domain SDK</text>
+    <text class="sub" x="230" y="776">reads the caller token · routes</text>
     <text class="sub" x="230" y="793">validates input · calls the handler</text>
 
     <rect class="box" x="440" y="735" width="260" height="70" rx="6"></rect>
@@ -135,7 +134,7 @@ import Diagram from "./Diagram.astro";
     <text class="sub start" x="230" y="452">signed request</text>
     <line class="flow" x1="220" y1="616" x2="220" y2="668"></line>
     <text class="sub start" x="230" y="647">invokes <tspan class="mono">live</tspan></text>
-    <line class="flow dashed" x1="380" y1="770" x2="438" y2="770"></line>
+    <line class="flow" x1="380" y1="770" x2="438" y2="770"></line>
     <line class="flow" x1="570" y1="805" x2="570" y2="848"></line>
     <line class="flow" x1="570" y1="906" x2="570" y2="948"></line>
 

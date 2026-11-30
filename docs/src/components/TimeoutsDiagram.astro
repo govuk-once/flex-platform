@@ -15,8 +15,9 @@ import Diagram from "./Diagram.astro";
       Bars on one scale of 0 to 30 seconds, each inside the one before it. CloudFront waits 30
       seconds to read the domain's answer, since API Gateway's own limit is 29 seconds. Lambda@Edge
       sets that limit on the origin, and has returned before the request leaves. The domain
-      function's timeout is 29 seconds. The domain SDK's deadline is the time the invocation has
-      left, less 500 milliseconds, and the gateway client shares it. The gateway function's
+      function's timeout is 29 seconds. The domain SDK's deadline is when the invocation's time runs
+      out or API Gateway stops waiting, whichever is first, less 500 milliseconds, and the gateway
+      client shares it. The gateway function's
       timeout is 28 seconds. The gateway's request budget is the time its invocation has left, less
       500 milliseconds. Each upstream attempt has the policy's upstreamTimeout, 10 seconds by
       default, or the budget left, whichever is smaller.
@@ -43,7 +44,7 @@ import Diagram from "./Diagram.astro";
     <text class="label start" x="36" y="248">Domain SDK's deadline</text>
     <text class="note" x="36" y="268">shared by the gateway client</text>
     <rect class="bar accent" x="310" y="232" width="513" height="30"></rect>
-    <text class="value" x="813" y="252">time left, less 500 ms</text>
+    <text class="value" x="813" y="252">the earlier of the two above, less 500 ms</text>
 
     <!-- Gateway -->
     <rect class="section" x="20" y="304" width="860" height="182" rx="10"></rect>

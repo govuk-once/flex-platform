@@ -44,6 +44,19 @@ export interface DomainConfig<Routes extends DomainRoutes = DomainRoutes> {
   readonly routes: Routes;
 }
 
+// In the types alone, never on a configuration at runtime. It is not exported, so a configuration
+// has it only once checkDomain has accepted it.
+declare const DEFINED_DOMAIN: unique symbol;
+
+/** Marks a configuration checkDomain has accepted. */
+export interface DomainBrand {
+  readonly [DEFINED_DOMAIN]: true;
+}
+
+/** A configuration defineDomain returned: checked, and its routes refined against their keys. */
+export type DefinedDomain<Routes extends DomainRoutes = DomainRoutes> =
+  DomainConfig<Routes> & DomainBrand;
+
 export type ResponsesOf<Route> = Route extends {
   readonly responses: infer Responses;
 }

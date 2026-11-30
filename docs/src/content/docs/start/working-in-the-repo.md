@@ -50,9 +50,10 @@ build.
 
 There are two exceptions:
 
-- **The gateway client** is built, because domains install it. Its `build` script bundles it into
-  `dist/`, which is what a [release](/flex-platform/start/releasing/) publishes. In the workspace
-  it resolves to its sources like every other package, and no task waits on the build.
+- **The gateway client and the domain SDK** are built, because domains install them. Each one's
+  `build` script bundles it into `dist/`. A [release](/flex-platform/start/releasing/) publishes the
+  client's. The SDK is not published yet. In the workspace each resolves to its sources like every
+  other package, and no task waits on the build.
 - **The CDK app's tests** wait on the codegen of each gateway package the app depends on, because a
   gateway's stack deploys the bundle that codegen writes. Synth runs outside Turborepo. If a bundle
   is missing, it stops with a message to run `pnpm codegen`.

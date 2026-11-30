@@ -203,12 +203,16 @@ describe("checkDomain", () => {
         "GET /v1/todos/{id}": {
           ...GET_ROUTE,
           params: z.object({ id: z.coerce.number() }),
-          query: z.strictObject({ at: z.date().optional() }),
+          query: z.strictObject({
+            at: z.date().optional(),
+            limit: z.coerce.number().optional(),
+          }),
         },
       }),
       [
         `${GET_ROUTE_AT}.params.id: ${CONVERTED_PROBLEM}`,
         `${GET_ROUTE_AT}.query.at: ${UNREADABLE_PROBLEMS.query}`,
+        `${GET_ROUTE_AT}.query.limit: ${CONVERTED_PROBLEM}`,
       ],
     ],
     [

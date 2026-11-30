@@ -1,15 +1,16 @@
-import { setTimeout } from "node:timers/promises";
-
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
 import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
 import * as callerModule from "@govuk-once/flex-gateway-client/caller";
+import { sortedNames } from "@repo/utils/sorted-names";
 import type { Logger } from "pino";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { toAppRequest } from "../../test/fixtures/app-request.ts";
+import type { LogLine } from "../../test/fixtures/captured-logs.ts";
+import { captureLogs } from "../../test/fixtures/captured-logs.ts";
 import domain from "../../test/fixtures/domain.ts";
 import { TodoParamsSchema, TodoSchema } from "../../test/fixtures/schemas.ts";
-import type { LogLine } from "../../test/fixtures/test-client.ts";
 import {
   createTestClient,
   unsignedCallerToken,
@@ -17,8 +18,9 @@ import {
 import { DomainConfigError } from "../check-domain.ts";
 import { CALLER_TOKEN_HEADER, CORRELATION_ID_HEADER } from "../http.ts";
 import type { DomainConfig, RouteConfig } from "../types.ts";
+import type { AppRequest } from "./app.ts";
 import { createApp } from "./app.ts";
-import { createLogger, REDACTED } from "./logging.ts";
+import { REDACTED } from "./logging.ts";
 
 type CallerModule = typeof callerModule;
 
@@ -48,12 +50,46 @@ function domainWithHandler(
   };
 }
 
+// The global timer, which fake timers replace: the one in `node:timers/promises` is left real.
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+// What `pending` answers, with the fake clock moved on until it does. It moves only when told to, so
+// a busy machine cannot take a deadline's time, and in steps, since the app may not have started
+// when the first is taken.
+async function settled(pending: Promise<Response>): Promise<Response> {
+  let done = false;
+
+  const finished = pending.finally(() => {
+    done = true;
+  });
+
+  while (!done) await vi.advanceTimersByTimeAsync(10);
+
+  return finished;
+}
+
 // A secret sent in a request or returned by a handler never reaches the SDK's own line.
 function expectNotLogged(lines: readonly LogLine[], value: string): void {
   expect(JSON.stringify(lines)).not.toContain(value);
 }
 
+// For a test that calls the app itself, with a context or a request the client cannot give it.
+function signedRequest(path: string): Promise<AppRequest> {
+  return toAppRequest(
+    new Request(`https://domain.example${path}`, {
+      headers: {
+        [CALLER_TOKEN_HEADER]: unsignedCallerToken(),
+      },
+    }),
+  );
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -129,7 +165,7 @@ describe("createApp", () => {
 
     assert.isDefined(context);
 
-    expect(Object.keys(context).sort()).toEqual([
+    expect(sortedNames(Object.keys(context))).toEqual([
       "caller",
       "log",
       "params",
@@ -234,8 +270,14 @@ describe("createApp", () => {
         "query: refused, not declared by the route",
       ],
       [
-        "a path parameter that decodes to a slash",
+        "a path that is not plain",
         new Request("https://domain.example/v1/todos/a%2Fb"),
+        400,
+        "request: refused, its path is not plain",
+      ],
+      [
+        "a path parameter that does not decode",
+        new Request("https://domain.example/v1/todos/%E0%A4%A"),
         400,
         "params: refused, does not decode to one segment",
       ],
@@ -323,6 +365,61 @@ describe("createApp", () => {
         expectNotLogged(client.lines, SECRET);
       },
     );
+
+    // Read before the path, so a request without one learns nothing of which paths are refused.
+    it("a request with no caller token before one whose path is not plain", async () => {
+      const { lines, destination } = captureLogs();
+
+      const signed = await signedRequest("/v1/todos");
+
+      const request: AppRequest = {
+        ...signed,
+        headers: new Map(),
+        path: "/..",
+      };
+
+      const app = createApp(domain, { destination });
+
+      const response = await app.handle(() => request, {
+        remainingTimeMs: 10_000,
+      });
+
+      expect(response.status).toBe(500);
+      expect(lines).toMatchObject([
+        { msg: "caller: failed to read caller token" },
+      ]);
+    });
+
+    it.each([
+      "",
+      "/",
+      "v1/todos",
+      "//evil/v1/todos",
+      "https://evil.example/v1/todos",
+      "/v1//todos",
+      "/v1/todos/",
+      "/v1/todos/..",
+      "/v1/./todos",
+      "/v1/admin/../todos",
+      "/v1\\todos",
+      "/v1/todos/%2e%2e",
+      "/v1/todos/a%5cb",
+    ])("the path %j, which could be read as another", async (path) => {
+      const { lines, destination } = captureLogs();
+
+      const signed = await signedRequest("/v1/todos");
+
+      const app = createApp(domain, { destination });
+
+      const response = await app.handle(() => ({ ...signed, path }), {
+        remainingTimeMs: 10_000,
+      });
+
+      expect(response.status).toBe(400);
+      expect(lines).toMatchObject([
+        { msg: "request: refused, its path is not plain" },
+      ]);
+    });
 
     it("lists the path's methods in Allow", async () => {
       const client = createTestClient(domain);
@@ -503,7 +600,41 @@ describe("createApp", () => {
       },
     );
 
+    // A domain's own copy of the gateway client can be newer than the SDK, with a reason it adds.
+    it.each(["added_later", "constructor"])(
+      "that lets a gateway's failure through for a reason the SDK does not know, %s, is a 500, logged at error",
+      async (reason) => {
+        const error = new GatewayInvocationError(
+          "aborted",
+          "The gateway did not answer",
+        );
+
+        const client = createTestClient(
+          domainWithHandler(
+            () => {
+              throw Object.assign(error, { reason });
+            },
+            { 204: null },
+          ),
+        );
+
+        const response = await client.get("/v1/test");
+
+        expect(response.status).toBe(500);
+        expect(client.lines).toEqual([
+          expect.objectContaining({
+            level: 50,
+            status: 500,
+            msg: "handler: threw an unexpected error",
+          }),
+        ]);
+        expectNotLogged(client.lines, reason);
+      },
+    );
+
     it("past the deadline is a 504, with the handler's signal aborted", async () => {
+      vi.useFakeTimers();
+
       const handler = vi.fn(
         ({ signal }: { signal: AbortSignal }) =>
           new Promise((resolve) => {
@@ -520,7 +651,7 @@ describe("createApp", () => {
         },
       );
 
-      const response = await client.get("/v1/test");
+      const response = await settled(client.get("/v1/test"));
 
       const [[context] = []] = handler.mock.calls;
 
@@ -537,8 +668,10 @@ describe("createApp", () => {
   });
 
   it("counts the time spent reading the request against the deadline", async () => {
+    vi.useFakeTimers();
+
     const handler = vi.fn(async () => {
-      await setTimeout(100);
+      await wait(100);
 
       return { status: 204 };
     });
@@ -553,7 +686,7 @@ describe("createApp", () => {
           key: "POST /v1/test",
           body: z.strictObject({
             title: z.string().refine(async () => {
-              await setTimeout(150);
+              await wait(150);
 
               return true;
             }),
@@ -563,7 +696,7 @@ describe("createApp", () => {
       { remainingTimeMs: 700 },
     );
 
-    const response = await client.post("/v1/test", { title: "Renew" });
+    const response = await settled(client.post("/v1/test", { title: "Renew" }));
 
     expect(handler).toHaveBeenCalledOnce();
     expect(response.status).toBe(504);
@@ -587,6 +720,8 @@ describe("createApp", () => {
     }
 
     it("while the input is read is a 504, and the handler is never called", async () => {
+      vi.useFakeTimers();
+
       const handler = vi.fn(() => ({ status: 204 }));
 
       // 200ms to answer in, and the body's schema takes 300 of them.
@@ -598,7 +733,7 @@ describe("createApp", () => {
             key: "POST /v1/test",
             body: z.strictObject({
               title: z.string().refine(async () => {
-                await setTimeout(300);
+                await wait(300);
 
                 return true;
               }),
@@ -608,7 +743,9 @@ describe("createApp", () => {
         { remainingTimeMs: 700 },
       );
 
-      const response = await client.post("/v1/test", { title: "Renew" });
+      const response = await settled(
+        client.post("/v1/test", { title: "Renew" }),
+      );
 
       expectNeverCalled(response, handler, client.lines);
     });
@@ -629,10 +766,12 @@ describe("createApp", () => {
   });
 
   it("is a 504 when the response's schema passes the deadline", async () => {
+    vi.useFakeTimers();
+
     const client = createTestClient(
       domainWithHandler(() => ({ status: 200, body: { id: "1" } }), {
         200: z.object({ id: z.string() }).refine(async () => {
-          await setTimeout(300);
+          await wait(300);
 
           return true;
         }),
@@ -640,7 +779,7 @@ describe("createApp", () => {
       { remainingTimeMs: 700 },
     );
 
-    const response = await client.get("/v1/test");
+    const response = await settled(client.get("/v1/test"));
 
     expect(response.status).toBe(504);
     expect(client.lines).toEqual([
@@ -819,44 +958,103 @@ describe("createApp", () => {
         }),
       ]);
     });
+
+    // Each alone, so one of them left unredacted is not hidden by another on its line.
+    it.each([
+      ["token", unsignedCallerToken()],
+      ["pairwiseId", "test-user"],
+      ["pushId", "test-push-id"],
+    ])(
+      "redacts the caller's %s from all a handler writes, and what it throws",
+      async (_, value) => {
+        const client = createTestClient(
+          domainWithHandler(
+            async ({ log }: { log: Logger }) => {
+              log.info(`message ${value}`);
+              log.info({ nested: [{ value }] }, "field");
+              log.info({ [value]: true }, "name");
+              log.child({ value }).info("binding");
+              log.error({ err: new Error(value) }, "error");
+
+              await Promise.resolve();
+
+              log.info({ value }, "awaited");
+
+              throw new Error(value);
+            },
+            { 204: null },
+          ),
+        );
+
+        const response = await client.get("/v1/test");
+
+        expect(response.status).toBe(500);
+        expect(client.lines).toMatchObject([
+          { msg: REDACTED },
+          { msg: "field", nested: [{ value: REDACTED }] },
+          { msg: "name", [REDACTED]: true },
+          { msg: "binding", value: REDACTED },
+          { msg: "error", err: { message: REDACTED, stack: REDACTED } },
+          { msg: "awaited", value: REDACTED },
+          { msg: "handler: threw an unexpected error" },
+        ]);
+        expectNotLogged(client.lines, value);
+      },
+    );
+
+    it("writes Lambda's request ID and X-Ray trace ID on every line", async () => {
+      const { lines, destination } = captureLogs();
+
+      const app = createApp(
+        domainWithHandler(
+          ({ log }: { log: Logger }) => {
+            log.info("handler line");
+
+            return { status: 204 };
+          },
+          { 204: null },
+        ),
+        { destination },
+      );
+
+      const ids = {
+        lambdaRequestId: "c6af9ac6-7b61-11e6-9a41-93e812345678",
+        xrayTraceId: "1-6759e988-bd862e3fe1be46a994272794",
+      };
+
+      const request = await signedRequest("/v1/test");
+
+      await app.handle(() => request, {
+        remainingTimeMs: 10_000,
+        ...ids,
+      });
+
+      expect(lines).toEqual([
+        expect.objectContaining({ ...ids, msg: "handler line" }),
+        expect.objectContaining({
+          ...ids,
+          msg: "request: answered by its route",
+        }),
+      ]);
+    });
   });
 
   describe("a failure of the SDK itself", () => {
-    function captured() {
-      const lines: unknown[] = [];
-
-      const logger = createLogger("domain-a", {
-        write: (line: string) => {
-          const parsed: unknown = JSON.parse(line);
-
-          lines.push(parsed);
-        },
-      });
-
-      return { lines, logger };
-    }
-
-    function signedRequest(path: string): Request {
-      return new Request(`https://domain.example${path}`, {
-        headers: {
-          [CALLER_TOKEN_HEADER]: unsignedCallerToken({
-            pairwiseId: "test-user",
-            pushId: "test-push-id",
-          }),
-        },
-      });
-    }
-
     it("once a route is found is a 500, logged at error with its route", async () => {
-      const { lines, logger } = captured();
+      const { lines, destination } = captureLogs();
 
-      vi.spyOn(logger, "child").mockImplementation(() => {
-        throw new Error(SECRET);
-      });
+      const signed = await signedRequest("/v1/todos/1");
 
-      const app = createApp(domain, { logger });
+      const request: AppRequest = {
+        ...signed,
+        get body(): string {
+          throw new Error(SECRET);
+        },
+      };
 
-      const response = await app.fetch(signedRequest("/v1/todos/1"), {
+      const app = createApp(domain, { destination });
+
+      const response = await app.handle(() => request, {
         remainingTimeMs: 10_000,
       });
 
@@ -869,27 +1067,26 @@ describe("createApp", () => {
           route: "GET /v1/todos/{id}",
         }),
       ]);
-      expect(JSON.stringify(lines)).not.toContain(SECRET);
+      expectNotLogged(lines, SECRET);
     });
 
     it("before a route is found is a 500, logged at error without one", async () => {
-      const { lines, logger } = captured();
+      const { lines, destination } = captureLogs();
 
-      const request = signedRequest("/v1/todos/1");
+      const signed = await signedRequest("/v1/todos/1");
 
-      const { headers } = request;
+      const request: AppRequest = {
+        ...signed,
+        get path(): string {
+          throw new Error(SECRET);
+        },
+      };
 
-      const get = headers.get.bind(headers);
+      const app = createApp(domain, { destination });
 
-      vi.spyOn(headers, "get").mockImplementation((name) => {
-        if (name === CALLER_TOKEN_HEADER) throw new Error(SECRET);
-
-        return get(name);
+      const response = await app.handle(() => request, {
+        remainingTimeMs: 10_000,
       });
-
-      const app = createApp(domain, { logger });
-
-      const response = await app.fetch(request, { remainingTimeMs: 10_000 });
 
       expect(response.status).toBe(500);
       expect(lines).toEqual([
@@ -900,5 +1097,33 @@ describe("createApp", () => {
       ]);
       expect(lines[0]).not.toHaveProperty("route");
     });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+      "given a remaining time of %s is a 500, and no handler runs",
+      async (remainingTimeMs) => {
+        const { lines, destination } = captureLogs();
+
+        const handler = vi.fn();
+
+        const app = createApp(domainWithHandler(handler, { 200: TodoSchema }), {
+          destination,
+        });
+
+        const request = await signedRequest("/v1/test");
+
+        const response = await app.handle(() => request, {
+          remainingTimeMs,
+        });
+
+        expect(response.status).toBe(500);
+        expect(handler).not.toHaveBeenCalled();
+        expect(lines).toEqual([
+          expect.objectContaining({
+            level: 50,
+            msg: "sdk: failed while answering the request",
+          }),
+        ]);
+      },
+    );
   });
 });
