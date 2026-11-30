@@ -180,6 +180,19 @@ describe("FrontdoorStack", () => {
     });
   });
 
+  it("keeps a sealed value's header, and the unsealed value's, out of the web ACL's logs", () => {
+    const template = Template.fromStack(
+      new FrontdoorStack(cdkApp(), DEV, DEV.frontdoor.issuers),
+    );
+
+    template.hasResourceProperties("AWS::WAFv2::LoggingConfiguration", {
+      RedactedFields: Match.arrayWith([
+        { SingleHeader: { Name: "x-flex-sealed" } },
+        { SingleHeader: { Name: "x-flex-unsealed" } },
+      ]),
+    });
+  });
+
   // No cross-stack reference: the sealing keys' stack is in another region, and an export would
   // tie the two together.
   it("reads the JWKS function's host from SSM in its own region, as the origin of the key set's path alone", () => {
