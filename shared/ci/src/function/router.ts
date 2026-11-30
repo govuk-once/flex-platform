@@ -66,9 +66,9 @@ export type Router = (method: string, path: string) => RouteMatch;
  */
 export function createRouter(routes: readonly RouteDefinition[]): Router {
   for (const { path } of routes) {
-    const segments = path.split("/");
+    const segments = new Set(path.split("/"));
     for (const name of TARGET_PARAMS) {
-      if (!segments.includes(`{${name}}`)) {
+      if (!segments.has(`{${name}}`)) {
         throw new Error(`The route ${path} has no {${name}}`);
       }
     }
