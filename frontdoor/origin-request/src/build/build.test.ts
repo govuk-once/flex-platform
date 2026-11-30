@@ -30,6 +30,7 @@ const CONFIG: OriginRequestConfig = {
   routes: {},
   callerTokenAudience: "flex:sandbox:gateways",
   privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
+  sealingPrivateKeysTable: "frontdoor-sandbox-sealing-private-keys",
   pushIdSecret: "frontdoor-sandbox-push-id-secret",
 };
 
@@ -155,9 +156,11 @@ describe("buildOriginRequestFunction", () => {
     ]);
   });
 
-  it("bakes in the caller token's audience, and where its key and the push ID's secret are", () => {
+  it("bakes in the caller token's audience, and where its key, the sealing keys and the push ID's secret are", () => {
     const code = buildOriginRequestFunction(CONFIG);
 
+    expect(code).toContain('"frontdoor-sandbox-sealing-private-keys"');
+    expect(code).toContain('"flex-sealing"');
     expect(code).toContain('"flex:sandbox:gateways"');
     expect(code).toContain('"frontdoor-sandbox-caller-token-private-keys"');
     expect(code).toContain('"frontdoor-sandbox-push-id-secret"');
