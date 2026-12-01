@@ -26,6 +26,7 @@ export {
 export {
   functionRoleStatements,
   logGroupWriteStatements,
+  type RoleStatements,
 } from "./function-role.ts";
 export { PlatformLogGroup } from "./log-group.ts";
 export { DnsFirewall } from "./network/dns-firewall.ts";

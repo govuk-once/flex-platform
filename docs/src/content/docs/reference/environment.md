@@ -76,7 +76,10 @@ Its role, `gateway-<environment>-<id>-execution`, may:
 - write to its own log group, with its stack's log group key;
 - create and remove the function's network interfaces, which Lambda does as the role. A deny on
   every gateway's function stops the function's own code doing the same;
-- read its secret, and decrypt it with an upstream's key where the upstream holds it;
+- read its secret. Where an upstream holds it, the role may also decrypt it with any of the
+  upstream account's keys, but only through Secrets Manager and only for that secret, which
+  Secrets Manager names in the encryption context. So config needn't name the key, and the
+  upstream may change it;
 - assume the roles config lists for it;
 - scan the edge's public keys, the frontdoor account's
   `frontdoor-<environment>-caller-token-public-keys` table, through the network's `dynamodb`

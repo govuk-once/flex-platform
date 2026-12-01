@@ -50,7 +50,7 @@ export function gatewaySecretArn(
   domainAccount: DomainAccountConfig,
   gateway: GatewayConfig,
 ): string {
-  if (gateway.secret !== "create") return gateway.secret.arn;
+  if (gateway.secret !== "create") return gateway.secret;
   const name = gatewaySecretName(environment.name, gateway.id);
   return `arn:aws:secretsmanager:${NETWORK_REGION}:${domainAccount.account}:secret:${name}-??????`;
 }
@@ -65,7 +65,7 @@ export function endpointSecretArn(
   domainAccount: DomainAccountConfig,
   gateway: GatewayConfig,
 ): string {
-  if (gateway.secret !== "create") return gateway.secret.arn;
+  if (gateway.secret !== "create") return gateway.secret;
   const pattern = gatewaySecretPattern(environment.name);
   return `arn:aws:secretsmanager:${NETWORK_REGION}:${domainAccount.account}:secret:${pattern}`;
 }
@@ -111,7 +111,7 @@ export class GatewayStack extends Stack {
             readerArn: roleArn(this, roleName),
             endpointId: secretsEndpointId,
           }).secret.secretArn
-        : gateway.secret.arn;
+        : gateway.secret;
 
     const keysTable = callerTokenPublicKeysTableArn(environment);
     // DynamoDB's endpoint has no private DNS, so the gateway is given its own name.
@@ -119,6 +119,13 @@ export class GatewayStack extends Stack {
       this,
       endpointAddressParameterName(environment.name, "dynamodb"),
     );
+
+    const upstream = upstreamAccess({
+      secretArn: gatewaySecretArn(environment, domainAccount, gateway),
+      upstreamSecret: gateway.secret !== "create",
+      roleArns: gateway.roleArns,
+      endpointIds: [secretsEndpointId, endpointId("sts")],
+    });
 
     new GatewayFunction(this, "Gateway", {
       functionName: gatewayFunctionName(environment.name, gateway.id),
@@ -135,13 +142,7 @@ export class GatewayStack extends Stack {
         FLEX_CALLER_TOKEN_AUDIENCE: callerTokenAudience(environment.name),
       },
       statements: [
-        ...upstreamAccess({
-          secretArn: gatewaySecretArn(environment, domainAccount, gateway),
-          secretKeyArn:
-            gateway.secret === "create" ? null : gateway.secret.keyArn,
-          roleArns: gateway.roleArns,
-          endpointIds: [secretsEndpointId, endpointId("sts")],
-        }),
+        ...upstream.statements,
         // The edge's public keys, in the frontdoor account's table, whose policy lets this role
         // scan it too.
         new PolicyStatement({
@@ -150,6 +151,7 @@ export class GatewayStack extends Stack {
           resources: [keysTable],
         }),
       ],
+      acknowledgements: upstream.acknowledgements,
       subnetIdsParameterName: subnetIdsParameterName(
         environment.name,
         gateway.placement,

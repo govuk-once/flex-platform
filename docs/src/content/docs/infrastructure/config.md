@@ -63,8 +63,7 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
     [the allowlist](/flex-platform/infrastructure/dns-filtering/#the-allowlist).
   - `placement`, `isolated` or `private`. See [placement](/flex-platform/gateways/overview/#placement).
   - `secret`, which becomes `FLEX_UPSTREAM_SECRET_ARN`. It is `"create"` for a secret the
-    gateway's stack creates, or `{ arn, keyArn }` for a secret its upstream holds, with the KMS key
-    that encrypts it.
+    gateway's stack creates, or the full ARN of a secret its upstream holds.
   - `target`, which becomes `FLEX_UPSTREAM_TARGET`. It is `null` if the driver takes the target
     from the secret.
   - `roleArns`, the roles it assumes to sign as, such as an upstream's role for `sigV4`.

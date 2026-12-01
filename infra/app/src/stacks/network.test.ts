@@ -118,7 +118,7 @@ describe("NetworkStack", () => {
         Statement: [
           {
             Action: "secretsmanager:GetSecretValue",
-            Resource: UDP.secret.arn,
+            Resource: UDP.secret,
             Condition: gatewayRoles,
           },
         ],

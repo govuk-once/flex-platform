@@ -116,7 +116,7 @@ describe("GatewayStack", () => {
 
     template.hasResourceProperties("AWS::Lambda::Function", {
       Environment: {
-        Variables: { FLEX_UPSTREAM_SECRET_ARN: UDP.secret.arn },
+        Variables: { FLEX_UPSTREAM_SECRET_ARN: UDP.secret },
       },
     });
     template.resourceCountIs("AWS::SecretsManager::Secret", 0);
@@ -129,7 +129,7 @@ describe("GatewayStack", () => {
               {
                 Effect: "Allow",
                 Action: "secretsmanager:GetSecretValue",
-                Resource: UDP.secret.arn,
+                Resource: UDP.secret,
               },
               {
                 Effect: "Deny",
@@ -156,7 +156,7 @@ describe("GatewayStack", () => {
               },
               Match.objectLike({
                 Action: "kms:Decrypt",
-                Resource: UDP.secret.keyArn,
+                Resource: "arn:aws:kms:eu-west-2:200000000001:key/*",
               }),
               {
                 Effect: "Allow",

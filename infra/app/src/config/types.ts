@@ -46,10 +46,10 @@ export interface GatewayConfig {
   readonly placement: Placement;
   /**
    * The secret it reads its credentials from, `FLEX_UPSTREAM_SECRET_ARN`: `"create"` for one its
-   * stack creates, empty, for a person to fill, or an upstream's own, by its full ARN and the
-   * ARN of the key it is encrypted with. Either is in the gateway's region.
+   * stack creates, empty, for a person to fill, or an upstream's own, by its full ARN, with the six
+   * characters Secrets Manager adds to the name. Either is in the gateway's region.
    */
-  readonly secret: "create" | UpstreamSecretConfig;
+  readonly secret: "create" | `arn:aws:secretsmanager:${string}`;
   /**
    * `FLEX_UPSTREAM_TARGET`, or `null` where the driver takes the target from the secret.
    */
@@ -63,12 +63,6 @@ export interface GatewayConfig {
    * upstream that isn't one.
    */
   readonly privateApiArns: readonly string[];
-}
-
-export interface UpstreamSecretConfig {
-  /** The full ARN, with the six characters Secrets Manager adds to the name. */
-  readonly arn: string;
-  readonly keyArn: string;
 }
 
 /**

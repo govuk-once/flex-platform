@@ -4,23 +4,21 @@ import { upstreamAccess } from "./upstream-access.ts";
 
 const UPSTREAM_SECRET =
   "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer-AbCdEf";
-const UPSTREAM_KEY =
-  "arn:aws:kms:eu-west-2:200000000001:key/00000000-0000-0000-0000-000000000000";
 const UPSTREAM_ROLE = "arn:aws:iam::200000000001:role/udp-consumer";
 const ENDPOINTS = ["vpce-0secretsmanager", "vpce-0sts"];
 
 function statements(props: Parameters<typeof upstreamAccess>[0]) {
-  return upstreamAccess(props).map((statement): unknown =>
+  return upstreamAccess(props).statements.map((statement): unknown =>
     statement.toStatementJson(),
   );
 }
 
 describe("upstreamAccess", () => {
-  it("reads an upstream's secret with its key, and assumes its roles, only through the endpoints", () => {
+  it("reads an upstream's secret with any of its keys, and assumes its roles, only through the endpoints", () => {
     expect(
       statements({
         secretArn: UPSTREAM_SECRET,
-        secretKeyArn: UPSTREAM_KEY,
+        upstreamSecret: true,
         roleArns: [UPSTREAM_ROLE],
         endpointIds: ENDPOINTS,
       }),
@@ -39,10 +37,11 @@ describe("upstreamAccess", () => {
       {
         Effect: "Allow",
         Action: "kms:Decrypt",
-        Resource: UPSTREAM_KEY,
+        Resource: "arn:aws:kms:eu-west-2:200000000001:key/*",
         Condition: {
           StringEquals: {
             "kms:ViaService": "secretsmanager.eu-west-2.amazonaws.com",
+            "kms:EncryptionContext:SecretARN": UPSTREAM_SECRET,
           },
         },
       },
@@ -56,7 +55,7 @@ describe("upstreamAccess", () => {
     expect(
       statements({
         secretArn: own,
-        secretKeyArn: null,
+        upstreamSecret: false,
         roleArns: [],
         endpointIds: ENDPOINTS,
       }),
@@ -73,5 +72,20 @@ describe("upstreamAccess", () => {
         Condition: { StringNotEquals: { "aws:SourceVpce": ENDPOINTS } },
       },
     ]);
+  });
+
+  it("acknowledges the wildcard over an upstream's keys alone", () => {
+    const acknowledged = (upstreamSecret: boolean) =>
+      upstreamAccess({
+        secretArn: UPSTREAM_SECRET,
+        upstreamSecret,
+        roleArns: [UPSTREAM_ROLE],
+        endpointIds: ENDPOINTS,
+      }).acknowledgements.map(({ id }) => id);
+
+    expect(acknowledged(true)).toEqual([
+      "AwsSolutions-IAM5[Resource::arn:aws:kms:eu-west-2:200000000001:key/*]",
+    ]);
+    expect(acknowledged(false)).toEqual([]);
   });
 });

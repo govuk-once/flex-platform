@@ -34,11 +34,6 @@ const SECRET_ARN = new RegExp(
   String.raw`^arn:aws:secretsmanager:${NETWORK_REGION}:\d{12}:secret:[\w/+=.@-]+-[A-Za-z0-9]{6}$`,
 );
 
-// A KMS key's ARN in the gateways' region, by its ID, multi-region or not. Never an alias.
-const KEY_ARN = new RegExp(
-  String.raw`^arn:aws:kms:${NETWORK_REGION}:\d{12}:key/(?:mrk-[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$`,
-);
-
 // A role's ARN, with no wildcard.
 const ROLE_ARN = /^arn:aws:iam::\d{12}:role\/[\w+=,.@/-]+$/;
 
@@ -373,17 +368,10 @@ function checkUpstreamAccess(
   at: string,
   { secret, target, roleArns }: GatewayConfig,
 ): void {
-  if (secret !== "create") {
-    if (!SECRET_ARN.test(secret.arn)) {
-      throw new Error(
-        `${at}: ${JSON.stringify(secret.arn)} is not a secret's full ARN in ${NETWORK_REGION}, ending in the six characters Secrets Manager adds`,
-      );
-    }
-    if (!KEY_ARN.test(secret.keyArn)) {
-      throw new Error(
-        `${at}: ${JSON.stringify(secret.keyArn)} is not a KMS key's ARN in ${NETWORK_REGION}, by its ID`,
-      );
-    }
+  if (secret !== "create" && !SECRET_ARN.test(secret)) {
+    throw new Error(
+      `${at}: ${JSON.stringify(secret)} is not a secret's full ARN in ${NETWORK_REGION}, ending in the six characters Secrets Manager adds`,
+    );
   }
   if (target === "") {
     throw new Error(`${at}: its target is empty; use null for none`);
