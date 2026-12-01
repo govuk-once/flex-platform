@@ -74,7 +74,8 @@ Internal links include the site's base path, `/flex-platform/`. A pull request t
 
 ## Checks on a pull request
 
-Each pull request to `main` runs these, in `.github/workflows/`:
+Each pull request to `main` runs these, in `.github/workflows/`. Changing a pull request's base to
+`main` runs them all again, and so does editing its title or description:
 
 | Check | What it does |
 |---|---|
