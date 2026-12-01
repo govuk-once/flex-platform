@@ -339,6 +339,48 @@
     ]
   },
   {
+    "name": "gateway-development-domain00-udp",
+    "account": "098640806149",
+    "region": "eu-west-2",
+    "dependencies": [
+      "network-development-domain00"
+    ],
+    "resources": [
+      {
+        "logicalId": "GatewayFunctionB2DE2221",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "GatewayFunctionCurrentVersionEventInvokeConfig91467364",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "GatewayFunctionEventInvokeConfigE59B0415",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "GatewayLive8F175B63",
+        "type": "AWS::Lambda::Alias"
+      },
+      {
+        "logicalId": "GatewayLiveEventInvokeConfig521757B5",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "GatewayLogsLogGroup3853E15D",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "GatewayRole85066176",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "LogGroupKeyD49CF390",
+        "type": "AWS::KMS::Key"
+      }
+    ]
+  },
+  {
     "name": "network-development-domain00",
     "account": "098640806149",
     "region": "eu-west-2",

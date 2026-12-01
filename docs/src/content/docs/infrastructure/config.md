@@ -15,6 +15,7 @@ config/
   zones.ts                 every account's hosted zone, each named for the zone
   user-pools.ts            every Cognito user pool, with the app clients trusted in it
   domains.ts               every domain, once, with the repository that releases it
+  gateways.ts              every gateway, each named for its upstream's environment
   utils/                   what reads config: choosing a stage and target, and checking it
 ```
 
@@ -55,8 +56,8 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
 - `network.availabilityZones` lists the zones the account's network uses, in any order. Each zone
   has its own NAT gateway. See
   [availability zones](/flex-platform/infrastructure/network/#availability-zones).
-- `gateways` lists the gateways deployed in the account. Each domain account runs its own copy of
-  a gateway that its domains call. Each gateway has:
+- `gateways` lists the gateways deployed in the account, each as `gateways.ts` defines it. Each
+  domain account runs its own copy of a gateway that its domains call. Each gateway has:
   - `id`, which names its function, `gateway-<environment>-<id>`, and its package,
     `@repo/gateway-service-<id>`. `@repo/infra-app` depends on that package, so its tests wait on
     the gateway's codegen. Synth takes the bundle from `.gen/runtime/bundle.mjs` in that package.
@@ -64,8 +65,7 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
     [the allowlist](/flex-platform/infrastructure/dns-filtering/#the-allowlist).
   - `placement`, `isolated` or `private`. See [placement](/flex-platform/gateways/overview/#placement).
   - `secret`, which becomes `FLEX_UPSTREAM_SECRET_ARN`. It is `"create"` for a secret the
-    gateway's stack creates, or `{ arn, keyArn }` for a secret its upstream holds, with the KMS key
-    that encrypts it.
+    gateway's stack creates, or the full ARN of a secret its upstream holds.
   - `target`, which becomes `FLEX_UPSTREAM_TARGET`. It is `null` if the driver takes the target
     from the secret.
   - `roleArns`, the roles it assumes to sign as, such as an upstream's role for `sigV4`.

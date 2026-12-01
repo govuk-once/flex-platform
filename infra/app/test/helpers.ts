@@ -55,11 +55,8 @@ export const UDP = {
   id: "udp",
   hostnames: ["api.udp.example", "auth.udp.example"],
   placement: "private",
-  secret: {
-    arn: "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer-AbCdEf",
-    keyArn:
-      "arn:aws:kms:eu-west-2:200000000001:key/00000000-0000-4000-8000-000000000000",
-  },
+  secret:
+    "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer-AbCdEf",
   target: null,
   roleArns: ["arn:aws:iam::200000000001:role/udp-flex-consumer"],
   privateApiArns: [],

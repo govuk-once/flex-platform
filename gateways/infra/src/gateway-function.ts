@@ -6,7 +6,7 @@ import {
   functionRoleStatements,
   PlatformLogGroup,
 } from "@repo/infra-constructs";
-import { Duration, Validations } from "aws-cdk-lib";
+import { type Acknowledgment, Duration, Validations } from "aws-cdk-lib";
 import {
   PolicyDocument,
   type PolicyStatement,
@@ -50,6 +50,8 @@ export interface GatewayFunctionProps {
   readonly environment: Readonly<Record<string, string>>;
   /** What the function may do beyond writing its logs and running in its subnets. */
   readonly statements: readonly PolicyStatement[];
+  /** cdk-nag's findings on those statements' wildcards, acknowledged with the reason for each. */
+  readonly acknowledgements: readonly Acknowledgment[];
   /** Its placement's subnets, by the parameter the network writes their IDs to. */
   readonly subnetIdsParameterName: string;
   /** Its placement's security group, by the parameter the network writes its ID to. */
@@ -141,10 +143,14 @@ export class GatewayFunction extends Construct {
       ...ASYNC_INVOKE,
     });
 
-    Validations.of(this.role).acknowledge(...execution.acknowledgements, {
-      id: "AwsSolutions-IAM5[Resource::*]",
-      reason:
-        "Only Lambda's network interface actions, which AWS requires on *, take it. The role's statements are tested exactly, so no other * can be added unseen.",
-    });
+    Validations.of(this.role).acknowledge(
+      ...execution.acknowledgements,
+      ...props.acknowledgements,
+      {
+        id: "AwsSolutions-IAM5[Resource::*]",
+        reason:
+          "Only Lambda's network interface actions, which AWS requires on *, take it. The role's statements are tested exactly, so no other * can be added unseen.",
+      },
+    );
   }
 }

@@ -28,6 +28,7 @@ const PROPS: GatewayFunctionProps = {
       resources: [SECRET],
     }),
   ],
+  acknowledgements: [],
   subnetIdsParameterName: "/flex/network/sandbox/private-subnet-ids",
   securityGroupIdParameterName:
     "/flex/network/sandbox/security-group/private-gateway",

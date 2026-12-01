@@ -16,6 +16,7 @@ import type {
   DomainAccountConfig,
   EnvironmentConfig,
   FrontdoorConfig,
+  GatewayConfig,
   HostedDomainConfig,
   RepositoryConfig,
   StageConfig,
@@ -844,13 +845,7 @@ describe("validateStages", () => {
       ).not.toThrow();
     });
 
-    const SECRET = {
-      arn: "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer-AbCdEf",
-      keyArn:
-        "arn:aws:kms:eu-west-2:200000000001:key/00000000-0000-4000-8000-000000000000",
-    };
-
-    it.each([
+    it.each<[GatewayConfig["secret"], string]>([
       [
         "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer",
         "without the characters Secrets Manager adds",
@@ -865,34 +860,10 @@ describe("validateStages", () => {
       ],
     ])("refuses the secret ARN %j, %s", (arn) => {
       expect(() =>
-        validateStages([
-          withGateways([{ ...UDP, secret: { ...SECRET, arn } }]),
-        ]),
+        validateStages([withGateways([{ ...UDP, secret: arn }])]),
       ).toThrow(
         `udp gateway: ${JSON.stringify(arn)} is not a secret's full ARN in eu-west-2`,
       );
-    });
-
-    it.each([
-      "arn:aws:kms:eu-west-2:200000000001:alias/udp",
-      "arn:aws:kms:eu-west-1:200000000001:key/00000000-0000-4000-8000-000000000000",
-    ])("refuses the key ARN %j", (keyArn) => {
-      expect(() =>
-        validateStages([
-          withGateways([{ ...UDP, secret: { ...SECRET, keyArn } }]),
-        ]),
-      ).toThrow(
-        `udp gateway: ${JSON.stringify(keyArn)} is not a KMS key's ARN`,
-      );
-    });
-
-    it("accepts a multi-region key", () => {
-      const keyArn = `arn:aws:kms:eu-west-2:200000000001:key/mrk-${"0".repeat(32)}`;
-      expect(() =>
-        validateStages([
-          withGateways([{ ...UDP, secret: { ...SECRET, keyArn } }]),
-        ]),
-      ).not.toThrow();
     });
 
     it.each([
