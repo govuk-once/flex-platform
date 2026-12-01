@@ -1,4 +1,5 @@
 import { cdkApp } from "@repo/infra-constructs";
+import { sortedNames } from "@repo/utils/sorted-names";
 import type { CloudAssembly } from "aws-cdk-lib/cx-api";
 import { describe, expect, it } from "vitest";
 
@@ -25,19 +26,27 @@ function identityOf(environment: EnvironmentConfig): Map<string, string> {
 }
 
 // An environment's config under an identity no environment has, so nothing could branch on it:
-// the config is unchanged, and the name, the accounts and the zones are the test's own.
+// the config is unchanged, and the name, the accounts and the zones are the test's own. The twin's
+// accounts keep the order of the ones they replace, since a policy lists ARNs sorted, and an ARN
+// starts with its account.
 function twin(environment: EnvironmentConfig): EnvironmentConfig {
+  const accounts = sortedNames([
+    environment.frontdoor.account,
+    ...environment.domainAccounts.map(({ account }) => account),
+  ]);
+  const twinAccount = (account: string) =>
+    String(900000000000 + accounts.indexOf(account));
   return {
     ...environment,
     name: "twin",
     frontdoor: {
       ...environment.frontdoor,
-      account: "900000000000",
+      account: twinAccount(environment.frontdoor.account),
       zone: { name: "twin.flex-edge.example", id: "ZTWINEDGE" },
     },
     domainAccounts: environment.domainAccounts.map((domainAccount, index) => ({
       ...domainAccount,
-      account: String(900000000001 + index),
+      account: twinAccount(domainAccount.account),
       zone: {
         name: `twin.flex-${domainAccount.name}.example`,
         id: `ZTWIN${String(index)}`,

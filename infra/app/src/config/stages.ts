@@ -1,4 +1,5 @@
 import * as domains from "./domains.ts";
+import * as gateways from "./gateways.ts";
 import type { StageConfig } from "./types.ts";
 import * as userPools from "./user-pools.ts";
 import * as zones from "./zones.ts";
@@ -26,7 +27,7 @@ export const STAGES: readonly StageConfig[] = [
             domains: [domains.example],
             zone: zones.DEVELOPMENT_FLEX_PLATFORM,
             network: { availabilityZones: ["eu-west-2a", "eu-west-2b"] },
-            gateways: [],
+            gateways: [gateways.UDP_DEV],
           },
         ],
         frontdoor: {
