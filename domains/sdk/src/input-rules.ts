@@ -85,8 +85,8 @@ export function isStrictObject(schema: ZodObject): boolean {
   return schema.def.catchall instanceof ZodNever;
 }
 
-// An object that declares no field is an object of any shape, so it need not be strict.
-function acceptsUndeclaredFields(schema: ZodObject): boolean {
+/** Whether an object names fields but takes others too. One naming none is of any shape. */
+export function acceptsUndeclaredFields(schema: ZodObject): boolean {
   return Object.keys(schema.shape).length > 0 && !isStrictObject(schema);
 }
 
@@ -133,7 +133,7 @@ function fieldProblems(
 export function strictInputProblems(
   schema: unknown,
   at: string,
-  seen = new Set<unknown>(),
+  seen: Set<unknown> = new Set<unknown>(),
 ): string[] {
   if (seen.has(schema)) return [];
 

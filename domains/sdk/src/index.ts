@@ -13,4 +13,5 @@ export {
   unprocessable,
 } from "./failures.ts";
 export type { Caller, Handler, RequestContext } from "./handler.ts";
+export { createLambdaHandler } from "./lambda/handler.ts";
 export type { Register } from "./register.ts";

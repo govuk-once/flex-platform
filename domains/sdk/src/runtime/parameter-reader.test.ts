@@ -38,6 +38,7 @@ describe("createParameterReader", () => {
     ["-12", -12],
     ["2.5", 2.5],
     ["-0.25", -0.25],
+    ["1.50", 1.5],
     ["9007199254740991", 9_007_199_254_740_991],
   ])("reads %j as a number", (text, number) => {
     expect(readQuery({ page: text })).toEqual({ page: number });
@@ -55,6 +56,8 @@ describe("createParameterReader", () => {
     ".5",
     "5.",
     "-0",
+    "-0.0",
+    "-0.00",
     "Infinity",
     "NaN",
     "1_000",

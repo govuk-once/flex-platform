@@ -1,0 +1,105 @@
+---
+// What a handler can do with a request, and what the domain SDK answers with for each. Drawn with
+// Starlight's colour variables so it follows the light and dark themes.
+import Diagram from "./Diagram.astro";
+---
+
+<Diagram title="From what a handler does to what is sent" minWidth={600} maxWidth={880}>
+  <svg
+    viewBox="0 0 880 560"
+    role="img"
+    aria-labelledby="handler-result-title handler-result-desc"
+  >
+    <title id="handler-result-title">From what a handler does to what is sent</title>
+    <desc id="handler-result-desc">
+      The handler's own answers: for a status its route declares, with a body the schema accepts, the
+      SDK sends that status and the schema's output. For a 500, 502, 503 or 504 with no body, it sends
+      that status with the platform's failure body. The SDK's answers instead, each with
+      x-rejected-by: domain: for any other result, 500. For an error the handler throws, 500. For a
+      gateway call that gave no answer and that the handler lets through, 500, 502 or 504, by its
+      reason. For a handler that passes the deadline, 504.
+    </desc>
+    <defs>
+      <marker
+        id="handler-result-arrow"
+        viewBox="0 0 10 10"
+        refX="9"
+        refY="5"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto-start-reverse"
+      >
+        <path d="M0,0 L10,5 L0,10 z" class="head"></path>
+      </marker>
+    </defs>
+
+    <text class="title" x="20" y="28">The handler</text>
+    <text class="title" x="500" y="28">What is sent</text>
+
+    <!-- The handler's own answers -->
+    <rect class="box" x="20" y="46" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="71">Returns a status its route declares</text>
+    <text class="note" x="36" y="92">with a body its schema accepts, or none</text>
+    <line class="flow" x1="420" y1="76" x2="498" y2="76"></line>
+    <rect class="box accent" x="500" y="46" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="71">That status</text>
+    <text class="note" x="516" y="92">and what the schema outputs, as JSON</text>
+
+    <rect class="box" x="20" y="122" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="147">Returns a 500, 502, 503 or 504</text>
+    <text class="note" x="36" y="168">with no body</text>
+    <line class="flow" x1="420" y1="152" x2="498" y2="152"></line>
+    <rect class="box accent" x="500" y="122" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="147">That status</text>
+    <text class="note" x="516" y="168">and the platform's failure body</text>
+
+    <!-- The SDK's answers -->
+    <text class="title" x="500" y="222">The SDK's own answer instead</text>
+    <text class="note mono" x="500" y="242">x-rejected-by: domain</text>
+
+    <rect class="box" x="20" y="256" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="281">Returns anything else</text>
+    <text class="note" x="36" y="302">such as a status its route doesn't declare</text>
+    <line class="answer" x1="420" y1="286" x2="498" y2="286"></line>
+    <rect class="external" x="500" y="256" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="281">500</text>
+    <text class="note" x="516" y="302">the log line names the field and the rule</text>
+
+    <rect class="box" x="20" y="332" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="357">Throws</text>
+    <text class="note" x="36" y="378">any error but the one below</text>
+    <line class="answer" x1="420" y1="362" x2="498" y2="362"></line>
+    <rect class="external" x="500" y="332" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="357">500</text>
+    <text class="note" x="516" y="378">the log line says where it was thrown</text>
+
+    <rect class="box" x="20" y="408" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="433">Lets a gateway call's failure through</text>
+    <text class="note mono" x="36" y="454">GatewayInvocationError</text>
+    <line class="answer" x1="420" y1="438" x2="498" y2="438"></line>
+    <rect class="external" x="500" y="408" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="433">500, 502 or 504</text>
+    <text class="note" x="516" y="454">by the call's reason, which the log line holds</text>
+
+    <rect class="box" x="20" y="484" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="509">Passes the deadline</text>
+    <text class="note" x="36" y="530">its signal aborts</text>
+    <line class="answer" x1="420" y1="514" x2="498" y2="514"></line>
+    <rect class="external" x="500" y="484" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="509">504</text>
+    <text class="note" x="516" y="530">its work is not stopped</text>
+  </svg>
+</Diagram>
+
+<style>
+  .flow,
+  .answer {
+    fill: none;
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 1.5;
+    marker-end: url(#handler-result-arrow);
+  }
+  .answer {
+    stroke-dasharray: 4 3;
+  }
+</style>

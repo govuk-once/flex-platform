@@ -5,6 +5,8 @@
 // to no operation. The Frontdoor's and API Gateway's answers are the platform's to add when a
 // document is published.
 
+import { ownValue } from "@repo/utils/own-value";
+
 import type { ResponseStatusCode, ServerErrorStatusCode } from "../http.ts";
 import { MEDIA_TYPE_JSON, SERVER_ERROR_STATUS_CODES } from "../http.ts";
 import { PLATFORM_ERRORS } from "../runtime/responses.ts";
@@ -73,10 +75,6 @@ const UNDECLARED_RESPONSES: ReadonlyMap<number, UndeclaredResponse> = new Map([
   ),
 ]);
 
-function isResponseStatusCode(status: number): status is ResponseStatusCode {
-  return Object.hasOwn(STATUS_NAMES, status);
-}
-
 export function jsonContent(schema: JsonSchema): Content {
   return { [MEDIA_TYPE_JSON]: { schema } };
 }
@@ -85,10 +83,10 @@ function declaredResponse(
   status: number,
   schema: JsonSchema | null,
 ): OpenApiResponse {
+  const code = String(status);
+
   return {
-    description: isResponseStatusCode(status)
-      ? STATUS_NAMES[status]
-      : String(status),
+    description: ownValue(STATUS_NAMES, code) ?? code,
     ...(schema === null ? {} : { content: jsonContent(schema) }),
   };
 }

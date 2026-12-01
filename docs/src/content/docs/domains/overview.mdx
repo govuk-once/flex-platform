@@ -27,12 +27,6 @@ It can:
 See [Designing a domain](/flex-platform/domains/designing-a-domain/) for examples and for where
 domain logic ends and gateway code begins.
 
-## Where a domain's code lives
-
-Domain code lives with the team that writes it, in its own repository, and declares its routes with
-the [domain SDK](#domain-sdk). This repository does not include a domain skeleton. Where a domain
-runs is in [Hosting a domain](/flex-platform/domains/hosting/).
-
 ## Releasing a domain
 
 A domain's pipeline uploads its code to the platform and releases it to the domain's development
@@ -42,12 +36,18 @@ production, is planned. See [Releasing a domain](/flex-platform/domains/releasin
 ## Domain SDK
 
 A domain's code uses the domain SDK, `@govuk-once/flex-domain-sdk` in `domains/sdk`, to declare
-its routes, type its handlers and answer its requests:
+its routes, type its handlers and serve its requests from its function:
 
-- [Domain configuration](/flex-platform/domains/configuration/) covers what a domain declares, and
-  the rules each field is held to.
-- [Requests](/flex-platform/domains/requests/) covers how the SDK answers a request.
+| Page | What it covers |
+|---|---|
+| [Domain configuration](/flex-platform/domains/configuration/) | What a domain declares, and the rules each field is held to |
+| [Handlers](/flex-platform/domains/handlers/) | What a handler is called with, and what it may return |
+| [The Lambda handler](/flex-platform/domains/lambda-handler/) | How the function's handler is made, what it reads, and a request's deadline |
+| [Requests](/flex-platform/domains/requests/) | The steps a request goes through, routing, and what the SDK answers itself |
+| [Logging](/flex-platform/domains/logging/) | What is logged, and what is redacted |
+| [Calling gateways](/flex-platform/domains/calling-gateways/) | Reaching an upstream through its gateway's client |
+| [The OpenAPI document](/flex-platform/domains/openapi-document/) | What the SDK's document of a domain describes |
 
-The SDK is not published yet. Serving requests from a domain's function with it is planned. The SDK
-takes `zod` and `@govuk-once/flex-gateway-client` as peer dependencies. So a domain's schemas, its
-gateway calls and the SDK share the domain's own copy of each, and one caller context.
+The SDK is not published yet. It takes `zod` and `@govuk-once/flex-gateway-client` as peer
+dependencies. So a domain's schemas, its gateway calls and the SDK share the domain's own copy of
+each, and one caller context. Pino is its one dependency.

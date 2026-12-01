@@ -14,7 +14,13 @@ import { defineDomain } from "./define-domain.ts";
 import type { RESPONSE_STATUS_CODES } from "./http.ts";
 import type { RefinedRoutes } from "./refine.ts";
 import type { RegisteredRouteKey } from "./register.ts";
-import type { DomainConfig, DomainRoutes, Join, RouteConfig } from "./types.ts";
+import type {
+  DefinedDomain,
+  DomainConfig,
+  DomainRoutes,
+  Join,
+  RouteConfig,
+} from "./types.ts";
 
 // Where defineDomain refuses a route: the fields its checks put a problem on, or `never` for a
 // route it takes. A case is held to where it is refused, not only to being refused, so one that
@@ -174,6 +180,19 @@ describe("defineDomain", () => {
     };
 
     expect(defineDomain(config)).toBe(config);
+  });
+
+  // A spread copies the brand's type, so a copy of a defined domain keeps it. The brand tells apart
+  // only an object that never went through defineDomain.
+  it("brands what it returns, which an equal object does not have", () => {
+    const config = {
+      name: "domain-a",
+      routes: { "GET /v1/todos": LIST_ROUTE },
+    };
+
+    expectTypeOf(defineDomain(config)).toExtend<DefinedDomain>();
+    expectTypeOf(domain).toExtend<DefinedDomain>();
+    expectTypeOf(config).not.toExtend<DefinedDomain>();
   });
 
   it("keeps route keys as literals, and registers them for handlers", () => {

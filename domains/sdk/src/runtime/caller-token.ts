@@ -3,6 +3,7 @@
 // the token on every call the domain makes with it. So this reading is not an authentication
 // control, and the token is passed on unchanged.
 
+import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
 
 import type { PairwiseId, PushId } from "../caller.ts";
@@ -25,11 +26,18 @@ function isPushId(value: unknown): value is PushId {
 export function readCallerToken(
   token: string | null | undefined,
 ): CallerToken | undefined {
-  const [, payload, signature, ...rest] = token?.split(".") ?? [];
+  const segments = token?.split(".") ?? [];
 
-  if (token == null || signature === undefined || rest.length > 0) {
+  // Every segment, since the payload's alone would read a token with text after its signature.
+  if (
+    token == null ||
+    segments.length !== 3 ||
+    !segments.every(isCanonicalBase64url)
+  ) {
     return undefined;
   }
+
+  const [, payload] = segments;
 
   const { pairwiseId, pushId } = jwtSegmentObject(payload) ?? {};
 

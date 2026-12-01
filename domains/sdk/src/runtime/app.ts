@@ -1,24 +1,26 @@
 // A domain's requests, answered: the caller is read, the route found, its inputs read and
 // validated, its handler run, and what it returned checked against the route. Reading the inputs,
 // the handler and the check each race the deadline, and a handler is never called once it has
-// passed. The first step that answers ends the request. Nothing throws out of `fetch`: an
+// passed. The first step that answers ends the request. Nothing throws out of `handle`: an
 // unexpected error is a 500. The caller token is read before routing, as a gateway and the
 // Frontdoor read it, so a request without one learns nothing of the routes.
 //
 // Every request gets exactly one line from the SDK, at the level its outcome gives: `info` for an
-// answer the route declares, `warn` for a refusal or a failure the SDK understands, and `error`
-// only for the domain's code being wrong: its handler, or a schema that throws. The line names
-// which, by its subject. The line holds fixed text and values the configuration or the platform
-// set. Never a value from a request, a response or an error's message.
+// answer the route declares, `warn` for a refusal or a failure the SDK understands, and `error` for
+// the domain's code being wrong, its handler or a schema that throws, or for a failure of the SDK
+// itself. The line names which, by its subject. The line holds fixed text and values the
+// configuration or the platform set. Never a value from a request, a response or an error's message.
 
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
 import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
+import { isPlainPath } from "@repo/cloudfront-js-utils/is-plain-path";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isTraceId } from "@repo/utils/is-trace-id";
+import { ownValue } from "@repo/utils/own-value";
 import { routeMatcher } from "@repo/utils/route-matcher";
-import type { Logger } from "pino";
+import type { DestinationStream, Logger } from "pino";
 import type { ZodType } from "zod";
 
 import { checkDomain } from "../check-domain.ts";
@@ -31,29 +33,49 @@ import type { CompiledRoute } from "./compile-route.ts";
 import { compileRoute } from "./compile-route.ts";
 import type { DeadlineOutcome } from "./deadline.ts";
 import { ANSWER_MARGIN_MS, runBeforeDeadline } from "./deadline.ts";
-import type { LineFields, LogLevel } from "./logging.ts";
+import type { LineFields, LogLevel, RequestIds } from "./logging.ts";
 import {
   createLogger,
   createRequestLogger,
   requestFields,
-  withCallerValues,
+  withRequest,
 } from "./logging.ts";
-import { parseJson, pathParameters, queryParameters } from "./request-input.ts";
+import type { SentParameters } from "./parameter-reader.ts";
+import { parseJson, pathParameters } from "./request-input.ts";
 import type { PlatformErrorStatus } from "./responses.ts";
 import { refusalResponse } from "./responses.ts";
 import { responseFor } from "./result.ts";
 import { runSchema } from "./run-schema.ts";
 
-export interface FetchOptions {
+/** A request, as whatever received it hands it on. */
+export interface AppRequest {
+  readonly method: string;
+  /** As the caller sent it: still percent-encoded, and never resolved. */
+  readonly path: string;
+  readonly query: SentParameters;
+  /** Each header under its name in lower case. */
+  readonly headers: ReadonlyMap<string, string>;
+  /** Empty when the request has none. */
+  readonly body: string;
+}
+
+/** What a request is answered within. */
+export interface AppContext extends Omit<RequestIds, "traceId"> {
   readonly remainingTimeMs: number;
 }
 
 export interface App {
-  fetch(request: Request, options: FetchOptions): Promise<Response>;
+  /** `readRequest` is called once, and may throw: the request is then answered with a 500. */
+  handle(readRequest: () => AppRequest, context: AppContext): Promise<Response>;
+  /** The logger every line is written through, for what `console` writes. */
+  readonly logger: Logger;
 }
 
+// A destination rather than a logger, so every line goes through the logger createLogger builds,
+// and its redaction cannot be left out.
 export interface CreateAppOptions {
-  readonly logger?: Logger;
+  /** Where lines are written. The default is standard output. */
+  readonly destination?: DestinationStream;
 }
 
 interface Outcome {
@@ -64,17 +86,27 @@ interface Outcome {
 }
 
 // What answered the request, and the route that took it, once one did.
-interface Responded {
+interface RoutedOutcome {
   readonly outcome: Outcome;
   readonly routeKey?: string;
 }
 
-type Input = Readonly<Record<string, unknown>>;
+// A request read from what arrived, with its trace ID, or what answers one that cannot be read.
+type ReceivedRequest =
+  | {
+      readonly ok: true;
+      readonly request: AppRequest;
+      readonly traceId: string | undefined;
+    }
+  | { readonly ok: false; readonly outcome: Outcome };
+
+// What a handler is given of the request: the parts its route declares, read and validated.
+type HandlerInput = Readonly<Record<string, unknown>>;
 
 // A part of the request, read: under its name when the route declares it, or what answers the
 // request instead, a refusal or its schema's failure.
 type ReadPart =
-  | { readonly ok: true; readonly input: Input }
+  | { readonly ok: true; readonly input: HandlerInput }
   | { readonly ok: false; readonly outcome: Outcome };
 
 type RequestPart = "query" | "params" | "body";
@@ -119,10 +151,10 @@ function refusedPart(
   return { ok: false, outcome: refusal(status, `${part}: refused, ${reason}`) };
 }
 
-function traceIdOf(request: Request): string | undefined {
-  const sent = request.headers.get(CORRELATION_ID_HEADER);
+function traceIdOf({ headers }: AppRequest): string | undefined {
+  const sent = headers.get(CORRELATION_ID_HEADER);
 
-  if (sent === null || !isTraceId(sent)) return undefined;
+  if (sent === undefined || !isTraceId(sent)) return undefined;
 
   return sent;
 }
@@ -150,20 +182,19 @@ async function validatedPart(
 
 // A query on a route without one is refused rather than ignored, so a route can declare one later
 // without changing what an existing request means. A body is held to the same rule.
-async function readQuery(route: CompiledRoute, url: URL): Promise<ReadPart> {
+async function readQuery(
+  route: CompiledRoute,
+  sent: SentParameters,
+): Promise<ReadPart> {
   const { query } = route;
 
   if (query === undefined) {
-    return url.search === ""
+    return sent.size === 0
       ? NOTHING_READ
       : refusedPart("query", "not declared by the route");
   }
 
-  return validatedPart(
-    "query",
-    query.schema,
-    query.read(queryParameters(url.searchParams)),
-  );
+  return validatedPart("query", query.schema, query.read(sent));
 }
 
 async function readParams(
@@ -185,11 +216,9 @@ async function readParams(
 
 async function readBody(
   route: CompiledRoute,
-  request: Request,
+  { headers, body: text }: AppRequest,
 ): Promise<ReadPart> {
   const { body } = route;
-
-  const text = await request.text();
 
   if (body === undefined) {
     return text === ""
@@ -199,9 +228,7 @@ async function readBody(
 
   if (text === "") return refusedPart("body", "missing");
 
-  const contentType = request.headers.get("content-type") ?? undefined;
-
-  if (!isJsonContentType(contentType)) {
+  if (!isJsonContentType(headers.get("content-type"))) {
     return refusedPart("body", "content type is not JSON", 415);
   }
 
@@ -214,11 +241,10 @@ async function readBody(
 
 async function readInput(
   route: CompiledRoute,
-  request: Request,
-  url: URL,
+  request: AppRequest,
   matched: ReadonlyMap<string, string>,
 ): Promise<ReadPart> {
-  const query = await readQuery(route, url);
+  const query = await readQuery(route, request.query);
 
   if (!query.ok) return query;
 
@@ -247,7 +273,7 @@ interface HandlerContext {
 // never taken for the handler's.
 async function runHandler(
   route: CompiledRoute,
-  input: Input,
+  input: HandlerInput,
   { caller, token, deadline, log }: HandlerContext,
 ): Promise<Outcome> {
   let settled: DeadlineOutcome<unknown>;
@@ -255,21 +281,22 @@ async function runHandler(
   try {
     settled = await runBeforeDeadline(deadline, (signal) =>
       withCallerContext({ deadline, secure: { token } }, () =>
-        withCallerValues([token, caller.pairwiseId, caller.pushId], () =>
-          route.handler({ ...input, caller, signal, log }),
-        ),
+        route.handler({ ...input, caller, signal, log }),
       ),
     );
   } catch (error: unknown) {
-    if (
-      error instanceof GatewayInvocationError &&
-      Object.hasOwn(INVOCATION_FAILURE_STATUSES, error.reason)
-    ) {
-      return refusal(
-        INVOCATION_FAILURE_STATUSES[error.reason],
-        "gateway: call failed, uncaught by the handler",
-        { reason: error.reason },
-      );
+    if (error instanceof GatewayInvocationError) {
+      const { reason } = error;
+
+      const status = ownValue(INVOCATION_FAILURE_STATUSES, reason);
+
+      if (status !== undefined) {
+        return refusal(
+          status,
+          "gateway: call failed, uncaught by the handler",
+          { reason },
+        );
+      }
     }
 
     return failure("handler: threw an unexpected error", error);
@@ -353,6 +380,16 @@ function sdkFailure(error: unknown): Outcome {
   return failure("sdk: failed while answering the request", error);
 }
 
+function receive(readRequest: () => AppRequest): ReceivedRequest {
+  try {
+    const request = readRequest();
+
+    return { ok: true, request, traceId: traceIdOf(request) };
+  } catch (error: unknown) {
+    return { ok: false, outcome: sdkFailure(error) };
+  }
+}
+
 function passedBeforeHandler(): Outcome {
   return refusal(504, "request: passed its deadline before its handler ran");
 }
@@ -363,9 +400,11 @@ function passedBeforeHandler(): Outcome {
  */
 export function createApp(
   domain: DomainConfig,
-  { logger = createLogger(domain.name) }: CreateAppOptions = {},
+  { destination }: CreateAppOptions = {},
 ): App {
   checkDomain(domain);
+
+  const logger = createLogger(domain.name, destination);
 
   const routes = Object.entries(domain.routes).map(([key, route]) =>
     compileRoute(key, route),
@@ -374,10 +413,12 @@ export function createApp(
   const matchRoute = routeMatcher(routes);
 
   async function respond(
-    request: Request,
-    traceId: string | undefined,
+    request: AppRequest,
     deadline: number,
-  ): Promise<Responded> {
+    fields: LineFields,
+  ): Promise<RoutedOutcome> {
+    if (!Number.isFinite(deadline)) throw new TypeError("no finite deadline");
+
     const callerToken = readCallerToken(
       request.headers.get(CALLER_TOKEN_HEADER),
     );
@@ -388,9 +429,15 @@ export function createApp(
 
     const { caller, token } = callerToken;
 
-    const url = new URL(request.url);
+    // Checked before routing, as the Frontdoor checks it, so a path that could be read as another
+    // reaches no handler.
+    if (!isPlainPath(request.path)) {
+      return {
+        outcome: refusal(400, "request: refused, its path is not plain"),
+      };
+    }
 
-    const matched = matchRoute(request.method, url.pathname);
+    const matched = matchRoute(request.method, request.path);
 
     if (matched.kind === "none") {
       return { outcome: refusal(404, "route: none matches the path") };
@@ -413,30 +460,34 @@ export function createApp(
 
     const routeKey = route.key;
 
-    // Caught here as well as in `fetch`, so a failure once a route is found keeps the route on its
-    // line.
-    try {
+    const log = createRequestLogger(logger, { ...fields, route: routeKey });
+
+    async function answer(): Promise<Outcome> {
       const reading = await runBeforeDeadline(deadline, () =>
-        readInput(route, request, url, params),
+        readInput(route, request, params),
       );
 
-      if (reading.timedOut) return { outcome: passedBeforeHandler(), routeKey };
+      if (reading.timedOut) return passedBeforeHandler();
 
       const read = reading.value;
 
-      if (!read.ok) return { outcome: read.outcome, routeKey };
+      if (!read.ok) return read.outcome;
 
       // The input can be read in time with none left, and a handler is never called after it.
-      if (Date.now() >= deadline) {
-        return { outcome: passedBeforeHandler(), routeKey };
-      }
+      if (Date.now() >= deadline) return passedBeforeHandler();
 
-      const outcome = await runHandler(route, read.input, {
-        caller,
-        token,
-        deadline,
-        log: createRequestLogger(logger, requestFields(traceId, routeKey)),
-      });
+      return runHandler(route, read.input, { caller, token, deadline, log });
+    }
+
+    // Caught here as well as in `handle`, so a failure once a route is found keeps the route on its
+    // line. The domain's schemas run within the request too, since a response's is given what the
+    // handler returned, which can hold the caller's IDs.
+    try {
+      const outcome = await withRequest(
+        log,
+        [token, caller.pairwiseId, caller.pushId],
+        answer,
+      );
 
       return { outcome, routeKey };
     } catch (error: unknown) {
@@ -445,24 +496,34 @@ export function createApp(
   }
 
   return {
-    async fetch(request, { remainingTimeMs }) {
+    logger,
+    async handle(
+      readRequest,
+      { remainingTimeMs, lambdaRequestId, xrayTraceId },
+    ) {
       const started = Date.now();
 
       // Taken as the request arrives, as `remainingTimeMs` was measured, so the time spent reading
       // the request counts against it once.
       const deadline = started + remainingTimeMs - ANSWER_MARGIN_MS;
 
-      const traceId = traceIdOf(request);
+      const received = receive(readRequest);
 
-      let responded: Responded;
+      const traceId = received.ok ? received.traceId : undefined;
+
+      const fields = requestFields({ traceId, lambdaRequestId, xrayTraceId });
+
+      let routed: RoutedOutcome;
 
       try {
-        responded = await respond(request, traceId, deadline);
+        routed = received.ok
+          ? await respond(received.request, deadline, fields)
+          : { outcome: received.outcome };
       } catch (error: unknown) {
-        responded = { outcome: sdkFailure(error) };
+        routed = { outcome: sdkFailure(error) };
       }
 
-      const { outcome, routeKey } = responded;
+      const { outcome, routeKey } = routed;
 
       const { response } = outcome;
 
@@ -471,7 +532,8 @@ export function createApp(
       }
 
       logOutcome(logger, outcome, {
-        ...requestFields(traceId, routeKey),
+        ...fields,
+        ...(routeKey === undefined ? {} : { route: routeKey }),
         status: response.status,
         durationMs: Date.now() - started,
       });

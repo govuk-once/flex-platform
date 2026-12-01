@@ -7,9 +7,9 @@ import DependencyDiagram from "../../../components/DependencyDiagram.astro";
 import PackageTables from "../../../components/PackageTables.astro";
 
 This page lists every workspace package, where it lives and which page documents it. Workspace
-packages use each other's sources directly, with no build step. The gateway client is the one
-exception. See
-[Working in the repo](/flex-platform/start/working-in-the-repo/#no-library-build-step) for both.
+packages use each other's sources directly, with no build step. The gateway client and the domain SDK
+also have a build, because domains install them. See
+[Working in the repo](/flex-platform/start/working-in-the-repo/#no-library-build-step).
 
 ## How they depend on each other
 

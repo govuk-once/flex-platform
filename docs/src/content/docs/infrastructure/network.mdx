@@ -14,7 +14,7 @@ The network's constructs are in `infra/constructs/src/network/`, and
 `infra/app/src/stacks/network.ts` puts them together.
 
 The network decides where a workload may send traffic. It doesn't create any workload. Each
-workload will find the subnets and security group it runs in through
+workload finds the subnets and security group it runs in through
 [the IDs the network writes to SSM](#ids-other-stacks-read).
 
 ## Tiers
@@ -91,7 +91,7 @@ EC2's default allow-all egress off a group that has no other rule.
 ### Endpoints
 
 The isolated subnets reach AWS through interface endpoints. Every endpoint but `dynamodb` has
-private DNS, so the SDK's usual hostname resolves to the endpoint. DynamoDB's interface endpoint
+private DNS, so the AWS SDK's usual hostname resolves to the endpoint. DynamoDB's interface endpoint
 has no private DNS, so a client calls it at its own name. See
 [the caller token's keys](#the-caller-tokens-keys).
 
@@ -316,8 +316,9 @@ Each account has its own parameters, so the names need no account. A stack reads
 `StringParameter.valueForStringParameter` or `StringListParameter.valueForTypedListParameter`.
 Each becomes a CloudFormation parameter that CloudFormation resolves at deploy, so synth stays
 offline. Never use `valueFromLookup`, which reads the account at synth. A test synthesizes every
-stage and fails if it asked for a lookup. The planned release pipeline, which will create domain
-functions outside CloudFormation, is to read the same parameters.
+stage and fails if it asked for a lookup. The
+[release worker](/flex-platform/domains/release-pipeline/#what-a-release-does), which creates domain
+functions outside CloudFormation, reads the same parameters.
 
 These IDs don't change unless the network is replaced. If one does change, a stack that reads it
 must deploy with `--force`. CDK skips a stack whose template hasn't changed, and a new parameter

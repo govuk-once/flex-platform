@@ -1,0 +1,144 @@
+---
+// The steps the domain SDK takes a request through, in order, and what it answers with at each one
+// that ends the request. Drawn with Starlight's colour variables so it follows the light and dark
+// themes.
+import Diagram from "./Diagram.astro";
+---
+
+<Diagram title="A request to a domain, in order" minWidth={520} maxWidth={760}>
+  <svg
+    viewBox="0 0 760 1040"
+    role="img"
+    aria-labelledby="domain-request-title domain-request-desc"
+  >
+    <title id="domain-request-title">A request to a domain, in order</title>
+    <desc id="domain-request-desc">
+      The domain's API invokes the domain's function, where the domain SDK takes the request through
+      these steps. It reads the event, or answers 500. Step 1, the caller: it reads the caller token,
+      or answers 500. Step 2, the path: it answers 400 for a path that could be read as another.
+      Step 3, the route: it answers 404 if no route has the path, or 405 if none has the method. The
+      steps from here run until the deadline, and the SDK answers 504 for one that passes it. Step 4,
+      the query, step 5, the path parameters, and step 6, the body, each answer 400 for what the
+      route refuses, and 500 if the schema throws. The body also answers 415 for a content type that
+      is not JSON. Step 7, the handler: it answers 500 if the handler throws, and 500, 502 or 504 for
+      a gateway call that gave no answer. Step 8, the result: it answers 500 for a result the route
+      does not allow, or if the response's schema throws. Otherwise the route's own response is sent.
+      Whichever step answers, the SDK writes one log line.
+    </desc>
+    <defs>
+      <marker
+        id="domain-request-arrow"
+        viewBox="0 0 10 10"
+        refX="9"
+        refY="5"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto-start-reverse"
+      >
+        <path d="M0,0 L10,5 L0,10 z" class="head"></path>
+      </marker>
+    </defs>
+
+    <!-- Caller -->
+    <rect class="external" x="140" y="10" width="240" height="44" rx="6"></rect>
+    <text class="label" x="260" y="37">The domain's API</text>
+
+    <!-- The function -->
+    <rect class="section" x="20" y="76" width="720" height="864" rx="10"></rect>
+    <text class="section-title" x="280" y="104">Domain SDK</text>
+    <text class="note" x="400" y="103">in the domain's function</text>
+
+    <rect class="box" x="60" y="120" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="144">The event</text>
+    <text class="sub" x="260" y="164">the API's proxy event, read into a request</text>
+    <line class="answer" x1="460" y1="148" x2="484" y2="148"></line>
+    <text class="sub start" x="492" y="153">500 if it can't be read</text>
+
+    <rect class="box" x="60" y="200" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="224">1. The caller</text>
+    <text class="sub" x="260" y="244">pairwiseId and pushId, from x-flex-secure</text>
+    <line class="answer" x1="460" y1="228" x2="484" y2="228"></line>
+    <text class="sub start" x="492" y="233">500</text>
+
+    <rect class="box" x="60" y="280" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="304">2. The path</text>
+    <text class="sub" x="260" y="324">plain, so it can't be read as another</text>
+    <line class="answer" x1="460" y1="308" x2="484" y2="308"></line>
+    <text class="sub start" x="492" y="313">400</text>
+
+    <rect class="box" x="60" y="360" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="384">3. The route</text>
+    <text class="sub" x="260" y="404">the key that matches the method and path</text>
+    <line class="answer" x1="460" y1="388" x2="484" y2="388"></line>
+    <text class="sub start" x="492" y="393">404 · 405</text>
+
+    <!-- What the deadline bounds -->
+    <rect class="subnet" x="40" y="440" width="680" height="484" rx="8"></rect>
+    <text class="note" x="400" y="464">until the deadline, or 504</text>
+
+    <rect class="box" x="60" y="480" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="504">4. The query</text>
+    <text class="sub" x="260" y="524">read from text, then checked by its schema</text>
+    <line class="answer" x1="460" y1="508" x2="484" y2="508"></line>
+    <text class="sub start" x="492" y="513">400 · 500 if its schema throws</text>
+
+    <rect class="box" x="60" y="560" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="584">5. The path parameters</text>
+    <text class="sub" x="260" y="604">decoded once, read, then checked by their schema</text>
+    <line class="answer" x1="460" y1="588" x2="484" y2="588"></line>
+    <text class="sub start" x="492" y="593">400 · 500 if their schema throws</text>
+
+    <rect class="box" x="60" y="640" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="664">6. The body</text>
+    <text class="sub" x="260" y="684">parsed as JSON, then checked by its schema</text>
+    <line class="answer" x1="460" y1="668" x2="484" y2="668"></line>
+    <text class="sub start" x="492" y="673">400 · 415 · 500 if its schema throws</text>
+
+    <rect class="box accent" x="60" y="740" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="764">7. The handler</text>
+    <text class="sub" x="260" y="784">the domain's code, in its caller context</text>
+    <line class="answer" x1="460" y1="768" x2="484" y2="768"></line>
+    <text class="sub start" x="492" y="761">500 if it throws</text>
+    <text class="sub start" x="492" y="779">500 · 502 · 504 for a gateway call</text>
+
+    <rect class="box" x="60" y="840" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="864">8. The result</text>
+    <text class="sub" x="260" y="884">held to the route's responses</text>
+    <line class="answer" x1="460" y1="868" x2="484" y2="868"></line>
+    <text class="sub start" x="492" y="861">500 if the route doesn't allow it,</text>
+    <text class="sub start" x="492" y="879">or its schema throws</text>
+
+    <!-- The answer -->
+    <rect class="external" x="110" y="974" width="300" height="50" rx="6"></rect>
+    <text class="label" x="260" y="995">The handler's response</text>
+    <text class="sub" x="260" y="1014">sent as the route declares it</text>
+
+    <!-- Flow -->
+    <line class="flow" x1="260" y1="54" x2="260" y2="118"></line>
+    <line class="flow" x1="260" y1="176" x2="260" y2="198"></line>
+    <line class="flow" x1="260" y1="256" x2="260" y2="278"></line>
+    <line class="flow" x1="260" y1="336" x2="260" y2="358"></line>
+    <line class="flow" x1="260" y1="416" x2="260" y2="478"></line>
+    <line class="flow" x1="260" y1="536" x2="260" y2="558"></line>
+    <line class="flow" x1="260" y1="616" x2="260" y2="638"></line>
+    <line class="flow" x1="260" y1="696" x2="260" y2="738"></line>
+    <line class="flow" x1="260" y1="796" x2="260" y2="838"></line>
+    <line class="flow" x1="260" y1="896" x2="260" y2="972"></line>
+  </svg>
+  <Fragment slot="caption">
+    A dashed line is an answer that ends the request. Whichever step answers, the SDK writes one log
+    line.
+  </Fragment>
+</Diagram>
+
+<style>
+  .flow {
+    marker-end: url(#domain-request-arrow);
+  }
+  .answer {
+    fill: none;
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+  }
+</style>

@@ -15,7 +15,7 @@ import Diagram from "./Diagram.astro";
       The GOV.UK app reaches CloudFront. A CloudFront Function checks the request's structure.
       Lambda@Edge authenticates the request with Cognito, routes it and signs it. The request
       goes to the API Gateway of one domain. The domain's Lambda runs in isolated
-      subnets. It invokes as many gateway Lambdas as it needs, one per upstream. An isolated
+      subnets, where the domain SDK routes the request to its handler. It invokes as many gateway Lambdas as it needs, one per upstream. An isolated
       gateway reaches its upstream through a VPC endpoint. A private gateway reaches the
       internet through a NAT gateway.
     </desc>
@@ -66,7 +66,7 @@ import Diagram from "./Diagram.astro";
     <text class="note" x="162" y="497">isolated subnets</text>
     <rect class="box" x="180" y="512" width="240" height="52" rx="6"></rect>
     <text class="label" x="300" y="535">Domain Lambda</text>
-    <text class="sub" x="300" y="554">proxy integration</text>
+    <text class="sub" x="300" y="554">domain SDK · route handlers</text>
 
     <!-- Egress -->
     <rect class="section" x="20" y="650" width="560" height="220" rx="10"></rect>

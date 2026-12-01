@@ -2,12 +2,12 @@
 // network: the caller step, routing, validation and the checks on what a handler returns. It
 // sends a caller token as the Frontdoor would, unsigned, since a domain never verifies one.
 
-import { isRecord } from "@repo/utils/is-record";
-
 import { CALLER_TOKEN_HEADER, MEDIA_TYPE_JSON } from "../../src/http.ts";
 import { createApp } from "../../src/runtime/app.ts";
-import { createLogger } from "../../src/runtime/logging.ts";
 import type { DomainConfig } from "../../src/types.ts";
+import { toAppRequest } from "./app-request.ts";
+import type { LogLine } from "./captured-logs.ts";
+import { captureLogs } from "./captured-logs.ts";
 
 export interface TestCaller {
   readonly pairwiseId: string;
@@ -20,8 +20,6 @@ export interface TestClientOptions {
   /** How long each request has, as Lambda would report it. */
   readonly remainingTimeMs?: number;
 }
-
-export type LogLine = Readonly<Record<string, unknown>>;
 
 // Functions rather than methods, so a test can take one from the client and call it alone.
 export interface TestClient {
@@ -47,7 +45,9 @@ const encodeSegment = (value: object) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /** A caller token for `caller`, in the form the Frontdoor sends, and unsigned. */
-export function unsignedCallerToken(caller: TestCaller): string {
+export function unsignedCallerToken(
+  caller: TestCaller = DEFAULT_CALLER,
+): string {
   return [
     encodeSegment({ alg: "none" }),
     encodeSegment(caller),
@@ -59,26 +59,20 @@ export function createTestClient(
   domain: DomainConfig,
   { caller = {}, remainingTimeMs = 10_000 }: TestClientOptions = {},
 ): TestClient {
-  const lines: LogLine[] = [];
+  const { lines, destination } = captureLogs();
 
-  const logger = createLogger(domain.name, {
-    write: (line: string) => {
-      const parsed: unknown = JSON.parse(line);
-
-      if (isRecord(parsed)) lines.push(parsed);
-    },
-  });
-
-  const app = createApp(domain, { logger });
+  const app = createApp(domain, { destination });
 
   const token = unsignedCallerToken({ ...DEFAULT_CALLER, ...caller });
 
-  const fetch = (request: Request) => {
+  const fetch = async (request: Request) => {
     if (!request.headers.has(CALLER_TOKEN_HEADER)) {
       request.headers.set(CALLER_TOKEN_HEADER, token);
     }
 
-    return app.fetch(request, { remainingTimeMs });
+    const appRequest = await toAppRequest(request);
+
+    return app.handle(() => appRequest, { remainingTimeMs });
   };
 
   const send = (method: string, path: string, body?: unknown) =>

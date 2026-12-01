@@ -38,7 +38,7 @@ function. The client reads the variable on its first call, not when it is create
 create its client as it is imported, and a call fails if the variable is not set. The Lambda client
 takes the region and credentials from the function it runs in.
 
-To test code that calls a gateway, set `FLEX_ENVIRONMENT`. Use the SDK's own
+To test code that calls a gateway, set `FLEX_ENVIRONMENT`. Use the AWS SDK's own
 `AWS_ENDPOINT_URL_LAMBDA` variable to point the client at a stand-in for Lambda's API.
 
 The client has one function for each of the gateway's operations, and nothing else. Each function
@@ -48,34 +48,37 @@ description the configuration gives its operation. A call sends one
 response is typed by the operation: it is either an error envelope or one of the operation's
 outcomes.
 
-The client sends each call only once, with the SDK's retries turned off (`maxAttempts: 1`). This is
+The client sends each call only once, with the AWS SDK's retries turned off (`maxAttempts: 1`). This is
 because a retried invoke could repeat an upstream write, and deciding whether to retry needs to know
 the operation and the deadline. The client leaves the invoke's `LogType` unset, so it never asks for
 the end of the gateway's execution log.
 
-A call's second argument, its options, can carry a `signal` that stops the client waiting.
+A call's second argument, its options, can carry a `signal` that stops the client waiting. A call that
+carries none still stops at the caller's deadline.
 
 ## The caller context
 
 The caller context holds what a call sends on its caller's behalf. The call itself does not carry
-it. The context is set once for the whole of a domain's invocation, by running the handler inside
-`withCallerContext` from `@govuk-once/flex-gateway-client/caller`. Every call made from the
-handler then carries it, however many `await`s deep.
+it. The context is set once for a request, by running its handler inside `withCallerContext` from
+`@govuk-once/flex-gateway-client/caller`. Every call made from the handler then carries it, however
+many `await`s deep.
 
-The [domain SDK](/flex-platform/domains/overview/#domain-sdk) does this for every handler it calls, so a domain developer does not
-need to. This entry point is kept apart from the client's main one so that an editor does not offer
-it. Nothing exports a way to read the context back.
+The [domain SDK](/flex-platform/domains/requests/#a-request-in-order) does this for every handler it
+calls, so a domain developer does not need to. This entry point is kept apart from the client's main
+one so that an editor does not offer it. Nothing exports a way to read the context back.
 
 ```ts
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 
-withCallerContext({ deadline, secure }, () => handler(event));
+withCallerContext({ deadline, secure: { token } }, () => handler(context));
 ```
 
 - `deadline` is when the caller stops waiting, in epoch milliseconds. At that time the client
   abandons any call still waiting, and it does not send a call made after it. The caller keeps its
-  own margin for answering after a call. The deadline is not yet sent to the gateway. The gateway
-  works out its own deadline from its invocation.
+  own margin for answering after a call. The SDK passes the request's
+  [deadline](/flex-platform/domains/lambda-handler/#the-deadline), which holds its margin back
+  already. The deadline is not yet sent to the gateway. The gateway works out its own deadline from
+  its invocation.
 - `secure` is `{ token }`. The token is the [caller token](/flex-platform/frontdoor/caller-token/)
   from the request's `x-flex-secure` header, passed on unchanged. The gateway verifies it, and
   compares an operation's [bound fields](/flex-platform/gateways/configuration/#secure-bindings)
@@ -83,7 +86,8 @@ withCallerContext({ deadline, secure }, () => handler(event));
   every call with `UNAUTHENTICATED`, even for an operation with no bindings.
 
 If a call is made outside a caller context, the client refuses it before sending anything. It
-throws an `Error`, not a `GatewayInvocationError`, because the mistake is in the caller's code.
+throws an `Error`, not a `GatewayInvocationError`, because the mistake is in the caller's code. A
+domain's module scope and its [schemas](/flex-platform/domains/requests/#schemas) run outside one.
 
 ## When the gateway does not answer
 
@@ -98,7 +102,10 @@ a response. Its `reason` is one of:
 | `aborted` | The call's `signal` stopped the wait. The call may still have completed, and it is not sent again. |
 | `timed_out` | The caller's deadline passed, before the gateway answered or before the call was sent. One that was sent may still have completed, and it is not sent again. |
 
-The error's message is fixed text, so it is safe to log. For `invoke_failed` it adds the SDK
+If a handler doesn't catch the error, the domain SDK answers by its `reason`. See
+[When a gateway call fails](/flex-platform/domains/handlers/#when-a-gateway-call-fails).
+
+The error's message is fixed text, so it is safe to log. For `invoke_failed` it adds the AWS SDK
 error's name, and for `function_error` it adds Lambda's `FunctionError` value. It never includes
 the service's message or the function's error payload, because either can hold request data.
 

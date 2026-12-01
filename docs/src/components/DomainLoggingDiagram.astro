@@ -1,0 +1,97 @@
+---
+// How each kind of line reaches a domain's log group, which lines carry the request's fields and
+// which are redacted. Drawn with Starlight's colour variables so it follows the light and dark
+// themes.
+import Diagram from "./Diagram.astro";
+---
+
+<Diagram title="How a line reaches a domain's log" minWidth={600} maxWidth={900}>
+  <svg
+    viewBox="0 0 900 580"
+    role="img"
+    aria-labelledby="domain-logging-title domain-logging-desc"
+  >
+    <title id="domain-logging-title">How a line reaches a domain's log</title>
+    <desc id="domain-logging-desc">
+      In the domain's function, three things write lines through the SDK's Pino logger: the SDK's own
+      line for each request, a handler's log, and console. A handler's log adds the request's
+      traceId, lambdaRequestId, xrayTraceId and route to each line. Inside a request, console writes
+      through the handler's log. Outside one, it writes through the SDK's logger. Inside a request,
+      the caller token, pairwiseId and pushId on each finished line become [redacted]. Each line then
+      goes to standard output, and to the log group /flex/domain/environment/domain/function. A
+      logger the domain creates itself, and a write to process.stdout or process.stderr, go straight
+      there, and are not redacted.
+    </desc>
+    <defs>
+      <marker
+        id="domain-logging-arrow"
+        viewBox="0 0 10 10"
+        refX="9"
+        refY="5"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto-start-reverse"
+      >
+        <path d="M0,0 L10,5 L0,10 z" class="head"></path>
+      </marker>
+    </defs>
+
+    <!-- The function -->
+    <rect class="section" x="20" y="20" width="860" height="446" rx="10"></rect>
+    <text class="section-title" x="36" y="48">The domain's function</text>
+
+    <rect class="box" x="40" y="66" width="220" height="56" rx="6"></rect>
+    <text class="label" x="150" y="90">The SDK's own line</text>
+    <text class="sub" x="150" y="110">one for each request</text>
+
+    <rect class="box" x="300" y="66" width="220" height="56" rx="6"></rect>
+    <text class="label" x="410" y="90">A handler's <tspan class="mono">log</tspan></text>
+    <text class="sub" x="410" y="110">what the handler chooses</text>
+
+    <rect class="box" x="640" y="66" width="220" height="56" rx="6"></rect>
+    <text class="label mono" x="750" y="90">console</text>
+    <text class="sub" x="750" y="110">the domain's and its libraries'</text>
+
+    <rect class="box" x="280" y="166" width="260" height="74" rx="6"></rect>
+    <text class="label" x="410" y="190">The request's fields</text>
+    <text class="sub mono" x="410" y="210">traceId · route</text>
+    <text class="sub mono" x="410" y="228">lambdaRequestId · xrayTraceId</text>
+
+    <rect class="box" x="40" y="284" width="560" height="56" rx="6"></rect>
+    <text class="label" x="320" y="308">The SDK's logger</text>
+    <text class="sub" x="320" y="328">one JSON line, written before the call returns</text>
+
+    <rect class="box accent" x="40" y="384" width="560" height="56" rx="6"></rect>
+    <text class="label" x="320" y="408">Redaction, inside a request</text>
+    <text class="sub" x="320" y="428">the caller token, pairwiseId and pushId</text>
+
+    <rect class="external" x="640" y="384" width="220" height="56" rx="6"></rect>
+    <text class="label small" x="750" y="408">A logger of the domain's</text>
+    <text class="sub" x="750" y="428">process.stdout · process.stderr</text>
+
+    <!-- The log group -->
+    <rect class="external" x="40" y="506" width="820" height="56" rx="6"></rect>
+    <text class="label" x="450" y="530">The domain's log group</text>
+    <text class="sub mono" x="450" y="550">/flex/domain/&lt;environment&gt;/&lt;domain&gt;/function</text>
+
+    <!-- Lines -->
+    <line class="flow" x1="150" y1="122" x2="150" y2="282"></line>
+    <line class="flow" x1="410" y1="122" x2="410" y2="164"></line>
+    <line class="flow" x1="410" y1="240" x2="410" y2="282"></line>
+    <line class="flow" x1="640" y1="94" x2="522" y2="94"></line>
+    <text class="note" x="580" y="84" text-anchor="middle">in a request</text>
+    <polyline class="flow" points="750,122 750,312 602,312"></polyline>
+    <text class="note end" x="742" y="222">outside one</text>
+    <line class="flow" x1="320" y1="340" x2="320" y2="382"></line>
+    <line class="flow" x1="320" y1="440" x2="320" y2="504"></line>
+    <text class="note" x="330" y="490">standard output</text>
+    <line class="flow dashed" x1="750" y1="440" x2="750" y2="504"></line>
+    <text class="note end" x="742" y="490">not redacted</text>
+  </svg>
+</Diagram>
+
+<style>
+  .flow {
+    marker-end: url(#domain-logging-arrow);
+  }
+</style>

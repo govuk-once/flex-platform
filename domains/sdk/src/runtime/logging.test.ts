@@ -1,35 +1,54 @@
-import { isRecord } from "@repo/utils/is-record";
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { inspect } from "node:util";
 
+import pino from "pino";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { captureLogs } from "../../test/fixtures/captured-logs.ts";
+import type { RequestIds } from "./logging.ts";
 import {
   createLogger,
   createRequestLogger,
   REDACTED,
   requestFields,
-  withCallerValues,
+  withRequest,
 } from "./logging.ts";
 
 const TRACE_ID = "1-5759e988-bd862e3fe1be46a994272793";
 
+const IDS: RequestIds = {
+  traceId: TRACE_ID,
+  lambdaRequestId: "c6af9ac6-7b61-11e6-9a41-93e812345678",
+  xrayTraceId: "1-6759e988-bd862e3fe1be46a994272794",
+};
+
 const ROUTE = "GET /v1/todos";
 
-function capture() {
-  const lines: Record<string, unknown>[] = [];
+function capturedLogger() {
+  const { lines, destination } = captureLogs();
 
-  const logger = createLogger("domain-a", {
-    write: (line: string) => {
-      const parsed: unknown = JSON.parse(line);
-
-      if (isRecord(parsed)) lines.push(parsed);
-    },
-  });
-
-  return { lines, logger };
+  return { lines, logger: createLogger("domain-a", destination) };
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("createLogger", () => {
+  it("writes to standard output synchronously, unless given a destination", () => {
+    const open = vi.spyOn(pino, "destination");
+
+    capturedLogger();
+
+    expect(open).not.toHaveBeenCalled();
+
+    createLogger("domain-a");
+
+    expect(open).toHaveBeenCalledExactlyOnceWith({ dest: 1, sync: true });
+  });
+
   it("writes one JSON line in the gateways' format, under the domain's name", () => {
-    const { lines, logger } = capture();
+    const { lines, logger } = capturedLogger();
 
     logger.warn({ route: "POST /v1/todos", status: 400 }, "request refused");
 
@@ -48,22 +67,58 @@ describe("createLogger", () => {
   });
 });
 
-describe("requestFields", () => {
-  it("holds the trace ID and route the request has", () => {
-    expect(requestFields(TRACE_ID, ROUTE)).toEqual({
-      traceId: TRACE_ID,
-      route: ROUTE,
+// In a process of its own, which is killed as soon as the lines are written. One that ends by
+// itself writes whatever is waiting, so it would not show a line that was left to be written later.
+describe("createLogger without a destination", () => {
+  const LOGGING = JSON.stringify(import.meta.resolve("./logging.ts"));
+
+  const SCRIPT = `
+    import { createLogger, withRequest } from ${LOGGING};
+
+    const logger = createLogger("domain-a");
+
+    withRequest(logger, ["user-a"], () => {
+      for (let line = 1; line <= 4; line++) logger.info({ line, who: "user-a" }, "written");
     });
-    expect(requestFields(undefined, ROUTE)).toEqual({ route: ROUTE });
-    expect(requestFields(undefined, undefined)).toEqual({});
+
+    process.kill(process.pid, "SIGKILL");
+  `;
+
+  it("has written every line, redacted, by the time each call returns", () => {
+    const { signal, stdout, stderr } = spawnSync(
+      process.execPath,
+      ["--input-type=module", "--eval", SCRIPT],
+      { encoding: "utf-8" },
+    );
+
+    const lines = stdout
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line): unknown => JSON.parse(line));
+
+    expect(stderr).toBe("");
+    expect(signal).toBe("SIGKILL");
+    expect(lines).toMatchObject(
+      [1, 2, 3, 4].map((line) => ({ line, who: REDACTED, msg: "written" })),
+    );
+  });
+});
+
+describe("requestFields", () => {
+  it("holds the IDs the request has", () => {
+    expect(requestFields(IDS)).toEqual(IDS);
+    expect(requestFields({ ...IDS, traceId: undefined })).not.toHaveProperty(
+      "traceId",
+    );
+    expect(requestFields({})).toEqual({});
   });
 });
 
 describe("createRequestLogger", () => {
   it("writes what it is given, with the request's fields", () => {
-    const { lines, logger } = capture();
+    const { lines, logger } = capturedLogger();
 
-    const log = createRequestLogger(logger, requestFields(TRACE_ID, ROUTE));
+    const log = createRequestLogger(logger, { ...IDS, route: ROUTE });
 
     log.info("todo not found");
     log.error({ todo: { id: "1" }, pairwiseId: "user-a" }, "todo invalid");
@@ -82,20 +137,30 @@ describe("createRequestLogger", () => {
   });
 
   it("drops the request's fields a handler writes, in a line or its bindings", () => {
-    const { lines, logger } = capture();
+    const { lines, logger } = capturedLogger();
 
-    const log = createRequestLogger(logger, requestFields(undefined, ROUTE));
+    const log = createRequestLogger(logger, { route: ROUTE });
 
-    log.info({ traceId: "other", route: "other", attempt: 2 }, "retrying");
-    log.setBindings({ traceId: "other", region: "a" });
+    const written = {
+      traceId: "other",
+      lambdaRequestId: "other",
+      xrayTraceId: "other",
+    };
+
+    log.info({ ...written, route: "other", attempt: 2 }, "retrying");
+    log.setBindings({ ...written, region: "a" });
     log.info("bound");
 
     expect(lines).toEqual([
       expect.objectContaining({ route: ROUTE, attempt: 2, msg: "retrying" }),
       expect.objectContaining({ route: ROUTE, region: "a", msg: "bound" }),
     ]);
-    expect(lines[0]).not.toHaveProperty("traceId");
-    expect(lines[1]).not.toHaveProperty("traceId");
+
+    for (const line of lines) {
+      for (const field of Object.keys(written)) {
+        expect(line).not.toHaveProperty(field);
+      }
+    }
   });
 
   it("writes the request's fields after a child's own", () => {
@@ -105,7 +170,7 @@ describe("createRequestLogger", () => {
       write: (line: string) => written.push(line),
     });
 
-    createRequestLogger(logger, requestFields(TRACE_ID, ROUTE))
+    createRequestLogger(logger, { ...IDS, route: ROUTE })
       .child({ route: "other" })
       .info("from a child");
 
@@ -118,15 +183,15 @@ describe("createRequestLogger", () => {
   });
 });
 
-describe("withCallerValues", () => {
+describe("withRequest", () => {
   const HELD = ["token.value.sig", "user-a", 'push"a'];
 
   it("replaces any text holding a value, in a line's message, fields, keys and bindings", async () => {
-    const { lines, logger } = capture();
+    const { lines, logger } = capturedLogger();
 
-    const log = createRequestLogger(logger, requestFields(TRACE_ID, ROUTE));
+    const log = createRequestLogger(logger, { ...IDS, route: ROUTE });
 
-    await withCallerValues(HELD, async () => {
+    await withRequest(log, HELD, async () => {
       log.info({ note: "for user-a", ids: ["1", 'push"a'] }, "seen");
       log.warn("token %s", "Bearer token.value.sig");
       log.child({ who: "user-a" }).info({ "user-a": 1 }, "bound");
@@ -145,18 +210,93 @@ describe("withCallerValues", () => {
     expect(JSON.stringify(lines)).not.toMatch(/user-a|token\.value|push/);
   });
 
-  it("leaves a line alone where no value appears, and outside the run", () => {
-    const { lines, logger } = capture();
+  it("redacts a line that is not JSON, as a handler's own serializer can make one", () => {
+    const written: string[] = [];
 
-    withCallerValues(HELD, () => {
+    const logger = createLogger("domain-a", {
+      write: (line: string) => written.push(line),
+    });
+
+    // Pino writes `"msg":undefined` for a message serialized to nothing.
+    const log = logger.child({}, { serializers: { msg: () => undefined } });
+
+    withRequest(log, HELD, () => {
+      log.info({ note: "for user-a", id: 'push"a' }, "seen");
+    });
+
+    const [line = ""] = written;
+
+    expect(() => {
+      JSON.parse(line);
+    }).toThrow(SyntaxError);
+    expect(line).toContain(`"note":"for ${REDACTED}"`);
+    expect(line).toContain(`"id":"${REDACTED}"`);
+    expect(line).not.toMatch(/user-a|push/);
+  });
+
+  it.each([
+    ["a value JSON escaped", JSON.stringify({ id: 'push"a' })],
+    ["a value console escaped", inspect({ id: "push'\"`a" })],
+    ["a value another is part of", "for user-a-longer"],
+  ])("redacts %s, in a line that is not JSON", (_, note) => {
+    const written: string[] = [];
+
+    const logger = createLogger("domain-a", {
+      write: (line: string) => written.push(line),
+    });
+
+    const log = logger.child({}, { serializers: { msg: () => undefined } });
+
+    withRequest(log, ["user-a", "user-a-longer", 'push"a', "push'\"`a"], () => {
+      log.info({ note }, "seen");
+    });
+
+    expect(written).toEqual([expect.stringContaining(REDACTED)]);
+    expect(written.join("\n")).not.toMatch(/user-a|longer|push/);
+  });
+
+  it("leaves a line alone where no value appears", () => {
+    const { lines, logger } = capturedLogger();
+
+    withRequest(logger, HELD, () => {
       logger.info({ count: 1 }, "nothing held");
     });
 
-    logger.info({ who: "user-a" }, "outside");
+    expect(lines).toMatchObject([{ msg: "nothing held", count: 1 }]);
+  });
+
+  it("redacts only the values of the request it runs in, and none outside one", () => {
+    const { lines, logger } = capturedLogger();
+
+    withRequest(logger, ["user-a"], () => {
+      withRequest(logger, ["user-b"], () => {
+        logger.info("for user-a");
+        logger.info("for user-b");
+      });
+
+      logger.info("for user-a");
+    });
+
+    logger.info("for user-a");
 
     expect(lines).toMatchObject([
-      { msg: "nothing held", count: 1 },
-      { msg: "outside", who: "user-a" },
+      { msg: "for user-a" },
+      { msg: REDACTED },
+      { msg: REDACTED },
+      { msg: "for user-a" },
     ]);
+  });
+
+  it.each([
+    ["JSON", JSON.stringify({ id: 'push"a' })],
+    ["console", inspect({ id: "push'\"`a" })],
+  ])("redacts a value %s escaped inside the message", (_, text) => {
+    const { lines, logger } = capturedLogger();
+
+    withRequest(logger, ['push"a', "push'\"`a"], () => {
+      logger.info(text);
+    });
+
+    expect(lines).toMatchObject([{ msg: REDACTED }]);
   });
 });

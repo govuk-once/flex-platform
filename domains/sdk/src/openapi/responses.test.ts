@@ -48,6 +48,10 @@ describe("responsesOf", () => {
     expect(described[404]).toEqual({ description: "Not found" });
   });
 
+  it("describes a status with no name by its code", () => {
+    expect(responses({ 418: null })[418]).toEqual({ description: "418" });
+  });
+
   it.each<[boolean, readonly string[]]>([
     [false, ["200", "400", "500", "502", "503", "504"]],
     [true, ["200", "400", "415", "500", "502", "503", "504"]],

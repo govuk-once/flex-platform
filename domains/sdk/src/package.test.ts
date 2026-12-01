@@ -35,22 +35,39 @@ interface Problem {
   readonly message: string;
 }
 
-// A module beside the fixture domain that wires a handler to the wrong route.
-const FILENAME = "mistake.ts";
+// Compiled beside the fixture domain: a function's entry point as a domain writes it, and two
+// mistakes the published types must still refuse.
+const ENTRY = "entry.ts";
+const WRONG_HANDLER = "wrong-handler.ts";
+const UNCHECKED_DOMAIN = "unchecked-domain.ts";
 
-const SOURCE = [
-  'import { defineDomain } from "@govuk-once/flex-domain-sdk";',
-  "",
-  'import { getTodo } from "./routes/get-todo.ts";',
-  'import { TodoSchema } from "./schemas.ts";',
-  "",
-  "export const mistake = defineDomain({",
-  '  name: "domain-a",',
-  "  routes: {",
-  '    "POST /v1/todos": { handler: getTodo, responses: { 201: TodoSchema } },',
-  "  },",
-  "});",
-].join("\n");
+const MODULES: Readonly<Record<string, string>> = {
+  [ENTRY]: `
+import { createLambdaHandler } from "@govuk-once/flex-domain-sdk";
+
+import domain from "./domain.ts";
+
+export const handler = createLambdaHandler(domain);
+`,
+  [WRONG_HANDLER]: `
+import { defineDomain } from "@govuk-once/flex-domain-sdk";
+
+import { getTodo } from "./routes/get-todo.ts";
+import { TodoSchema } from "./schemas.ts";
+
+export const mistake = defineDomain({
+  name: "domain-a",
+  routes: {
+    "POST /v1/todos": { handler: getTodo, responses: { 201: TodoSchema } },
+  },
+});
+`,
+  [UNCHECKED_DOMAIN]: `
+import { createLambdaHandler } from "@govuk-once/flex-domain-sdk";
+
+export const handler = createLambdaHandler({ name: "domain-a", routes: {} });
+`,
+};
 
 // What a module or declarations file imports, a bare import included.
 const imported = (source: string) =>
@@ -82,7 +99,7 @@ describe("the published package", () => {
       await build.close();
     }
 
-    problems = await compile({ [FILENAME]: SOURCE });
+    problems = await compile(MODULES);
   }, 60_000);
 
   afterAll(async () => {
@@ -184,16 +201,29 @@ describe("the published package", () => {
     }
   });
 
-  it("types a domain with its declarations alone", () => {
-    expect(problems.filter(({ file }) => file !== FILENAME)).toEqual([]);
+  it("types a domain and its entry point with its declarations alone", () => {
+    const refused = [WRONG_HANDLER, UNCHECKED_DOMAIN];
+
+    expect(problems.filter(({ file }) => !refused.includes(file))).toEqual([]);
   });
 
   it("still refuses a handler typed for another route", () => {
-    expect(problems).toEqual([
+    expect(problems.filter(({ file }) => file === WRONG_HANDLER)).toEqual([
       {
-        file: FILENAME,
+        file: WRONG_HANDLER,
         message: expect.stringContaining(
           `Type 'Handler<"GET /v1/todos/{id}">' is not assignable`,
+        ) as string,
+      },
+    ]);
+  });
+
+  it("still refuses an entry point given a domain defineDomain did not return", () => {
+    expect(problems.filter(({ file }) => file === UNCHECKED_DOMAIN)).toEqual([
+      {
+        file: UNCHECKED_DOMAIN,
+        message: expect.stringContaining(
+          "Property '[DEFINED_DOMAIN]' is missing",
         ) as string,
       },
     ]);

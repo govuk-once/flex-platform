@@ -5,19 +5,6 @@ import { isRecord } from "@repo/utils/is-record";
 
 import type { SentParameters } from "./parameter-reader.ts";
 
-/** Each query parameter by name: one value as a string, a repeated one as a list. */
-export function queryParameters(search: URLSearchParams): SentParameters {
-  const sent = new Map<string, string | readonly string[]>();
-
-  for (const [name, value] of search) {
-    const held = sent.get(name);
-
-    sent.set(name, held === undefined ? value : [held, value].flat());
-  }
-
-  return sent;
-}
-
 /**
  * The path parameters the matcher found, each decoded once. Undefined when one does not decode,
  * or decodes to text holding a "/", which would name a path of its own.
