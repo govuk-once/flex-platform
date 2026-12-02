@@ -99,7 +99,7 @@ Three things in these docs:
 
 - **A route's handler** is a domain's own function that answers one route. See
   [Handlers](/flex-platform/domains/handlers/).
-- **A domain's Lambda handler** is what Lambda invokes, made by the domain SDK. It serves every
+- **A domain's Lambda handler** is what Lambda invokes, built by the domain SDK. It serves every
   route. See [The Lambda handler](/flex-platform/domains/lambda-handler/).
 - **A custom gateway handler** replaces how a driver carries out one of a gateway's operations. See
   [Custom handlers](/flex-platform/drivers/openapi-rest/handlers/).

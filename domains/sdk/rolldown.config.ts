@@ -1,8 +1,12 @@
 // The package a domain installs, built into dist/ with its own manifest, which pnpm publishes in
 // place of this one. The workspace's packages are bundled in, since they are not published. The
 // peers stay imports, so a domain's schemas, its gateway calls and the SDK share the domain's own
-// copy of each: one Zod for `instanceof`, and one caller context for every gateway call. The
-// dependencies stay imports too, installed beside the SDK, as Pino loads modules of its own.
+// copy of each, and every gateway call has the caller context the SDK sets. The dependencies stay
+// imports too, installed beside the SDK, as Pino loads modules of its own.
+//
+// Three entries: the index, the `flex` command, and `lambda`, which only the command uses. Only
+// the index is exported. Code the index and `lambda` share is in shared chunks, so a domain's
+// function holds one copy.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -28,20 +32,31 @@ const deps = [
   ...Object.keys(manifest.peerDependencies),
 ];
 
+const source = (...parts: string[]) =>
+  path.join(import.meta.dirname, "src", ...parts);
+
 export default defineConfig({
   // Module names in the output are relative to this, so they do not carry the directory the
   // build ran in.
   cwd: import.meta.dirname,
   input: {
-    index: path.join(import.meta.dirname, "src", "index.ts"),
+    index: source("index.ts"),
+    flex: source("bin", "flex.ts"),
+    lambda: source("lambda", "handler.ts"),
   },
   platform: "node",
   external: (id) =>
     deps.some((name) => id === name || id.startsWith(`${name}/`)),
   plugins: [
-    // Declarations from each module's own annotations. The compiler emits none for a file it
-    // reaches through node_modules, which is how the workspace links its packages.
-    dts({ generator: "oxc", tsconfig: false }),
+    // Declarations for the index alone, from each module's own annotations. The compiler emits
+    // none for a file it reaches through node_modules, which is how the workspace links its
+    // packages.
+    dts({
+      generator: "oxc",
+      tsconfig: false,
+      cwd: import.meta.dirname,
+      entry: ["src/index.ts"],
+    }),
     {
       name: "manifest",
       generateBundle(_options, bundle) {
@@ -57,6 +72,7 @@ export default defineConfig({
               exports: {
                 ".": { types: "./index.d.ts", default: "./index.js" },
               },
+              bin: { flex: "./flex.js" },
               files: sortedNames(Object.keys(bundle)),
               sideEffects: false,
               dependencies: manifest.dependencies,

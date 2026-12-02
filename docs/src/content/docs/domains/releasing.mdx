@@ -49,8 +49,9 @@ Versions compare part by part, as numbers, so `1.10.0` comes after `1.9.0`. The 
 comparison are in `bundle-version.ts` in `shared/release`.
 
 The domain chooses the version, and the platform holds the domain to it. A version names one
-bundle, so a build that makes different bytes can't re-run a version. Build the zip so that the
-same sources give the same bytes: the same entry order, and fixed file times. A version belongs to
+bundle, so a build that makes different bytes can't re-run a version.
+[`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) gives the same zip for
+the same sources and installed packages. A version belongs to
 the domain, not to an environment, so a domain releases from one line of history. A branch that
 uploaded a version would hold that version for good.
 

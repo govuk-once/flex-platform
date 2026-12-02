@@ -345,7 +345,7 @@ with a 500.
 The function is named `domain-<environment>-<name>`, built by `domainFunctionName` in
 `@repo/domain-infra`. Everything that refers to the function finds it by this name.
 
-One function serves all of a domain's routes. The domain SDK makes its
+One function serves all of a domain's routes. The domain SDK builds it and its
 [handler](/flex-platform/domains/lambda-handler/), which routes each request inside it. So a route
 has no function settings of its own, such as a timeout or memory size.
 

@@ -4,10 +4,14 @@ description: How the published packages are versioned, how candidates and releas
 ---
 
 The packages that domains install are published to GitHub Packages, in the `@govuk-once/` scope.
+Installing from it needs no AWS credentials, which a domain's repository doesn't hold, and a
+workflow publishes to it with its own token. A domain installs them as
+[Installing the SDK](/flex-platform/domains/overview/#installing-the-sdk) describes.
+
 Nothing is published unless a release records it. A release is a pull request. `pnpm release`
 prepares it, a person reviews it, and once it is merged the pipeline publishes it:
 
-- **The client:** its final, as the release merges.
+- **The client and the domain SDK:** each one's final, as the release merges.
 - **Each gateway's package:** a release candidate as the release merges, so it can be tried. Then
   its final, once production serves the gateway's schema. Publishing that final is
   [planned](#publishing), so until then a gateway's package has candidates only.
@@ -18,10 +22,10 @@ Nothing is published from a laptop. `@repo/release`, in `packages/release`, does
 | Package | Built by | Versioned | Final published |
 |---|---|---|---|
 | `@govuk-once/flex-gateway-client` | its `build` script, into `dist/` | declared | as the release merges |
+| `@govuk-once/flex-domain-sdk` | its `build` script, into `dist/` | declared | as the release merges |
 | Each gateway's [client package](/flex-platform/codegen/overview/#the-client-package) | `codegen`, into `.gen/client/package/` | derived | at production (planned) |
 
-A gateway's package is listed because it is in `gateways/services/`. Nothing needs to be added. The
-[domain SDK](/flex-platform/domains/overview/#domain-sdk) is not listed, so it is not published.
+A gateway's package is listed because it is in `gateways/services/`. Nothing needs to be added.
 
 ## Versions
 
@@ -64,8 +68,8 @@ The Release check on each pull request refuses a change that breaks either rule.
 ## Candidates
 
 Only gateway packages have candidates, because only their finals wait: for production to serve the
-gateway's schema. A candidate stands in for the final until then. The client is only ever
-published as a final, because nothing it does depends on a deployment.
+gateway's schema. A candidate stands in for the final until then. The client and the SDK are only
+ever published as finals, because nothing they do depends on a deployment.
 
 A candidate's version is the version its release recorded, followed by `-rc.<n>`. `<n>` is the
 number of commits `main` has when the candidate is published. The candidate names the client
@@ -103,8 +107,8 @@ manifest already sets a version ahead of the last release. `--all` asks nothing,
 by a patch.
 
 Finally, the command writes the record and each declared package's new version into its manifest.
-It prints a table for the pull request's description. If it stops part of the way through, it puts
-back any manifest it changed.
+It prints a table for the pull request's description, which is the release's notes. If it stops
+part of the way through, it puts back any manifest it changed.
 
 ## Checking a release
 
@@ -133,8 +137,9 @@ pnpm exec release publish <dir> --stage merge   # then, at production, --stage p
 package. It packs each recorded version that the registry does not have. It packs them in two
 stages, by when each is published:
 
-- **`merge`:** the client's final, under `latest`, and a candidate of each gateway package, under
-  `rc`. It skips a gateway package if a candidate of its recorded version is already published.
+- **`merge`:** the client's and the SDK's finals, under `latest`, and a candidate of each gateway
+  package, under `rc`. It skips a gateway package if a candidate of its recorded version is already
+  published.
 - **`production`:** each gateway package's final, under `latest`. The final is the same build as
   its candidate, under its own version, so what is published is what was tested.
 
