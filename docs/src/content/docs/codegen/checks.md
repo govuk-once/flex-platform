@@ -29,8 +29,9 @@ incomplete `.gen/`, which the next run replaces.
 ## Generic checks
 
 - The gateway's `id` must be 1 to 32 lowercase letters, digits and hyphens. It must start with a
-  letter and not end with a hyphen. `assertGatewayId` in `@repo/gateway-core` checks this. The id
-  names the gateway's function and its client package, and codegen writes generated code from it.
+  letter and not end with a hyphen. It must not end with `-mock`, because `udp-mock` would name
+  `udp`'s mock's function. `assertGatewayId` in `@repo/gateway-core` checks this. The id names the
+  gateway's function and its client package, and codegen writes generated code from it.
 - No operation may be named `then`. JavaScript would take a client with a `then` function for a
   promise. Returning the client from an async function would then call that operation.
 - The driver must give `deriveSchemasModule` as a `file:` URL, because every gateway's schemas are

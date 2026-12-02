@@ -1,3 +1,4 @@
+import type { TrustedIssuer } from "@repo/frontdoor-shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -20,6 +21,7 @@ import type {
   HostedDomainConfig,
   RepositoryConfig,
   StageConfig,
+  TestingConfig,
   ZoneConfig,
 } from "../types.ts";
 import { validateStages } from "./validate.ts";
@@ -34,6 +36,7 @@ const ENVIRONMENT: EnvironmentConfig = {
   release: "publish",
   domainAccounts: [MAIN_DOMAIN_ACCOUNT],
   frontdoor: FRONTDOOR,
+  testing: null,
 };
 
 const STAGE: StageConfig = {
@@ -52,6 +55,7 @@ const OTHER_STAGE: StageConfig = {
       release: "publish",
       domainAccounts: [domainAccount("prod", "main", "300000000003")],
       frontdoor: { ...FRONTDOOR, account: "300000000002" },
+      testing: null,
     },
   ],
 };
@@ -273,9 +277,20 @@ describe("validateStages", () => {
   });
 
   describe("test users", () => {
+    const testing = (userIssuer: TrustedIssuer): TestingConfig => ({
+      userIssuer,
+      mockGateways: true,
+    });
+
     function trusting(
       stage: StageConfig,
-      frontdoor: Partial<FrontdoorConfig>,
+      {
+        issuers = FRONTDOOR.issuers,
+        userIssuer,
+      }: {
+        readonly issuers?: readonly TrustedIssuer[];
+        readonly userIssuer?: TrustedIssuer;
+      },
       environment = ENVIRONMENT.name,
     ): StageConfig {
       return {
@@ -284,13 +299,14 @@ describe("validateStages", () => {
           {
             ...ENVIRONMENT,
             name: environment,
-            frontdoor: { ...FRONTDOOR, ...frontdoor },
+            frontdoor: { ...FRONTDOOR, issuers },
+            testing: userIssuer === undefined ? null : testing(userIssuer),
           },
         ],
       };
     }
 
-    const WITH_POOL = trusting(STAGE, { testUserIssuer: TEST_USERS });
+    const WITH_POOL = trusting(STAGE, { userIssuer: TEST_USERS });
 
     it("accepts an environment that trusts test users", () => {
       expect(() => validateStages([WITH_POOL])).not.toThrow();
@@ -299,7 +315,7 @@ describe("validateStages", () => {
     it("accepts an environment that trusts test users alone", () => {
       expect(() =>
         validateStages([
-          trusting(STAGE, { issuers: [], testUserIssuer: TEST_USERS }),
+          trusting(STAGE, { issuers: [], userIssuer: TEST_USERS }),
         ]),
       ).not.toThrow();
     });
@@ -307,14 +323,14 @@ describe("validateStages", () => {
     it("holds a test user issuer to the rule every issuer is held to", () => {
       const http = { ...TEST_USERS, issuer: "http://example" };
       expect(() =>
-        validateStages([trusting(STAGE, { testUserIssuer: http })]),
+        validateStages([trusting(STAGE, { userIssuer: http })]),
       ).toThrow(
         'platform-dev/sandbox test user issuer: the issuer "http://example" must be an https URL',
       );
 
       const noClient = { ...TEST_USERS, clientIds: [] };
       expect(() =>
-        validateStages([trusting(STAGE, { testUserIssuer: noClient })]),
+        validateStages([trusting(STAGE, { userIssuer: noClient })]),
       ).toThrow(
         `platform-dev/sandbox test user issuer: the issuer ${TEST_USERS.issuer} names no app client`,
       );
@@ -337,12 +353,12 @@ describe("validateStages", () => {
           },
         ]),
       ).toThrow(
-        `platform-dev/other: the issuer ${TEST_USERS.issuer} is a test user pool, which an environment trusts only as its frontdoor.testUserIssuer`,
+        `platform-dev/other: the issuer ${TEST_USERS.issuer} is a test user pool, which an environment trusts only through its testing.userIssuer`,
       );
       expect(() =>
         validateStages([
           trusting(STAGE, asIssuer),
-          trusting(OTHER_STAGE, { testUserIssuer: TEST_USERS }, "prod"),
+          trusting(OTHER_STAGE, { userIssuer: TEST_USERS }, "prod"),
         ]),
       ).toThrow(
         `platform-dev/sandbox: the issuer ${TEST_USERS.issuer} is a test user pool`,
@@ -361,7 +377,8 @@ describe("validateStages", () => {
               {
                 ...ENVIRONMENT,
                 name: "other",
-                frontdoor: { ...FRONTDOOR, testUserIssuer: another },
+                frontdoor: FRONTDOOR,
+                testing: testing(another),
               },
             ],
           },
@@ -376,7 +393,7 @@ describe("validateStages", () => {
       expect(() =>
         validateStages([
           WITH_POOL,
-          trusting(OTHER_STAGE, { testUserIssuer: TEST_USERS }, "prod"),
+          trusting(OTHER_STAGE, { userIssuer: TEST_USERS }, "prod"),
         ]),
       ).toThrow(
         `platform-prod: its test user issuer ${TEST_USERS.issuer} is platform-dev's too, and each stage's test user pool is its own`,
@@ -818,7 +835,7 @@ describe("validateStages", () => {
           },
         ]),
       ).toThrow(
-        `platform-dev/${environment} main domain account ${id} gateway: The function name gateway-${environment}-${id} is longer than Lambda's 64 characters.`,
+        `platform-dev/${environment} main domain account ${id} gateway: The function name gateway-${environment}-${id}-mock, the gateway's mock's, is longer than Lambda's 64 characters.`,
       );
     });
 
@@ -1054,8 +1071,9 @@ describe("validateStages", () => {
       ).toThrow("udp gateway: its target is empty; use null for none");
     });
 
+    // Its function's name fits, and so does its role's, but its mock's role's doesn't.
     it("refuses a gateway whose role name would be too long", () => {
-      const environment = `e${"b".repeat(19)}`;
+      const environment = `e${"b".repeat(9)}`;
       const id = `g${"a".repeat(31)}`;
       expect(() =>
         validateStages([
@@ -1072,7 +1090,7 @@ describe("validateStages", () => {
             ],
           },
         ]),
-      ).toThrow("is longer than IAM's 64 characters.");
+      ).toThrow("-mock-execution is longer than IAM's 64 characters.");
     });
   });
 });

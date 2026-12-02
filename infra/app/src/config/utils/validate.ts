@@ -252,7 +252,7 @@ function checkEnvironment(
 }
 
 // A test user's username is whatever its creator chose, and the edge passes it on as the caller's
-// pairwise ID. So an environment trusts test users only as its `frontdoor.testUserIssuer`, never
+// pairwise ID. So an environment trusts test users only through its `testing`, never
 // by naming a test user pool in its issuers.
 function checkTrust(
   at: string,
@@ -263,7 +263,7 @@ function checkTrust(
     checkIssuer(at, issuer);
     if (testUserPools.has(issuer.issuer)) {
       throw new Error(
-        `${at}: the issuer ${issuer.issuer} is a test user pool, which an environment trusts only as its frontdoor.testUserIssuer`,
+        `${at}: the issuer ${issuer.issuer} is a test user pool, which an environment trusts only through its testing.userIssuer`,
       );
     }
   }
@@ -280,8 +280,8 @@ function checkTestUserPools(stages: readonly StageConfig[]): Set<string> {
   for (const stage of stages) {
     let pool: string | undefined;
     for (const environment of stage.environments) {
-      const { testUserIssuer } = environment.frontdoor;
-      if (testUserIssuer === null) continue;
+      if (environment.testing === null) continue;
+      const testUserIssuer = environment.testing.userIssuer;
       const at = `${stage.name}/${environment.name}`;
       checkIssuer(`${at} test user issuer`, testUserIssuer);
       if (pool !== undefined && pool !== testUserIssuer.issuer) {

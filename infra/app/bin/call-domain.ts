@@ -81,7 +81,7 @@ if (!environment) {
     `Unknown environment ${JSON.stringify(environmentName)}. ${stage.name} has: ${known}`,
   );
 }
-const pool = environment.frontdoor.testUserIssuer;
+const pool = environment.testing?.userIssuer;
 const clientId = pool?.clientIds[0];
 if (!pool || clientId === undefined) {
   throw new Error(

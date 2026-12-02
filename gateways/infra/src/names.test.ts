@@ -1,10 +1,15 @@
-import { gatewayFunctionName } from "@repo/gateway-core";
+import {
+  gatewayFunctionName,
+  gatewayMockFunctionName,
+} from "@repo/gateway-core";
 import { describe, expect, it } from "vitest";
 
 import {
   gatewayAliasPattern,
   gatewayFunctionPattern,
   gatewayLogGroupName,
+  gatewayMockLogGroupName,
+  gatewayMockRoleName,
   gatewayRoleName,
   gatewayRolePattern,
   gatewaySecretName,
@@ -38,6 +43,10 @@ describe("gateway names", () => {
     expect(name).not.toMatch(glob);
     expect(`${name}:1`).not.toMatch(glob);
     expect(`${name}:$LATEST`).not.toMatch(glob);
+    // A domain invokes a mock as it does a gateway, with no grant of its own.
+    expect(`${gatewayMockFunctionName("production", "udp")}:live`).toMatch(
+      glob,
+    );
   });
 
   it("matches every gateway's role and created secret in the environment, and nothing else of theirs", () => {
@@ -49,6 +58,8 @@ describe("gateway names", () => {
     const glob = (pattern: string) =>
       new RegExp(`^${pattern.replaceAll("*", ".*")}$`);
     expect(gatewayRoleName("production", "udp")).toMatch(glob(role));
+    // So the caller token's key table lets a mock read it too.
+    expect(gatewayMockRoleName("production", "udp")).toMatch(glob(role));
     expect(gatewaySecretName("production", "udp")).toMatch(glob(secret));
     expect("gateway-staging-udp-execution").not.toMatch(glob(role));
     expect("domain-production-udp-execution").not.toMatch(glob(role));
@@ -76,6 +87,12 @@ describe("gateway names", () => {
     expect(gatewaySecretName("production", "udp")).toBe(
       "gateway-production-udp",
     );
+    expect(gatewayMockRoleName("production", "udp")).toBe(
+      "gateway-production-udp-mock-execution",
+    );
+    expect(gatewayMockLogGroupName("production", "udp")).toBe(
+      "/flex/gateway/production/udp/mock",
+    );
   });
 
   it("refuses an id that cannot name a function", () => {
@@ -84,12 +101,15 @@ describe("gateway names", () => {
     );
   });
 
-  it("refuses a role name longer than IAM allows", () => {
-    // 61 characters as a function, 71 as a role.
-    const environment = "e".repeat(20);
+  // 52 characters as a function: 62 as its role, which fits, and 67 as its mock's, which doesn't.
+  it("refuses a gateway whose mock's role name is longer than IAM allows", () => {
+    const environment = "e".repeat(11);
     const id = "a".repeat(32);
     expect(() => gatewayFunctionName(environment, id)).not.toThrow();
     expect(() => gatewayRoleName(environment, id)).toThrow(
+      /-mock-execution is longer than IAM's 64/,
+    );
+    expect(() => gatewayMockRoleName(environment, id)).toThrow(
       /longer than IAM's 64/,
     );
   });

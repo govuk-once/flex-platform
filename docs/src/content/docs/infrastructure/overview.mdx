@@ -122,7 +122,7 @@ Each environment has these stacks:
 | `network-<environment>-<account>` | Domain | eu-west-2 | Domain account | The VPC, its subnets, NAT gateways, interface endpoints, security groups, network ACLs, DNS Firewall, its query logs, and the flow logs it sends to the stage's bucket. See [Network](/flex-platform/infrastructure/network/) |
 | `domainaccount-<environment>-<account>` | Domain | eu-west-2 | Domain account | What the account's domains share. See [what a domain account provides](/flex-platform/domains/hosting/#what-a-domain-account-provides) |
 | `domain-<environment>-<domain>` | Domain | eu-west-2 | Domain | The domain's API and host, and its function's log group and roles. See [what a domain provides](/flex-platform/domains/hosting/#what-a-domain-provides) |
-| `gateway-<environment>-<account>-<id>` | Domain | eu-west-2 | Gateway in a domain account | The gateway's function, its version and `live` alias, its role and log group, and its secret if it has its own. See [Environment](/flex-platform/reference/environment/#the-lambda-function) |
+| `gateway-<environment>-<account>-<id>` | Domain | eu-west-2 | Gateway in a domain account | The gateway's function, its version and `live` alias, its role and log group, and its secret if it has its own. Where the environment has test users, its mock's function, `live` alias, role and log group. See [Environment](/flex-platform/reference/environment/#the-lambda-function) |
 
 Each stage's shared account has four more:
 
@@ -265,8 +265,10 @@ same in each stage.
 
 A test user's username is whatever its creator chose, and Lambda@Edge passes a token's username on
 as the caller's pairwise ID. So an environment trusts test users only if its config names the pool
-as `frontdoor.testUserIssuer`, which adds it to the Frontdoor's issuers. Validation refuses a test
-user pool named in `issuers`. An environment that real users reach never sets `testUserIssuer`.
+as `testing.userIssuer`, which adds it to the Frontdoor's issuers. Validation refuses a test user
+pool named in `issuers`. The same setting deploys a mock beside every gateway, because test users
+and mock gateways come as a set. An environment that real users reach has `testing: null`. See
+[config](/flex-platform/infrastructure/config/).
 
 - **Only an administrator creates a user.** There is no sign-up, no hosted sign-in, no account
   recovery and no MFA.
