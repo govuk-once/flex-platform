@@ -1,6 +1,5 @@
 import type { PolicyConfig } from "@repo/gateway-config";
-
-import { parseDuration } from "./duration.ts";
+import { parseDuration } from "@repo/utils/parse-duration";
 
 export interface ResolvedPolicy {
   readonly timeoutMs: number;

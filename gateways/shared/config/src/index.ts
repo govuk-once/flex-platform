@@ -14,10 +14,12 @@ export type {
 } from "./driver.ts";
 export { standardPolicy } from "./presets.ts";
 export type {
+  AnySchedules,
   BaseOperationConfig,
   FieldPath,
   GatewayConfig,
   LogConfig,
   OperationConfig,
   PolicyConfig,
+  ScheduleConfig,
 } from "./types.ts";
