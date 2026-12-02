@@ -21,6 +21,8 @@ const testPolicy: ResolvedPolicy = {
 
 const noDeadline: DeadlineProvider = { remainingMs: () => Infinity };
 
+const CALLER = { pairwiseId: "user-me", service: "app", pushId: "push-me" };
+
 describe("createDriverContext", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -32,7 +34,7 @@ describe("createDriverContext", () => {
 
   it("logs a driver's line with its scalar fields under a key of their own", () => {
     const lines: { level: string; fields: object; message: string }[] = [];
-    const ctx = createDriverContext(testPolicy, noDeadline, new Map(), {
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER, new Map(), {
       info: (fields, message) => lines.push({ level: "info", fields, message }),
       warn: (fields, message) => lines.push({ level: "warn", fields, message }),
     });
@@ -55,8 +57,14 @@ describe("createDriverContext", () => {
     ]);
   });
 
+  it("holds the caller's claims", () => {
+    expect(createDriverContext(testPolicy, noDeadline, CALLER).caller).toEqual(
+      CALLER,
+    );
+  });
+
   it("upstream invokes the callback with an AbortSignal and returns its result", async () => {
-    const ctx = createDriverContext(testPolicy, noDeadline);
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER);
     const result = await ctx.upstream((signal) => {
       expect(signal).toBeInstanceOf(AbortSignal);
       expect(signal.aborted).toBe(false);
@@ -66,14 +74,14 @@ describe("createDriverContext", () => {
   });
 
   it("upstream propagates errors thrown by the callback", async () => {
-    const ctx = createDriverContext(testPolicy, noDeadline);
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER);
     await expect(
       ctx.upstream(() => Promise.reject(new Error("upstream down"))),
     ).rejects.toThrow("upstream down");
   });
 
   it("supports multiple sequential attempts", async () => {
-    const ctx = createDriverContext(testPolicy, noDeadline);
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER);
     const a = await ctx.upstream(() => Promise.resolve(1));
     const b = await ctx.upstream(() => Promise.resolve(2));
     expect(a).toBe(1);
@@ -81,7 +89,7 @@ describe("createDriverContext", () => {
   });
 
   it("times out and throws UPSTREAM_TIMEOUT", async () => {
-    const ctx = createDriverContext(testPolicy, noDeadline);
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER);
 
     const result = ctx
       .upstream(() => new Promise(() => {}))
@@ -95,7 +103,7 @@ describe("createDriverContext", () => {
   });
 
   it("passes signal that becomes aborted on timeout", async () => {
-    const ctx = createDriverContext(testPolicy, noDeadline);
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER);
     let capturedSignal: AbortSignal | undefined;
 
     const result = ctx
@@ -116,7 +124,7 @@ describe("createDriverContext", () => {
     // configured below ~10.5s, without ever contacting the upstream.
     const longPolicy = { ...testPolicy, timeoutMs: 60_000 };
     const shortDeadline: DeadlineProvider = { remainingMs: () => 50 };
-    const ctx = createDriverContext(longPolicy, shortDeadline);
+    const ctx = createDriverContext(longPolicy, shortDeadline, CALLER);
 
     const fn = vi.fn(() => Promise.resolve("ran"));
     await expect(ctx.upstream(fn)).resolves.toBe("ran");
@@ -125,7 +133,11 @@ describe("createDriverContext", () => {
 
   it("shortens the budget to the remaining deadline", async () => {
     const longPolicy = { ...testPolicy, timeoutMs: 60_000 };
-    const ctx = createDriverContext(longPolicy, { remainingMs: () => 50 });
+    const ctx = createDriverContext(
+      longPolicy,
+      { remainingMs: () => 50 },
+      CALLER,
+    );
 
     const result = ctx
       .upstream(() => new Promise(() => {}))
@@ -142,7 +154,11 @@ describe("createDriverContext", () => {
   it("refuses to dispatch when the deadline is exhausted", async () => {
     // The abort is a macrotask, so without this guard `fn` is entered unaborted: a fast call
     // succeeds on zero budget, and a real one may dispatch a write before the abort lands.
-    const ctx = createDriverContext(testPolicy, { remainingMs: () => 0 });
+    const ctx = createDriverContext(
+      testPolicy,
+      { remainingMs: () => 0 },
+      CALLER,
+    );
 
     const fn = vi.fn(() => Promise.resolve("should not run"));
     const err = await ctx.upstream(fn).catch((e: unknown) => e);
@@ -154,7 +170,11 @@ describe("createDriverContext", () => {
   });
 
   it("uses the policy timeout when it is the tighter of the two", async () => {
-    const ctx = createDriverContext(testPolicy, { remainingMs: () => 60_000 });
+    const ctx = createDriverContext(
+      testPolicy,
+      { remainingMs: () => 60_000 },
+      CALLER,
+    );
 
     const result = ctx
       .upstream(() => new Promise(() => {}))
@@ -167,7 +187,7 @@ describe("createDriverContext", () => {
   });
 
   it("preserves GatewayError thrown by the callback", async () => {
-    const ctx = createDriverContext(testPolicy, noDeadline);
+    const ctx = createDriverContext(testPolicy, noDeadline, CALLER);
     const original = new GatewayError(
       "UPSTREAM_REJECTED",
       "rejected by upstream",

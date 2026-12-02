@@ -1,0 +1,21 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "data": {
+        "topics": {
+          "selectedTopics": [
+            {
+              "id": "driving-and-transport",
+              "title": "Driving and transport"
+            },
+            {
+              "id": "benefits",
+              "title": "Benefits"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

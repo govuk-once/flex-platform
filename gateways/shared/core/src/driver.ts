@@ -1,3 +1,5 @@
+import type { SecureClaims } from "./envelope.ts";
+
 // What a driver may put in a log line beside its message: scalars only, so nothing nested is
 // logged by accident, as with payload fields.
 export type DriverLogFields = Readonly<
@@ -16,6 +18,10 @@ export interface DriverLogger {
 // The contract between the runtime and a driver's executor, as types only. The runtime builds
 // the context; a driver's createExecutor returns the execute function.
 export interface DriverContext {
+  // The claims of the caller token the runtime verified for this call. An operation's secure
+  // bindings already hold its input to them, so a driver that sends the input needs none of
+  // them. They are the caller's own identifiers: a driver never logs them.
+  readonly caller: SecureClaims;
   readonly log: DriverLogger;
   upstream<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
   // Reports something about the exchange beside its result, under the name the gateway declares

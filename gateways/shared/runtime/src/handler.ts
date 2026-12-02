@@ -70,6 +70,13 @@ export type DispatchStep =
 
 export type AnyGatewayConfig = GatewayConfig<DriverDefinition, AnyOperations>;
 
+// What the runtime reads from a configuration: never the driver, which built the executor before
+// the handler is created. So a gateway's mock, which has no driver, is created from just this.
+export type HandlerConfig<TOps extends AnyOperations = AnyOperations> = Pick<
+  GatewayConfig<DriverDefinition, TOps>,
+  "id" | "policy" | "operations"
+>;
+
 interface CompiledOperation {
   readonly config: OperationConfig;
   readonly input: Validator;
@@ -83,7 +90,7 @@ interface CompiledOperation {
 }
 
 function compileOperations(
-  config: AnyGatewayConfig,
+  config: HandlerConfig,
   validators: Readonly<Record<string, OperationValidators | undefined>>,
 ): ReadonlyMap<string, CompiledOperation> {
   const opNames = Object.keys(config.operations);
@@ -232,7 +239,7 @@ function recordHealthSignal(
 
 // Compiles once; the returned handler serves every invocation, each with its own deadline.
 export function createHandler<const TOps extends AnyOperations>(
-  config: GatewayConfig<DriverDefinition, TOps>,
+  config: HandlerConfig<TOps>,
   deps: HandlerDeps<TOps>,
 ): GatewayHandler {
   if (!config.id || typeof config.id !== "string") {
@@ -331,6 +338,7 @@ export function createHandler<const TOps extends AnyOperations>(
       const ctx = createDriverContext(
         policy,
         requestDeadline,
+        caller.claims,
         reported,
         logger.child({ operation: envelope.operation, ...traced() }),
       );
