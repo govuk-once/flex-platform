@@ -34,9 +34,8 @@ const DATE = (1 << 5) | 1;
 // Readable by anyone: Lambda runs the code as another user than the one that unpacked it.
 const PERMISSIONS = 0o100644;
 
-// Without zip64, sizes and offsets are 32 bits and counts 16.
-const MAX_BYTES = 0xffffffff;
-
+// Without zip64, counts are 16 bits. Sizes and offsets are 32, past which Buffer refuses to write
+// them.
 const MAX_FILES = 0xffff;
 
 interface Header {
@@ -129,10 +128,6 @@ export function zipOf(files: readonly ZipFile[]): Buffer {
   }
 
   const directoryBytes = Buffer.concat(directory);
-
-  if (offset + directoryBytes.length > MAX_BYTES) {
-    throw new Error("Too large for a zip without zip64");
-  }
 
   return Buffer.concat([
     ...entries,

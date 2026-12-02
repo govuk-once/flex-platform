@@ -63,7 +63,13 @@ const UNDECLARED_RESPONSES: ReadonlyMap<number, UndeclaredResponse> = new Map([
       onlyWithRequestBody: false,
     },
   ],
-  [415, { description: "The body is not JSON", onlyWithRequestBody: true }],
+  [
+    415,
+    {
+      description: "The body's content type is not JSON",
+      onlyWithRequestBody: true,
+    },
+  ],
   ...SERVER_ERROR_STATUS_CODES.map(
     (status: ServerErrorStatusCode): [number, UndeclaredResponse] => [
       status,

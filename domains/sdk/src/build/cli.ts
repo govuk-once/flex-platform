@@ -1,7 +1,8 @@
-// The `flex` command, run in a domain's repository. The process itself is src/bin/flex.ts.
+// The `flex` command, run in a domain's repository. The process itself is src/bin/flex.ts, which
+// runs only as built.
 
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -31,6 +32,11 @@ async function buildDomainBundle(
 
   if (domainPath === undefined || rest.length > 0) throw new Error(USAGE);
 
+  const file = path.join(cwd, ...BUNDLE_PATH.split("/"));
+
+  // A build that fails leaves no zip from an earlier one to be uploaded in its place.
+  await rm(file, { force: true });
+
   const { code, warnings } = await bundleFunction(
     path.resolve(cwd, domainPath),
     { handlerPath, workingDir: cwd },
@@ -39,7 +45,6 @@ async function buildDomainBundle(
   await checkFunctionLoads(code);
 
   const bundle = zipOf([{ name: FUNCTION_FILE, content: Buffer.from(code) }]);
-  const file = path.join(cwd, ...BUNDLE_PATH.split("/"));
 
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, bundle);
@@ -65,10 +70,9 @@ export async function main(
 
   const [command, ...rest] = positionals;
 
-  switch (command) {
-    case "build":
-      return buildDomainBundle(rest, options);
-    default:
-      throw new Error(USAGE);
+  if (command === "build") {
+    return buildDomainBundle(rest, options);
   }
+
+  throw new Error(USAGE);
 }

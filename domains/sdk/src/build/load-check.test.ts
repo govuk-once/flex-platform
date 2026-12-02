@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { checkFunctionLoads } from "./load-check.ts";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("checkFunctionLoads", () => {
   it("passes CommonJS that loads", async () => {
@@ -19,8 +23,6 @@ describe("checkFunctionLoads", () => {
         'if (process.env.FLEX_ENVIRONMENT !== undefined) throw new Error("an environment");\n',
       ),
     ).resolves.toBeUndefined();
-
-    vi.unstubAllEnvs();
   });
 
   // Far more than the pipe holds, which a process whose output was read and not drained would
@@ -33,17 +35,39 @@ describe("checkFunctionLoads", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("fails with what the process wrote, when the code throws as it loads", async () => {
+  it("passes code that leaves a timer running once it has loaded", async () => {
     await expect(
-      checkFunctionLoads('throw new Error("domain: refused");\n'),
-    ).rejects.toThrow(
-      /^The domain's function failed to load:\n[\s\S]*domain: refused/,
-    );
+      checkFunctionLoads("setInterval(() => {}, 1000);\n", 2000),
+    ).resolves.toBeUndefined();
   });
 
-  it("fails code that does not finish loading in the time allowed", async () => {
-    await expect(checkFunctionLoads("for (;;) {}\n", 200)).rejects.toThrow(
-      "The domain's function did not finish loading in the time allowed.",
-    );
+  it.each([
+    {
+      ending: "throws",
+      code: 'throw new Error("domain: refused");\n',
+      refusal: /^The domain's function failed to load:\n[\s\S]*domain: refused/,
+    },
+    {
+      ending: "ends on a signal",
+      code: 'process.kill(process.pid, "SIGABRT");\n',
+      refusal: /^The domain's function failed to load \(SIGABRT\):/,
+    },
+  ])("fails code that $ending as it loads", async ({ code, refusal }) => {
+    await expect(checkFunctionLoads(code)).rejects.toThrow(refusal);
   });
+
+  it.each([
+    { hangs: "loops", code: "for (;;) {}\n" },
+    {
+      hangs: "loops, exiting cleanly on SIGTERM",
+      code: 'process.on("SIGTERM", () => process.exit(0));\nfor (;;) {}\n',
+    },
+  ])(
+    "fails code that $hangs, once the time allowed has passed",
+    async ({ code }) => {
+      await expect(checkFunctionLoads(code, 200)).rejects.toThrow(
+        "The domain's function did not finish loading in the time allowed.",
+      );
+    },
+  );
 });

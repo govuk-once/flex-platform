@@ -58,7 +58,9 @@ describe("flex build", () => {
     );
   });
 
-  it("fails for a configuration the SDK refuses, and writes no zip", async () => {
+  it("fails for a configuration the SDK refuses, leaving no zip, not even an earlier build's", async () => {
+    await run("build", DOMAIN_PATH);
+
     const domainPath = path.join(repo, "domain.js");
 
     await writeFile(

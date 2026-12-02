@@ -1,6 +1,15 @@
 import { execFile as execFileCb } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import os from "node:os";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -10,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import config from "../rolldown.config.ts";
+import { bundleFunction } from "./build/bundle.ts";
 
 const execFile = promisify(execFileCb);
 
@@ -234,13 +244,34 @@ describe("the published package", () => {
     ]);
   });
 
+  async function domainRepository(): Promise<string> {
+    const repo = await mkdtemp(`${dist}-repo-`);
+
+    const installed = path.join(repo, "node_modules", "@govuk-once");
+
+    // Without a manifest of its own, the domain's imports of the SDK resolve through this
+    // package's, to its sources.
+    await writeFile(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "domain-a", private: true, type: "module" }),
+    );
+
+    await cp(FIXTURES, path.join(repo, "src"), { recursive: true });
+
+    await mkdir(installed, { recursive: true });
+
+    await symlink(dist, path.join(installed, "flex-domain-sdk"), "dir");
+
+    return repo;
+  }
+
   it("builds a domain with its command, as a domain's repository runs it", async () => {
-    const repo = await mkdtemp(path.join(os.tmpdir(), "domain-repo-"));
+    const repo = await domainRepository();
 
     try {
       const { stdout } = await execFile(
         process.execPath,
-        [path.join(dist, "flex.js"), "build", path.join(FIXTURES, "domain.ts")],
+        [path.join(dist, "flex.js"), "build", "src/domain.ts"],
         { cwd: repo },
       );
 
@@ -249,6 +280,34 @@ describe("the published package", () => {
       );
 
       expect(await readdir(path.join(repo, "dist"))).toEqual(["bundle.zip"]);
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("bundles one copy of what the index and the function share, naming no directory", async () => {
+    const repo = await domainRepository();
+
+    try {
+      const { code } = await bundleFunction(
+        path.join(repo, "src", "domain.ts"),
+        { handlerPath: path.join(dist, "lambda.js"), workingDir: repo },
+      );
+
+      // Each module's comment names it relative to the repository's real path.
+      const root = await realpath(repo);
+
+      const modules = [...code.matchAll(/^\/\/ (\S+)$/gm)].map(([, name]) =>
+        path.resolve(root, name ?? ""),
+      );
+
+      expect(
+        modules.filter((name) => name.endsWith("/check-domain.js")),
+      ).toHaveLength(1);
+      expect(
+        modules.filter((name) => name.startsWith(path.join(ROOT, "src"))),
+      ).toEqual([]);
+      expect(code).not.toContain(repo);
     } finally {
       await rm(repo, { recursive: true, force: true });
     }

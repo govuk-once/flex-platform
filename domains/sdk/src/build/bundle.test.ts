@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type * as esbuild from "esbuild";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { unsignedCallerToken } from "../../test/fixtures/test-client.ts";
 import { CALLER_TOKEN_HEADER } from "../http.ts";
@@ -25,6 +26,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.doUnmock("esbuild");
+
   await rm(repo, { recursive: true, force: true });
 });
 
@@ -42,11 +45,10 @@ async function domainModule(source: string): Promise<string> {
 
 describe("bundleFunction", () => {
   // As Lambda runs it: index.js alone, outside the project, in a fresh Node.
-  it("answers a request on its own, the same every time, naming no directory it was built in", async () => {
+  it("answers a request on its own, the same every time", async () => {
     const { code } = await bundle(DOMAIN_PATH);
 
     expect((await bundle(DOMAIN_PATH)).code).toBe(code);
-    expect(code).not.toContain(repo);
 
     await writeFile(path.join(repo, "index.js"), code);
 
@@ -111,5 +113,22 @@ describe("bundleFunction", () => {
     await expect(bundle(domainPath)).rejects.toThrow(
       "The gateway client is installed more than once, at ",
     );
+  });
+
+  it("refuses a build with no output", async () => {
+    vi.resetModules();
+    vi.doMock("esbuild", async (importOriginal) => ({
+      ...(await importOriginal<typeof esbuild>()),
+      build: () => Promise.resolve({ outputFiles: [], warnings: [] }),
+    }));
+
+    const { bundleFunction: bundleWithoutOutput } = await import("./bundle.ts");
+
+    await expect(
+      bundleWithoutOutput(DOMAIN_PATH, {
+        handlerPath: HANDLER_PATH,
+        workingDir: repo,
+      }),
+    ).rejects.toThrow("The bundle has no output");
   });
 });

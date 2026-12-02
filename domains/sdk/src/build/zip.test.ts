@@ -49,7 +49,7 @@ function entriesOf(zip: Buffer): Entry[] {
 
     const content = inflateRawSync(zip.subarray(start, start + compressed));
 
-    expect(content.length).toBe(zip.readUInt32LE(at + 24));
+    expect(content).toHaveLength(zip.readUInt32LE(at + 24));
 
     entries.push({
       name,
