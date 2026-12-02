@@ -1,6 +1,6 @@
 import { checkDomain } from "./check-domain.ts";
 import type { RefinedRoutes } from "./refine.ts";
-import type { DefinedDomain, DomainConfig, DomainRoutes } from "./types.ts";
+import type { DomainConfig, DomainRoutes } from "./types.ts";
 
 // TypeScript infers Routes from the plain DomainConfig side, and the argument must also satisfy
 // each route refined against its key. NoInfer keeps that second side out of inference, which
@@ -12,7 +12,7 @@ export function defineDomain<const Routes extends DomainRoutes>(
   config: DomainConfig<Routes> & {
     readonly routes: NoInfer<RefinedRoutes<Routes>>;
   },
-): DefinedDomain<Routes> {
+): DomainConfig<Routes> {
   checkDomain(config);
 
   return config;

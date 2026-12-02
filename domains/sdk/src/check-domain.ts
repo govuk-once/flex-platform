@@ -23,7 +23,7 @@ import {
   strictInputProblems,
 } from "./input-rules.ts";
 import { parseRouteKey } from "./route-key.ts";
-import type { DomainBrand, ParsedRouteKey } from "./types.ts";
+import type { ParsedRouteKey } from "./types.ts";
 
 const DOMAIN_CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "name",
@@ -395,9 +395,7 @@ function domainProblems(config: unknown): readonly string[] {
  * Throws a DomainConfigError listing every problem with a domain's configuration, each as the
  * field and the rule it broke.
  */
-export function checkDomain<Config>(
-  config: Config,
-): asserts config is Config & DomainBrand {
+export function checkDomain(config: unknown): void {
   const problems = domainProblems(config);
 
   if (problems.length > 0) throw new DomainConfigError(problems);

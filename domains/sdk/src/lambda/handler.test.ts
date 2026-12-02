@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  expectTypeOf,
   it,
   vi,
 } from "vitest";
@@ -398,14 +397,5 @@ describe("createLambdaHandler", () => {
       { msg: logging.REDACTED, route: "GET /v1/todos" },
       { msg: "request: answered by its route" },
     ]);
-  });
-
-  it("takes only a domain defineDomain returned", () => {
-    const { name, routes } = domain;
-
-    expectTypeOf(createLambdaHandler).toBeCallableWith(domain);
-    expectTypeOf({ name, routes }).not.toExtend<
-      Parameters<typeof createLambdaHandler>[0]
-    >();
   });
 });

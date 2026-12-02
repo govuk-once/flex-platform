@@ -5,7 +5,7 @@
 
 import { createApp } from "../runtime/app.ts";
 import { replaceConsole } from "../runtime/console.ts";
-import type { DefinedDomain } from "../types.ts";
+import type { DomainConfig } from "../types.ts";
 import type { LambdaContext } from "./context.ts";
 import { appContextFrom } from "./context.ts";
 import type { ProxyEvent, ProxyResult } from "./event.ts";
@@ -16,11 +16,8 @@ export type LambdaHandler = (
   context: LambdaContext,
 ) => Promise<ProxyResult>;
 
-/**
- * The domain's function handler, answering every route the domain declares. Only a domain
- * `defineDomain` returned is taken.
- */
-export function createLambdaHandler(domain: DefinedDomain): LambdaHandler {
+/** The domain's function handler, answering every route the domain declares. */
+export function createLambdaHandler(domain: DomainConfig): LambdaHandler {
   const app = createApp(domain);
 
   replaceConsole(app.logger);
