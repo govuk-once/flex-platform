@@ -1,4 +1,4 @@
-// A domain's function: `export const handler = createLambdaHandler(domain)`. Everything that does
+// A domain's function, as the entry point `flex build` writes exports it. Everything that does
 // not change between invocations is done as the function loads: the configuration checked and its
 // routes compiled, and `console` replaced. Each invocation is translated for the app, which answers
 // it and logs it.

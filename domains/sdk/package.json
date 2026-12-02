@@ -1,8 +1,7 @@
 {
   "name": "@govuk-once/flex-domain-sdk",
   "version": "0.1.0",
-  "description": "Declares a Flex domain's routes and handler types, and serves them from the domain's function.",
-  "private": true,
+  "description": "Declares a Flex domain's routes and handler types, and builds the domain's function that serves them.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -19,6 +18,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "esbuild": "0.28.2",
     "pino": "10.4.0"
   },
   "peerDependencies": {

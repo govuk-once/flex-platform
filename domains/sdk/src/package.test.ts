@@ -1,6 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile as execFileCb } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { rolldown } from "rolldown";
 import ts from "typescript";
@@ -8,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import config from "../rolldown.config.ts";
+
+const execFile = promisify(execFileCb);
 
 const ROOT = path.join(import.meta.dirname, "..");
 
@@ -35,13 +39,12 @@ interface Problem {
   readonly message: string;
 }
 
-// Compiled beside the fixture domain: a function's entry point as a domain writes it, and a
-// mistake the published types must still refuse.
-const ENTRY = "entry.ts";
+// Compiled beside the fixture domain: two mistakes the published types must still refuse.
 const WRONG_HANDLER = "wrong-handler.ts";
+const OWN_ENTRY = "own-entry.ts";
 
 const MODULES: Readonly<Record<string, string>> = {
-  [ENTRY]: `
+  [OWN_ENTRY]: `
 import { createLambdaHandler } from "@govuk-once/flex-domain-sdk";
 
 import domain from "./domain.ts";
@@ -76,12 +79,14 @@ describe("the published package", () => {
 
   const read = (name: string) => readFile(path.join(dist, name), "utf-8");
 
-  // The compiler's problems with the fixture domain and the mistake beside it. One program is
-  // compiled for both tests, since building one is most of their time.
+  // The compiler's problems with the fixture domain and the mistakes beside it. One program is
+  // compiled for every test, since building one is most of their time.
   let problems: readonly Problem[];
 
   beforeAll(async () => {
-    dist = await mkdtemp(path.join(os.tmpdir(), "domain-sdk-"));
+    // Under this package's node_modules, so the command and the function's module find their
+    // dependencies, as they do installed beside the SDK, and nothing else sees the build.
+    dist = await mkdtemp(path.join(ROOT, "node_modules", ".published-"));
 
     const { output, ...input } = config;
 
@@ -180,23 +185,42 @@ describe("the published package", () => {
     }));
   }
 
-  it("imports only its dependencies, its peers and Node's own modules", async () => {
+  it("imports only its own files, its dependencies, its peers and Node's own modules", async () => {
     const packages = [
       ...Object.keys(manifest.dependencies),
       ...Object.keys(manifest.peerDependencies),
     ];
 
-    for (const name of imported(await read("index.js"))) {
-      const allowed =
-        name.startsWith("node:") ||
-        packages.some((pkg) => name === pkg || name.startsWith(`${pkg}/`));
+    const files = await readdir(dist);
 
-      expect(allowed, `index.js imports ${name}`).toBe(true);
+    for (const file of files.filter((name) => name.endsWith(".js"))) {
+      for (const name of imported(await read(file))) {
+        const allowed =
+          name.startsWith("node:") ||
+          (name.startsWith("./") && files.includes(name.slice(2))) ||
+          packages.some((pkg) => name === pkg || name.startsWith(`${pkg}/`));
+
+        expect(allowed, `${file} imports ${name}`).toBe(true);
+      }
     }
   });
 
-  it("types a domain and its entry point with its declarations alone", () => {
-    expect(problems.filter(({ file }) => file !== WRONG_HANDLER)).toEqual([]);
+  it("types a domain with its declarations alone", () => {
+    const refused = [WRONG_HANDLER, OWN_ENTRY];
+
+    expect(problems.filter(({ file }) => !refused.includes(file))).toEqual([]);
+  });
+
+  // The command writes the function's entry point, so a domain has none to write.
+  it("offers a domain no way to make the function's handler itself", () => {
+    expect(problems.filter(({ file }) => file === OWN_ENTRY)).toEqual([
+      {
+        file: OWN_ENTRY,
+        message: expect.stringContaining(
+          "has no exported member 'createLambdaHandler'",
+        ) as string,
+      },
+    ]);
   });
 
   it("still refuses a handler typed for another route", () => {
@@ -210,7 +234,31 @@ describe("the published package", () => {
     ]);
   });
 
-  it("has a manifest of its own, with its entry", async () => {
+  it("builds a domain with its command, as a domain's repository runs it", async () => {
+    const repo = await mkdtemp(path.join(os.tmpdir(), "domain-repo-"));
+
+    try {
+      const { stdout } = await execFile(
+        process.execPath,
+        [path.join(dist, "flex.js"), "build", path.join(FIXTURES, "domain.ts")],
+        { cwd: repo },
+      );
+
+      expect(stdout).toMatch(
+        /^dist\/bundle\.zip: \d+ bytes, SHA-256 [\da-f]{64}\n$/,
+      );
+
+      expect(await readdir(path.join(repo, "dist"))).toEqual(["bundle.zip"]);
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("starts its command with the line that runs it with Node", async () => {
+    expect(await read("flex.js")).toMatch(/^#!\/usr\/bin\/env node\n/);
+  });
+
+  it("has a manifest of its own, with its entry and its command", async () => {
     const published = JSON.parse(await read("package.json")) as Record<
       string,
       unknown
@@ -224,7 +272,14 @@ describe("the published package", () => {
       exports: {
         ".": { types: "./index.d.ts", default: "./index.js" },
       },
-      files: ["index.d.ts", "index.js"],
+      bin: { flex: "./flex.js" },
+      files: [
+        "check-domain.js",
+        "flex.js",
+        "index.d.ts",
+        "index.js",
+        "lambda.js",
+      ],
       sideEffects: false,
       dependencies: manifest.dependencies,
       peerDependencies: manifest.peerDependencies,
