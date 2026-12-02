@@ -1,4 +1,5 @@
 import { CALLER_TOKEN_HEADER } from "@repo/frontdoor-origin-request";
+import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
 import {
   CfnOriginRequestPolicy,
   type IOriginRequestPolicy,
@@ -12,6 +13,10 @@ import { originRequestPolicyName } from "./names.ts";
  * The only viewer headers the origin sees, and so the only ones Lambda@Edge's origin request event
  * holds. No cookies, and none of CloudFront's viewer IP and location headers.
  *
+ * A test user's choice of mock gateways is here so that Lambda@Edge sees it, in every environment,
+ * as config alone decides where it is allowed. The CloudFront Function refuses it where it isn't,
+ * and Lambda@Edge never forwards it to a domain.
+ *
  * It also names every header Lambda@Edge sets, but for `host` and AWS's `x-amz-*` signing
  * headers: CloudFront forwards a header a function adds only some of the time unless the policy
  * names it. The caller token's header is here for that reason alone; the CloudFront Function removes a
@@ -22,6 +27,7 @@ export const FORWARDED_HEADERS = [
   "content-type",
   "accept",
   "x-correlation-id",
+  MOCK_GATEWAYS_HEADER,
   CALLER_TOKEN_HEADER,
 ] as const;
 

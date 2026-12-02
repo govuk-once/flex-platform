@@ -179,7 +179,7 @@ describe("Edge", () => {
     expect(config.CacheBehaviors).toBeUndefined();
   });
 
-  it("forwards five headers and every query string to the origin, and no cookies", () => {
+  it("forwards six headers and every query string to the origin, and no cookies", () => {
     const { stack } = buildEdge();
     const template = Template.fromStack(stack);
 
@@ -194,6 +194,7 @@ describe("Edge", () => {
             "content-type",
             "accept",
             "x-correlation-id",
+            "x-flex-mock-gateways",
             "x-flex-secure",
           ],
         },

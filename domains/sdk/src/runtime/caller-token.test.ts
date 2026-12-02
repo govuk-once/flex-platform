@@ -17,7 +17,14 @@ describe("readCallerToken", () => {
     expect(readCallerToken(token)).toEqual({
       caller: { pairwiseId: "user-a", pushId: "push-a" },
       token,
+      mockGateways: [],
     });
+  });
+
+  it("reads the gateways whose mocks a test user chose", () => {
+    const token = tokenWith({ ...CLAIMS, mockGateways: ["dvla", "udp"] });
+
+    expect(readCallerToken(token)?.mockGateways).toEqual(["dvla", "udp"]);
   });
 
   it.each<[string, string | null | undefined]>([
@@ -40,6 +47,14 @@ describe("readCallerToken", () => {
     ],
     ["no push ID", tokenWith({ pairwiseId: "user-a" })],
     ["an empty push ID", tokenWith({ ...CLAIMS, pushId: "" })],
+    [
+      "mock gateways that aren't a list",
+      tokenWith({ ...CLAIMS, mockGateways: "udp" }),
+    ],
+    [
+      "a mock gateway that isn't a string",
+      tokenWith({ ...CLAIMS, mockGateways: ["udp", 7] }),
+    ],
   ])("reads nothing from %s", (_case, token) => {
     expect(readCallerToken(token)).toBeUndefined();
   });

@@ -19,7 +19,10 @@ request.
 1. **The caller.** The SDK reads `pairwiseId` and `pushId` from the
    [caller token](/flex-platform/frontdoor/caller-token/) in `x-flex-secure`. It can read a token
    that is three segments of unpadded base64url, each written the one way an encoder writes it,
-   whose payload holds both IDs. If it can't read one, it answers with a 500.
+   whose payload holds both IDs, and any `mockGateways` as a list of strings. If it can't read one,
+   it answers with a 500. It gives `mockGateways` to the
+   [gateway client](/flex-platform/domains/calling-gateways/#the-caller-context), never to the
+   handler.
 2. **The path.** The SDK refuses a path that could be read as another, with a 400. Such a path has
    an empty segment, a `.` or `..` segment, a `\`, or an encoded `/`, `\` or `.`. The Frontdoor
    [refuses the same paths](/flex-platform/frontdoor/cloudfront-function/#the-checks).

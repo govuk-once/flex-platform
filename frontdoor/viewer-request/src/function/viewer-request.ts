@@ -4,6 +4,7 @@ import type {
   ViewerRequestEvent,
 } from "@repo/cloudfront-function";
 import {
+  badRequest,
   isJsonRequest,
   isRepeated,
   methodNotAllowed,
@@ -13,7 +14,11 @@ import {
   unsupportedMediaType,
 } from "@repo/cloudfront-function";
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
-import { ALLOWED_METHODS, isRoutable } from "@repo/frontdoor-shared";
+import {
+  ALLOWED_METHODS,
+  isRoutable,
+  MOCK_GATEWAYS_HEADER,
+} from "@repo/frontdoor-shared";
 
 import { logEvent } from "./telemetry.ts";
 import { checkToken } from "./token.ts";
@@ -32,8 +37,15 @@ export function viewerRequest(
 
   const requestId = event.context.requestId;
   const traceId = traceIdFor(requestId, nowSeconds);
-  // The app sends no x-flex- header, so a caller's are all removed.
-  removePlatformHeaders(headers, []);
+  // Read before the caller's x-flex- headers are removed: where there are no mocks to choose, a
+  // request that names some is refused, not answered as if it hadn't.
+  const choosesMocks = headers[MOCK_GATEWAYS_HEADER] !== undefined;
+  // The app sends no x-flex- header, so a caller's are all removed, but for a test user's choice
+  // of mocks where there are mocks to choose. Lambda@Edge decides whether the caller may choose.
+  removePlatformHeaders(
+    headers,
+    config.mockGateways ? [MOCK_GATEWAYS_HEADER] : [],
+  );
   // The edge's ID for the request, which the app reads and every later hop logs. The edge sends
   // no X-Amzn-Trace-Id: API Gateway rewrites that header before it checks a signature, so the
   // X-Ray trace starts there.
@@ -51,6 +63,11 @@ export function viewerRequest(
   if (rejection) {
     logEvent(rejection.event, ids, rejection.reason);
     return unauthorized(traceId);
+  }
+
+  if (choosesMocks && !config.mockGateways) {
+    logEvent("viewer_request_mock_gateways_rejected", ids);
+    return badRequest(traceId);
   }
 
   if (!isRoutable(request.uri)) {

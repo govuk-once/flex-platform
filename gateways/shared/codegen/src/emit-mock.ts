@@ -43,9 +43,10 @@ function runtimeConfig(config: AnyGatewayConfig): object {
 
 const entryModule = (id: string) => `
 // Entry point for the mock of gateway ${JSON.stringify(id)}. It reads no secret and calls no upstream: it
-// verifies the caller token, as the gateway does, then answers from the gateway's fixtures. The
-// platform calls the handler; nothing else is exported.
-import { createMockExecutor } from "@repo/gateway-mock";
+// verifies the caller token, as the gateway does, answers only a caller whose token chooses the
+// mock, and answers from the gateway's fixtures. The platform calls the handler; nothing else is
+// exported.
+import { chosenMockVerifier, createMockExecutor } from "@repo/gateway-mock";
 import { createHandler, readCallerTokenVerifier } from "@repo/gateway-runtime";
 
 import config from "./${MOCK_CONFIG_MODULE}";
@@ -56,7 +57,7 @@ const gateway = createHandler(config, {
   validators,
   meta,
   execute: createMockExecutor(fixtures),
-  verifyCallerToken: readCallerTokenVerifier(),
+  verifyCallerToken: chosenMockVerifier(readCallerTokenVerifier(), config.id),
 });
 
 export const handler = (event, context) =>

@@ -10,14 +10,17 @@ gateway, but never a timeout, a rate limit or an upstream that is down, unless a
 
 Codegen builds the mock's bundle in `.gen/mock/`. Where an environment has test users, the
 gateway's stack deploys it as
-[`gateway-<environment>-<id>-mock`](/flex-platform/reference/environment/#the-mock).
+[`gateway-<environment>-<id>-mock`](/flex-platform/reference/environment/#the-mock). A test user
+[chooses](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways) which gateways' mocks answer
+each request.
 
 ## What the mock runs
 
 The mock runs every step of [a request](/flex-platform/gateways/overview/#a-request) that the
 gateway runs. Only the execution step is different:
 
-- It verifies the caller token, so a call without one is `UNAUTHENTICATED`.
+- It verifies the caller token, so a call without one is `UNAUTHENTICATED`. It answers only a
+  caller whose token chooses this gateway's mock, and any other is `UNAUTHENTICATED` too.
 - It routes on the operation and validates the input, so a bad request is `OPERATION_NOT_FOUND` or
   `INVALID_INPUT`.
 - It checks the [secure bindings](/flex-platform/gateways/configuration/#secure-bindings), so an

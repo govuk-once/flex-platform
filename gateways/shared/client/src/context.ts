@@ -23,6 +23,11 @@ export interface CallerContext {
   readonly deadline: number;
   /** Without it a call sends none, and the gateway refuses the call as `UNAUTHENTICATED`. */
   readonly secure?: SecureContext;
+  /**
+   * The gateways, by id, whose mocks the caller chose, as the caller token says. A call to one of
+   * them invokes its mock instead. Only a test user's token can choose one.
+   */
+  readonly mockGateways?: readonly string[];
 }
 
 const storage = new AsyncLocalStorage<CallerContext>();

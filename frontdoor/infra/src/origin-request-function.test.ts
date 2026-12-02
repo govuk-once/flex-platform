@@ -16,6 +16,7 @@ function build(region = "us-east-1", apiAccounts = API_ACCOUNTS) {
     issuers: ISSUERS,
     routes: ROUTES,
     apiAccounts,
+    mockGateways: null,
   });
   const app = stack.node.root;
   assert.instanceOf(app, App);
@@ -132,6 +133,7 @@ describe("OriginRequestFunction", () => {
         callerTokenAudience: "flex:sandbox:gateways",
         privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
         pushIdSecret: "frontdoor-sandbox-push-id-secret",
+        mockGateways: null,
       }),
     );
   });

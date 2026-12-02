@@ -1,4 +1,5 @@
 import { HEADERS_SET_BY_FUNCTION } from "@repo/frontdoor-origin-request";
+import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
 import { describe, expect, it } from "vitest";
 
 import { FORWARDED_HEADERS } from "./origin-request-policy.ts";
@@ -17,5 +18,9 @@ describe("EdgeOriginRequestPolicy", () => {
     for (const name of needed) {
       expect(FORWARDED_HEADERS, name).toContain(name);
     }
+  });
+
+  it("lets Lambda@Edge see a test user's choice of mock gateways", () => {
+    expect(FORWARDED_HEADERS).toContain(MOCK_GATEWAYS_HEADER);
   });
 });

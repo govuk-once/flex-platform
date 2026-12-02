@@ -51,6 +51,7 @@ const stubVerifyCallerToken: HandlerDeps["verifyCallerToken"] = (token) => {
       pushId: "push-me",
     },
     tokenId: "request-1",
+    mockGateways: [],
   });
 };
 

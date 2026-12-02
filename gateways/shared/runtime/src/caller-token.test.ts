@@ -119,7 +119,15 @@ describe("createCallerTokenVerifier", () => {
         pushId: "SYNTHETIC_PUSH_ID",
       },
       tokenId: "SYNTHETIC_REQUEST_ID",
+      mockGateways: [],
     });
+  });
+
+  it("gives the mock gateways a test user chose", async () => {
+    const verified = await verifier()(
+      token({ payload: { mockGateways: ["dvla", "udp"] } }),
+    );
+    expect(verified.mockGateways).toEqual(["dvla", "udp"]);
   });
 
   it("refuses a call without a token as UNAUTHENTICATED", async () => {
@@ -213,6 +221,21 @@ describe("createCallerTokenVerifier", () => {
       "with an empty push ID",
       () => token({ payload: { pushId: "" } }),
       "claim pushId",
+    ],
+    [
+      "with mock gateways that aren't a list",
+      () => token({ payload: { mockGateways: "udp" } }),
+      "claim mockGateways",
+    ],
+    [
+      "with an empty list of mock gateways",
+      () => token({ payload: { mockGateways: [] } }),
+      "claim mockGateways",
+    ],
+    [
+      "with a mock gateway that isn't a string",
+      () => token({ payload: { mockGateways: ["udp", 7] } }),
+      "claim mockGateways",
     ],
     [
       "with a token ID that isn't CloudFront's",

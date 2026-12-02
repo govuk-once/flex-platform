@@ -12,5 +12,6 @@ export {
   SIGNING_KEY_REGION,
 } from "./caller-token.ts";
 export type { PrivateKeyItem } from "./key-tables.ts";
+export { MOCK_GATEWAYS_HEADER } from "./mock-gateways.ts";
 export { isRoutable } from "./routable-path.ts";
 export type { TrustedIssuer } from "./trusted-issuer.ts";

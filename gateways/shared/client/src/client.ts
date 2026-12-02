@@ -12,6 +12,7 @@ import {
   type EnvelopeResponse,
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
+  gatewayMockFunctionName,
 } from "@repo/gateway-core";
 
 import { currentCallerContext } from "./context.ts";
@@ -89,12 +90,12 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
 ): GatewayClient<TOperations> {
   // The id is the client's own, so a wrong one is refused as the client is created.
   assertGatewayId(gatewayId);
-  // The name needs the environment, which is asked for on the first call and kept. A module
+  // The names need the environment, which is asked for on the first call and kept. A module
   // creates its client as it is imported, and whatever imports it, such as a build, may have no
   // environment to name.
-  let named: string | undefined;
-  const functionName = (): string =>
-    (named ??= `${gatewayFunctionName(environment(), gatewayId)}:${GATEWAY_FUNCTION_ALIAS}`);
+  let named: FunctionNames | undefined;
+  const functionNames = (): FunctionNames =>
+    (named ??= namesIn(environment(), gatewayId));
   // One attempt only. A retried invoke can repeat an upstream write, and whether a retry is safe
   // depends on the operation and the deadline, which the SDK knows nothing of.
   const lambda = new LambdaClient({ ...settings, maxAttempts: 1 });
@@ -105,8 +106,14 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
     input: unknown,
     callOptions: CallOptions = {},
   ): Promise<EnvelopeResponse> {
-    const name = functionName();
+    const names = functionNames();
     const caller = currentCallerContext();
+    // A test user who chose the gateway's mock is answered by it. The edge signs that choice for a
+    // test user alone, and the mock answers no one else.
+    const name =
+      caller.mockGateways?.includes(gatewayId) === true
+        ? names.mock
+        : names.gateway;
     const remaining = caller.deadline - Date.now();
     if (remaining <= 0) {
       throw new GatewayInvocationError(
@@ -167,6 +174,19 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
         call(operation, input, callOptions),
     ]),
   ) as GatewayClient<TOperations>;
+}
+
+interface FunctionNames {
+  readonly gateway: string;
+  readonly mock: string;
+}
+
+// The gateway's function and its mock's, each through its one alias.
+function namesIn(environment: string, gatewayId: string): FunctionNames {
+  return {
+    gateway: `${gatewayFunctionName(environment, gatewayId)}:${GATEWAY_FUNCTION_ALIAS}`,
+    mock: `${gatewayMockFunctionName(environment, gatewayId)}:${GATEWAY_FUNCTION_ALIAS}`,
+  };
 }
 
 // The SDK's message can carry the service's own text, so only the error's name is kept, which

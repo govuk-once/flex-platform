@@ -12,6 +12,8 @@ import { captureLogs } from "./captured-logs.ts";
 export interface TestCaller {
   readonly pairwiseId: string;
   readonly pushId: string;
+  /** The gateways whose mocks a test user chose, as the Frontdoor signs them. */
+  readonly mockGateways?: readonly string[];
 }
 
 export interface TestClientOptions {

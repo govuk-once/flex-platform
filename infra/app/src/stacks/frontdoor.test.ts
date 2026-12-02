@@ -1,3 +1,4 @@
+import { buildViewerRequestFunction } from "@repo/frontdoor-viewer-request/build";
 import { cdkApp } from "@repo/infra-constructs";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
@@ -7,15 +8,22 @@ import {
   FIXTURE_STAGES,
   synthesizedStage,
   TEST_USERS,
+  UDP,
 } from "../../test/helpers.ts";
 import { buildApp } from "../build-app.ts";
-import type { HostedDomainConfig, StageConfig } from "../config/types.ts";
+import type {
+  EnvironmentConfig,
+  HostedDomainConfig,
+  StageConfig,
+} from "../config/types.ts";
 import { selectTarget } from "../config/utils/select-target.ts";
+import { trustedIssuers } from "../config/utils/trusted-issuers.ts";
 import { domainStackName } from "./domain.ts";
 import {
   domainRoutes,
   FrontdoorStack,
   frontdoorStackName,
+  mockGateways,
 } from "./frontdoor.ts";
 
 const PROD = FIXTURE_STAGES[2];
@@ -58,7 +66,7 @@ describe("FrontdoorStack", () => {
 
   it("builds the edge from the environment's config, reading nothing back from a deployment", () => {
     const template = Template.fromStack(
-      new FrontdoorStack(cdkApp(), DEV, DEV.frontdoor.issuers),
+      new FrontdoorStack(cdkApp(), DEV, trustedIssuers(DEV)),
     );
 
     template.hasResourceProperties("AWS::CloudFront::Distribution", {
@@ -121,6 +129,58 @@ describe("FrontdoorStack", () => {
     expect(functionCode("dev")).toContain(TEST_USERS.issuer);
     expect(functionCode("staging")).not.toContain(TEST_USERS.issuer);
     expect(functionCode("prod")).not.toContain(TEST_USERS.issuer);
+  });
+
+  it("lets test users choose mock gateways only where the environment has them", () => {
+    const assembly = synthesizedStage(PROD);
+    const template = (environment: string) =>
+      Template.fromJSON(
+        assembly.getStackByName(`frontdoor-${environment}`).template as Record<
+          string,
+          unknown
+        >,
+      );
+    // The build folds the setting into the code, so the code is compared with a build of each.
+    const viewerCode = (environment: string) =>
+      Object.values(
+        template(environment).findResources("AWS::CloudFront::Function"),
+      ).map(
+        (resource) =>
+          (resource as { Properties: { FunctionCode: string } }).Properties
+            .FunctionCode,
+      );
+    const built = (environment: EnvironmentConfig, allowed: boolean) =>
+      buildViewerRequestFunction({
+        issuers: trustedIssuers(environment),
+        mockGateways: allowed,
+      });
+    const [dev, staging, prod] = PROD.environments;
+
+    expect(PROD.environments.map(mockGateways)).toEqual([
+      { issuer: TEST_USERS.issuer, gatewayIds: ["udp"] },
+      null,
+      null,
+    ]);
+    expect(built(dev, true)).not.toBe(built(dev, false));
+    expect(viewerCode("dev")).toEqual([built(dev, true)]);
+    expect(viewerCode("staging")).toEqual([built(staging, false)]);
+    expect(viewerCode("prod")).toEqual([built(prod, false)]);
+  });
+
+  it("lists each gateway once, sorted, whichever accounts run it", () => {
+    const [devEnvironment] = PROD.environments;
+    const [main] = devEnvironment.domainAccounts;
+    const dvla = { ...UDP, id: "dvla" };
+
+    expect(
+      mockGateways({
+        ...devEnvironment,
+        domainAccounts: [
+          { ...main, gateways: [UDP, dvla] },
+          { ...main, name: "second", gateways: [UDP] },
+        ],
+      })?.gatewayIds,
+    ).toEqual(["dvla", "udp"]);
   });
 
   it("routes each domain the environment hosts to its host, whichever account and order config lists it in", () => {

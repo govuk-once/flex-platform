@@ -71,6 +71,11 @@ export interface VerifiedCaller {
   readonly claims: SecureClaims;
   /** The token's `jti`: CloudFront's ID for the request that made the call. */
   readonly tokenId: string;
+  /**
+   * The gateways whose mocks a test user chose, by id, which the edge signs only for a test user.
+   * Empty for every other caller. A gateway's mock answers only a caller who chose it.
+   */
+  readonly mockGateways: readonly string[];
 }
 
 /** Where a read of the keys that failed is logged: the gateway's own logger. */
@@ -195,7 +200,26 @@ function readCaller(payload: Record<string, unknown>): VerifiedCaller {
     claims[claim] = value;
   }
 
-  return { claims: claims as SecureClaims, tokenId };
+  return {
+    claims: claims as SecureClaims,
+    tokenId,
+    mockGateways: readMockGateways(payload),
+  };
+}
+
+// Absent for every caller but a test user who chose mocks. The edge signs it only with a gateway in
+// it, so an empty list wasn't signed as the edge signs.
+function readMockGateways(payload: Record<string, unknown>): readonly string[] {
+  const value = ownValue(payload, "mockGateways");
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((id) => typeof id === "string" && id.length > 0)
+  ) {
+    throw invalid("claim mockGateways");
+  }
+  return value as string[];
 }
 
 export function createCallerTokenVerifier(

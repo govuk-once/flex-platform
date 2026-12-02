@@ -165,6 +165,25 @@ describe("connect", () => {
     expect(sent).toMatchObject([{ body: { secure } }]);
   });
 
+  it("invokes the gateway's mock when its caller chose it, and the gateway otherwise", async () => {
+    const { client, sent, asked } = stubbed(
+      answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+    );
+    const deadline = Date.now() + 60_000;
+    await withCallerContext({ deadline, mockGateways: ["fixture"] }, () =>
+      client.getUser({ id: "u1" }),
+    );
+    await withCallerContext({ deadline, mockGateways: ["other"] }, () =>
+      client.getUser({ id: "u2" }),
+    );
+
+    expect(sent.map(({ path }) => path)).toEqual([
+      `/2015-03-31/functions/${encodeURIComponent("gateway-sandbox-fixture-mock:live")}/invocations`,
+      `/2015-03-31/functions/${encodeURIComponent(FUNCTION)}/invocations`,
+    ]);
+    expect(asked.count).toBe(1);
+  });
+
   it("stops waiting at its caller's deadline", async () => {
     const { client, sent } = stubbed();
     const error = await failure(

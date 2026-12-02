@@ -13,6 +13,7 @@ export function buildOriginRequestFunction(
   config: OriginRequestConfig,
 ): string {
   checkRoutes(config.routes);
+  checkMockGateways(config);
   return buildLambdaFunction({
     entry: ENTRY,
     define: { ORIGIN_REQUEST_CONFIG: config },
@@ -34,6 +35,27 @@ function checkRoutes(routes: OriginRequestConfig["routes"]): void {
     if (!HOST.test(host)) {
       throw new Error(
         `The route for ${domain} goes to ${JSON.stringify(host)}, which is not a DNS name`,
+      );
+    }
+  }
+}
+
+// Only an issuer the function trusts can sign a test user's token, and a gateway's id is a
+// platform name, so a bad config fails the build rather than refusing every choice.
+function checkMockGateways({
+  issuers,
+  mockGateways,
+}: OriginRequestConfig): void {
+  if (mockGateways === null) return;
+  if (!issuers.some(({ issuer }) => issuer === mockGateways.issuer)) {
+    throw new Error(
+      `The test users' issuer ${JSON.stringify(mockGateways.issuer)} is not one the function trusts`,
+    );
+  }
+  for (const id of mockGateways.gatewayIds) {
+    if (!isPlatformName(id)) {
+      throw new Error(
+        `The gateway ${JSON.stringify(id)} is not a name a gateway can have`,
       );
     }
   }
