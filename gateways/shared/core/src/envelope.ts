@@ -10,6 +10,12 @@ export type SecureClaim = (typeof SECURE_CLAIMS)[number];
 
 export type SecureClaims = Readonly<Record<SecureClaim, string>>;
 
+const CLAIMS: ReadonlySet<string> = new Set(SECURE_CLAIMS);
+
+/** Whether a value names a claim the caller token carries. */
+export const isSecureClaim = (value: unknown): value is SecureClaim =>
+  typeof value === "string" && CLAIMS.has(value);
+
 export interface EnvelopeInbound {
   readonly operation: string;
   readonly input: unknown;

@@ -1,4 +1,5 @@
 import {
+  isSecureClaim,
   SECURE_CLAIMS,
   type SecureClaim,
   type SecureClaims,
@@ -12,8 +13,6 @@ export interface CompiledBinding {
   readonly segments: readonly string[];
   readonly claim: SecureClaim;
 }
-
-const CLAIMS: ReadonlySet<string> = new Set(SECURE_CLAIMS);
 
 // No schema can declare a field of this name, since codegen refuses it in every version. So a
 // binding to one is a configuration nothing checked, and would refuse every call.
@@ -39,7 +38,7 @@ export function compileBindings(
     }
     // The configuration's type holds it to a claim too, but a configuration written as plain
     // JavaScript, or cast, would otherwise bind to a value no token carries.
-    if (!CLAIMS.has(claim)) {
+    if (!isSecureClaim(claim)) {
       throw new TypeError(
         `Secure binding for "${inputPath}" must name a caller token claim: ${SECURE_CLAIMS.join(", ")}`,
       );
@@ -47,7 +46,7 @@ export function compileBindings(
     return {
       inputPath,
       segments: compiled.segments,
-      claim: claim as SecureClaim,
+      claim,
     };
   });
 }

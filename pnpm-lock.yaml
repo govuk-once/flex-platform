@@ -699,6 +699,9 @@ importers:
       '@repo/gateway-driver-openapi-rest':
         specifier: workspace:*
         version: link:../../drivers/openapi-rest
+      '@repo/gateway-mock':
+        specifier: workspace:*
+        version: link:../../shared/mock
       '@repo/gateway-runtime':
         specifier: workspace:*
         version: link:../../shared/runtime
@@ -765,6 +768,9 @@ importers:
       '@repo/gateway-core':
         specifier: workspace:*
         version: link:../core
+      '@repo/gateway-mock':
+        specifier: workspace:*
+        version: link:../mock
       '@repo/utils':
         specifier: workspace:*
         version: link:../../../packages/utils
@@ -777,6 +783,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      json-schema-faker:
+        specifier: 0.6.4
+        version: 0.6.4
       prettier:
         specifier: 3.10.1
         version: 3.10.1
@@ -845,6 +854,34 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../../packages/cloudfront-js-utils
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../../packages/eslint-config
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../../../packages/tsconfig
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../../../packages/vitest-config
+      eslint:
+        specifier: 10.15.0
+        version: 10.15.0(jiti@2.7.0)(supports-color@10.2.2)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  gateways/shared/mock:
+    dependencies:
+      '@repo/gateway-core':
+        specifier: workspace:*
+        version: link:../core
+      '@repo/gateway-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@repo/utils':
+        specifier: workspace:*
+        version: link:../../../packages/utils
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
@@ -3800,6 +3837,10 @@ packages:
   jsesc@3.1.0:
     resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
     engines: {node: '>=6'}
+    hasBin: true
+
+  json-schema-faker@0.6.4:
+    resolution: {integrity: sha512-wffgXi/0Fv9wfNRFMsS5pe6vnABDFPDe4w2Y2uoS0ldvPS8+uTWpIlJ1Unzm3uh3VpH17O5Jj7hvO0gXkhcV+Q==}
     hasBin: true
 
   json-schema-traverse@0.4.1:
@@ -7466,6 +7507,8 @@ snapshots:
   js-tokens@10.0.0: {}
 
   jsesc@3.1.0: {}
+
+  json-schema-faker@0.6.4: {}
 
   json-schema-traverse@0.4.1: {}
 

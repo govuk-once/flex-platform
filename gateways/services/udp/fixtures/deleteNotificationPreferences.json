@@ -1,0 +1,8 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "message": "Entity deleted successfully"
+    }
+  }
+}

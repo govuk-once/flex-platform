@@ -5,8 +5,9 @@ sidebar:
   label: Overview
 ---
 
-`gateway-codegen` runs in a gateway package. It loads `gateway.config.ts` and the latest version in
-`schemas/`, and writes everything it generates to `.gen/`:
+`gateway-codegen` runs in a gateway package. It loads `gateway.config.ts`, the latest version in
+`schemas/` and the [fixtures](/flex-platform/gateways/fixtures/) in `fixtures/`, and writes
+everything it generates to `.gen/`:
 
 ```bash
 pnpm --filter @repo/gateway-service-udp codegen   # one gateway
@@ -20,8 +21,9 @@ only the subset that Node can strip on its own.
 ## Output
 
 The output is split into directories because they are deployed separately. `runtime/` is what
-the gateway runs. `schedules/` is what each of its schedules runs. `client/` is what a service
-that calls the gateway imports.
+the gateway runs. `schedules/` is what each of its schedules runs. `mock/` is what
+[its mock](/flex-platform/gateways/fixtures/) runs. `client/` is what a service that calls the
+gateway imports.
 
 | Path | Contents |
 |---|---|
@@ -31,6 +33,10 @@ that calls the gateway imports.
 | `.gen/schedules/manifest.json` | Every schedule, by name, with every default applied. Written for every gateway, with an empty list for one with none. See [A schedule's entry point](/flex-platform/codegen/entry-point/#a-schedules-entry-point). |
 | `.gen/schedules/<name>/entry.js` | A schedule's handler. It imports the schedule's script and nothing of the configuration. |
 | `.gen/schedules/<name>/bundle.mjs` | The schedule's `entry.js` and everything it imports, bundled as the gateway's is. Its handler is `bundle.handler`. |
+| `.gen/mock/config.js` | What the runtime reads from the configuration: the id, `policy`, and each operation's `secure` bindings and `log` selections. The mock never imports the configuration itself. |
+| `.gen/mock/fixtures.js` | The fixtures, as codegen checked them. |
+| `.gen/mock/entry.js` | The mock's handler. It combines those with the runtime's validators and the mock executor, and exports `handler`. |
+| `.gen/mock/bundle.mjs` | `entry.js` and everything it imports, bundled as `runtime/bundle.mjs` is. It holds no driver and no custom handler. |
 | `.gen/client/rpc.ts` | The call contract as types: each operation's input and the union of its outcomes. See [The call contract](/flex-platform/codegen/call-contract/). |
 | `.gen/client/index.ts` | The contract, and a function named for the gateway, such as `createUdpClient`, that creates a [gateway client](/flex-platform/domains/calling-gateways/) typed by it. Codegen builds the client package from it. |
 | `.gen/client/package/` | The [client package](#the-client-package) a domain installs: `package.json`, `index.js` and `index.d.ts`. |
@@ -48,7 +54,7 @@ gateway's package. So the generated output is checked in at least one place.
 Codegen checks a gateway in stages before it writes anything, and stops at the first stage that
 finds a problem. The stages, in order, are in [What codegen checks](/flex-platform/codegen/checks/).
 Only once every stage has passed does codegen delete `.gen/` and write it again, with the
-validators, entry point, bundle, schedules, contract and client package. So a gateway the checks reject keeps
+validators, entry point, bundle, schedules, mock, contract and client package. So a gateway the checks reject keeps
 its existing output.
 
 ## Guarantees and limits

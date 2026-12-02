@@ -1,5 +1,6 @@
 import type { GatewaySchemas, JSONSchema } from "@repo/gateway-core";
 import { sortedEntries } from "@repo/utils/sorted-entries";
+import type { ValidateFunction } from "ajv";
 import ajvModule from "ajv/dist/2020.js";
 import standaloneModule from "ajv/dist/standalone/index.js";
 import addFormatsModule from "ajv-formats";
@@ -42,6 +43,10 @@ export interface CompiledValidators {
   readonly schemas: GatewaySchemas;
   readonly exportNames: readonly string[];
   readonly code: string;
+  // The same validators in this process, for checking data the gateway's own files hold, such as
+  // its fixtures. Only for an outcome or a name the schemas declare.
+  readonly outcome: (operation: string, outcome: string) => ValidateFunction;
+  readonly meta: (name: string) => ValidateFunction;
 }
 
 // Each validator's name, from what it validates. An operation's and the metadata's are
@@ -162,7 +167,20 @@ export function compileValidators(schemas: GatewaySchemas): CompiledValidators {
     throw new Error("Failed to generate standalone validator code", { cause });
   }
 
-  return { schemas, exportNames, code };
+  // Every id was compiled above, so a missing one is a name the schemas do not declare.
+  const compiledAs = (id: string): ValidateFunction => {
+    const validate = ajv.getSchema(id);
+    if (validate === undefined) throw new Error(`No validator named ${id}`);
+    return validate;
+  };
+
+  return {
+    schemas,
+    exportNames,
+    code,
+    outcome: (operation, outcome) => compiledAs(outcomeId(operation, outcome)),
+    meta: (name) => compiledAs(metaId(name)),
+  };
 }
 
 export async function writeValidators(

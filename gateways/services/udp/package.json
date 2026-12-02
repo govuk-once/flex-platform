@@ -6,12 +6,14 @@
   "scripts": {
     "codegen": "gateway-codegen",
     "schemas": "gateway-schemas",
+    "fixtures": "gateway-fixtures",
     "lint": "eslint gateway.config.ts config/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@repo/gateway-config": "workspace:*",
     "@repo/gateway-driver-openapi-rest": "workspace:*",
+    "@repo/gateway-mock": "workspace:*",
     "@repo/gateway-runtime": "workspace:*"
   },
   "devDependencies": {

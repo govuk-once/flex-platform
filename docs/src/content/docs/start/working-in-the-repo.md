@@ -12,6 +12,7 @@ pnpm lint             # eslint, all packages
 pnpm typecheck        # tsc --noEmit (astro check for the site), all packages with a typecheck script
 pnpm codegen          # generate gateway validators, Lambda bundles and call contracts
 pnpm schemas          # bring each gateway's schemas up to date with its upstream; by hand, never in CI
+pnpm fixtures         # write a mock fixture for each gateway operation that has none; by hand
 pnpm release          # prepare a release of the published packages; by hand
 pnpm test             # vitest run, all packages
 ```

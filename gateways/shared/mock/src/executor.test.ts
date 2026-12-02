@@ -1,0 +1,187 @@
+import type { DriverContext, DriverLogFields } from "@repo/gateway-core";
+import { GatewayError } from "@repo/gateway-runtime";
+import { assert, describe, expect, it } from "vitest";
+
+import { createMockExecutor, matches } from "./executor.ts";
+import type { GatewayFixtures } from "./fixtures.ts";
+
+const CALLER = {
+  pairwiseId: "mock-pairwise-id",
+  service: "app",
+  pushId: "mock-push-id",
+};
+
+interface Recorded {
+  readonly ctx: DriverContext;
+  readonly meta: [string, unknown][];
+  readonly logs: [string, DriverLogFields | undefined][];
+}
+
+function context(): Recorded {
+  const meta: [string, unknown][] = [];
+  const logs: [string, DriverLogFields | undefined][] = [];
+  const ctx: DriverContext = {
+    caller: CALLER,
+    log: {
+      info: (message, fields) => logs.push([message, fields]),
+      warn: (message, fields) => logs.push([message, fields]),
+    },
+    upstream: () => Promise.reject(new Error("the mock calls no upstream")),
+    meta: (name, value) => meta.push([name, value]),
+  };
+  return { ctx, meta, logs };
+}
+
+const FIXTURES: GatewayFixtures = {
+  getUser: {
+    default: { outcome: "ok", data: { id: "mock-user", tags: ["a"] } },
+    cases: [
+      {
+        when: { payload: { id: "mock-missing" } },
+        error: "NOT_FOUND",
+        meta: { requestId: "mock-request-404" },
+      },
+      {
+        when: { payload: { id: "mock-alice", tags: ["x", "y"] } },
+        outcome: "ok",
+        data: { id: "mock-alice" },
+        meta: { requestId: "mock-request-alice" },
+      },
+      {
+        when: { payload: { id: "mock-alice" } },
+        outcome: "ok",
+        data: { id: "mock-alice-without-tags" },
+      },
+    ],
+  },
+  deleteUser: { default: { outcome: "no_content", data: null } },
+  getMe: {
+    default: {
+      outcome: "ok",
+      data: {
+        id: { $caller: "pairwiseId" },
+        devices: [{ pushId: { $caller: "pushId" }, kind: "phone" }],
+      },
+    },
+  },
+  getBroken: {
+    default: { outcome: "ok", data: { id: { $caller: "email" } } },
+  },
+};
+
+describe("matches", () => {
+  it("matches an input holding every field the case names, at the same place", () => {
+    expect(
+      matches(
+        { payload: { id: "a" } },
+        { payload: { id: "a", other: 1 }, more: true },
+      ),
+    ).toBe(true);
+    expect(matches({ payload: { id: "a" } }, { payload: { id: "b" } })).toBe(
+      false,
+    );
+    expect(matches({ payload: { id: "a" } }, { payload: {} })).toBe(false);
+    expect(matches({ payload: { id: "a" } }, { payload: "a" })).toBe(false);
+  });
+
+  it("compares an array whole, not as a pattern", () => {
+    expect(matches({ tags: ["x", "y"] }, { tags: ["x", "y"] })).toBe(true);
+    expect(matches({ tags: ["x"] }, { tags: ["x", "y"] })).toBe(false);
+    expect(matches({ tags: ["y", "x"] }, { tags: ["x", "y"] })).toBe(false);
+  });
+
+  it("tells null from a missing field", () => {
+    expect(matches({ id: null }, { id: null })).toBe(true);
+    expect(matches({ id: null }, {})).toBe(false);
+  });
+});
+
+describe("createMockExecutor", () => {
+  const execute = createMockExecutor(FIXTURES);
+
+  it("answers with the default when no case matches", async () => {
+    const { ctx, logs } = context();
+
+    expect(
+      await execute(ctx, "getUser", { payload: { id: "anyone" } }),
+    ).toEqual({ outcome: "ok", data: { id: "mock-user", tags: ["a"] } });
+    expect(logs).toEqual([["Answered from fixtures", { fixture: "default" }]]);
+  });
+
+  it("answers with the first case that matches, and reports its meta", async () => {
+    const { ctx, meta, logs } = context();
+
+    expect(
+      await execute(ctx, "getUser", {
+        payload: { id: "mock-alice", tags: ["x", "y"] },
+      }),
+    ).toEqual({ outcome: "ok", data: { id: "mock-alice" } });
+    expect(meta).toEqual([["requestId", "mock-request-alice"]]);
+    expect(logs).toEqual([
+      ["Answered from fixtures", { fixture: "case", case: 1 }],
+    ]);
+  });
+
+  it("raises a case's error as the driver would, with its meta reported first", async () => {
+    const { ctx, meta } = context();
+
+    const failure: unknown = await execute(ctx, "getUser", {
+      payload: { id: "mock-missing" },
+    }).catch((error: unknown) => error);
+
+    assert.instanceOf(failure, GatewayError);
+    expect(failure.code).toBe("NOT_FOUND");
+    expect(meta).toEqual([["requestId", "mock-request-404"]]);
+  });
+
+  it("answers with a copy, so changing one answer leaves the next alone", async () => {
+    const first = await execute(context().ctx, "getUser", {});
+    assert.isTrue(
+      typeof first.data === "object" && first.data !== null,
+      "an object",
+    );
+    (first.data as { id: string }).id = "changed";
+
+    expect((await execute(context().ctx, "getUser", {})).data).toEqual({
+      id: "mock-user",
+      tags: ["a"],
+    });
+  });
+
+  it("answers null data as it is written", async () => {
+    expect(await execute(context().ctx, "deleteUser", {})).toEqual({
+      outcome: "no_content",
+      data: null,
+    });
+  });
+
+  it("answers with the caller's own claims where the data refers to them", async () => {
+    expect(await execute(context().ctx, "getMe", {})).toEqual({
+      outcome: "ok",
+      data: {
+        id: "mock-pairwise-id",
+        devices: [{ pushId: "mock-push-id", kind: "phone" }],
+      },
+    });
+  });
+
+  it("fails as a bug for a reference that names no claim", async () => {
+    const failure: unknown = await execute(
+      context().ctx,
+      "getBroken",
+      {},
+    ).catch((error: unknown) => error);
+
+    assert.instanceOf(failure, GatewayError);
+    expect(failure.code).toBe("INTERNAL");
+  });
+
+  it("fails as a bug for an operation with no fixture", async () => {
+    const failure: unknown = await execute(context().ctx, "toString", {}).catch(
+      (error: unknown) => error,
+    );
+
+    assert.instanceOf(failure, GatewayError);
+    expect(failure.code).toBe("INTERNAL");
+  });
+});

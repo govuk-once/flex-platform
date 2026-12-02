@@ -10,7 +10,9 @@ import {
   CLIENT_DIR,
   CLIENT_ENTRY_MODULE,
   CONTRACT_MODULE,
+  FIXTURES_DIR,
   GENERATED_DIR,
+  MOCK_DIR,
   PACKAGE_DIR,
   RUNTIME_DIR,
   SCHEDULES_DIR,
@@ -61,6 +63,11 @@ async function writeGateway(schemas: string): Promise<void> {
   await writeFile(path.join(gatewayDir, "gateway.config.ts"), CONFIG);
   await mkdir(path.join(gatewayDir, SCHEMAS_DIR), { recursive: true });
   await writeFile(path.join(gatewayDir, SCHEMAS_DIR, "0001.json"), schemas);
+  await mkdir(path.join(gatewayDir, FIXTURES_DIR), { recursive: true });
+  await writeFile(
+    path.join(gatewayDir, FIXTURES_DIR, "ping.json"),
+    JSON.stringify({ default: { outcome: "ok", data: {} } }),
+  );
 }
 
 beforeEach(async () => {
@@ -107,7 +114,7 @@ describe("gateway-codegen", () => {
     expect(stdout).toBe("");
     const gen = path.join(gatewayDir, GENERATED_DIR);
     expect((await readdir(gen)).toSorted()).toEqual(
-      [CLIENT_DIR, RUNTIME_DIR, SCHEDULES_DIR].toSorted(),
+      [CLIENT_DIR, MOCK_DIR, RUNTIME_DIR, SCHEDULES_DIR].toSorted(),
     );
     expect(
       (await readdir(path.join(gen, RUNTIME_DIR, VALIDATORS_DIR))).toSorted(),

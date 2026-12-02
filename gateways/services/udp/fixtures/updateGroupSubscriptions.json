@@ -1,0 +1,17 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "data": {
+        "groups": [
+          {
+            "Namespace": "govuk-app",
+            "Group": "mock-group",
+            "Subgroup": "mock-subgroup",
+            "Type": "NOTIFICATION"
+          }
+        ]
+      }
+    }
+  }
+}
