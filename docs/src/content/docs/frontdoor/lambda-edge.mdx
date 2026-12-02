@@ -229,8 +229,10 @@ with a fixed reason code.
 Lambda@Edge signs the choice into the [caller token](#the-caller-token) as `mockGateways`, and
 never forwards the header. A domain reads the choice from the token alone. The
 [gateway client](/flex-platform/domains/calling-gateways/#the-caller-context) then invokes the mock
-of each gateway the token names, and each mock refuses a caller whose token doesn't name it. So a
-real user is never answered by a mock, even through a domain's mistake.
+of each gateway the token names. Each mock refuses a caller whose token doesn't name it, and each
+gateway refuses a caller whose token names its mock. So a real user is never answered by a mock,
+even through a domain's mistake, and a test user is never answered by an upstream they chose to
+mock.
 
 ## Signing
 

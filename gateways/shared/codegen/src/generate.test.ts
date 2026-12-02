@@ -713,6 +713,16 @@ describe("the generated gateway", () => {
     ).resolves.toEqual({ ok: false, error: { code: "UPSTREAM_TIMEOUT" } });
   });
 
+  it("refuses a test user who chose its mock, rather than answer from the upstream", async () => {
+    const input = { payload: { email: "a@b.test" } };
+    await expect(
+      handler(
+        call("createUser", input, { mockGateways: ["fixture"] }),
+        context,
+      ),
+    ).resolves.toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
+  });
+
   describe("its mock", () => {
     const mockDir = path.join(outDir, MOCK_DIR);
     let mock: typeof handler;

@@ -125,6 +125,12 @@ a value from the token:
   token's own properties are read;
 - `mockGateways`, if the token has it, is a list of at least one string that isn't empty.
 
+A token that passes is then held to its [choice of mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways).
+A gateway's mock refuses a token whose `mockGateways` doesn't name the gateway, so a real user is
+never answered from fixtures. The gateway refuses a token whose `mockGateways` does name it, so a
+test user is never answered by an upstream they chose to mock, as they would be by a gateway
+client that predates the choice. Either refusal is `UNAUTHENTICATED`.
+
 After the check, every log line for the call holds `frontdoorRequestId`, the token's `jti`. It
 joins the line to the edge's line for the request. The token and its claims are never logged.
 

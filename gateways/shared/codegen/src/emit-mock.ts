@@ -46,8 +46,12 @@ const entryModule = (id: string) => `
 // verifies the caller token, as the gateway does, answers only a caller whose token chooses the
 // mock, and answers from the gateway's fixtures. The platform calls the handler; nothing else is
 // exported.
-import { chosenMockVerifier, createMockExecutor } from "@repo/gateway-mock";
-import { createHandler, readCallerTokenVerifier } from "@repo/gateway-runtime";
+import { createMockExecutor } from "@repo/gateway-mock";
+import {
+  createHandler,
+  readCallerTokenVerifier,
+  verifyingMockChoice,
+} from "@repo/gateway-runtime";
 
 import config from "./${MOCK_CONFIG_MODULE}";
 import fixtures from "./${FIXTURES_MODULE}";
@@ -57,7 +61,11 @@ const gateway = createHandler(config, {
   validators,
   meta,
   execute: createMockExecutor(fixtures),
-  verifyCallerToken: chosenMockVerifier(readCallerTokenVerifier(), config.id),
+  verifyCallerToken: verifyingMockChoice(
+    readCallerTokenVerifier(),
+    config.id,
+    "mock",
+  ),
 });
 
 export const handler = (event, context) =>
