@@ -112,7 +112,7 @@ describe("FrontdoorStack", () => {
       );
 
     expect(
-      PROD.environments.map((e) => [e.name, e.frontdoor.testUserIssuer]),
+      PROD.environments.map((e) => [e.name, e.testing?.userIssuer ?? null]),
     ).toEqual([
       ["dev", TEST_USERS],
       ["staging", null],

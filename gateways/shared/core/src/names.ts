@@ -17,9 +17,20 @@ function assertPlatformName(kind: string, name: string): void {
   }
 }
 
-/** Refuses an id that cannot name a gateway's function or its client package. */
+// What a gateway's mock adds to the gateway's function name.
+const MOCK_SUFFIX = "-mock";
+
+/**
+ * Refuses an id that cannot name a gateway's function or its client package. An id may hold
+ * hyphens, so one that ends as a mock's name does would name another gateway's mock.
+ */
 export function assertGatewayId(gatewayId: string): void {
   assertPlatformName("gateway id", gatewayId);
+  if (gatewayId.endsWith(MOCK_SUFFIX)) {
+    throw new Error(
+      `The gateway id ${JSON.stringify(gatewayId)} ends in ${JSON.stringify(MOCK_SUFFIX)}, which would name another gateway's mock.`,
+    );
+  }
 }
 
 /**
@@ -38,12 +49,26 @@ export function gatewayFunctionName(
 ): string {
   assertGatewayId(gatewayId);
   const name = `${gatewayFunctionPrefix(environment)}${gatewayId}`;
-  if (name.length > FUNCTION_NAME_LENGTH) {
+  // Its mock's name is the longer one, so it is the one held to the limit: whether an environment
+  // has mocks never decides whether a gateway's name fits.
+  const mock = `${name}${MOCK_SUFFIX}`;
+  if (mock.length > FUNCTION_NAME_LENGTH) {
     throw new Error(
-      `The function name ${name} is longer than Lambda's ${FUNCTION_NAME_LENGTH} characters.`,
+      `The function name ${mock}, the gateway's mock's, is longer than Lambda's ${FUNCTION_NAME_LENGTH} characters.`,
     );
   }
   return name;
+}
+
+/**
+ * The function name of the gateway's mock, `gateway-<environment>-<id>-mock`, in an environment
+ * with test users. It has the prefix every domain may invoke, by its own `live` alias.
+ */
+export function gatewayMockFunctionName(
+  environment: string,
+  gatewayId: string,
+): string {
+  return `${gatewayFunctionName(environment, gatewayId)}${MOCK_SUFFIX}`;
 }
 
 /** The one alias of a gateway's function, which every client invokes. */

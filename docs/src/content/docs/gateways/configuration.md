@@ -57,7 +57,7 @@ silently ignores it.
 
 | Gateway field | Purpose |
 |---|---|
-| `id` | Required. 1 to 32 lowercase letters, digits and hyphens. It starts with a letter and does not end with a hyphen. It names the gateway's function and its client package. See [What codegen checks](/flex-platform/codegen/checks/). |
+| `id` | Required. 1 to 32 lowercase letters, digits and hyphens. It starts with a letter, and does not end with a hyphen or with `-mock`. It names the gateway's function and its client package. See [What codegen checks](/flex-platform/codegen/checks/). |
 | `description` | Optional description. |
 | `driver` | Required driver definition. It decides which extra operation fields you can use. |
 | `policy` | Optional overrides for `standardPolicy` defaults. |

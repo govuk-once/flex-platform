@@ -8,7 +8,9 @@ executor. Instead of calling the upstream, it answers each call from the gateway
 caller meets the same envelope, the same validation and the same codes from the mock as from the
 gateway, but never a timeout, a rate limit or an upstream that is down, unless a fixture says so.
 
-Codegen builds the mock's bundle in `.gen/mock/`. Nothing deploys it yet.
+Codegen builds the mock's bundle in `.gen/mock/`. Where an environment has test users, the
+gateway's stack deploys it as
+[`gateway-<environment>-<id>-mock`](/flex-platform/reference/environment/#the-mock).
 
 ## What the mock runs
 

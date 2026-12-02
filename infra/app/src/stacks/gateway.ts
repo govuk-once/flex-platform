@@ -1,9 +1,14 @@
 import { callerTokenAudience } from "@repo/frontdoor-shared";
-import { gatewayFunctionName } from "@repo/gateway-core";
+import {
+  gatewayFunctionName,
+  gatewayMockFunctionName,
+} from "@repo/gateway-core";
 import {
   GatewayFunction,
   gatewayFunctionPattern,
   gatewayLogGroupName,
+  gatewayMockLogGroupName,
+  gatewayMockRoleName,
   gatewayRoleName,
   GatewaySecret,
   gatewaySecretName,
@@ -28,6 +33,7 @@ import type {
   EnvironmentConfig,
   GatewayConfig,
 } from "../config/types.ts";
+import type { GatewayBundles } from "../gateway-bundle.ts";
 import { callerTokenPublicKeysTableArn } from "./frontdoor-keys.ts";
 
 // Each domain account in an environment runs its own copy of a gateway its domains call, so the
@@ -74,19 +80,19 @@ interface GatewayStackProps {
   readonly environment: EnvironmentConfig;
   readonly domainAccount: DomainAccountConfig;
   readonly gateway: GatewayConfig;
-  /** The bundle codegen wrote for the gateway. */
-  readonly bundle: string;
+  /** The bundles codegen wrote for the gateway and its mock. */
+  readonly bundles: GatewayBundles;
 }
 
 /**
  * One gateway's function, its role, its log group, and its secret if it has its own, in the domain
- * account whose network it runs in. A stack per gateway, so adding or removing one changes no
- * other.
+ * account whose network it runs in, with its mock beside it. A stack per gateway, so adding or
+ * removing one changes no other.
  */
 export class GatewayStack extends Stack {
   constructor(
     scope: Construct,
-    { environment, domainAccount, gateway, bundle }: GatewayStackProps,
+    { environment, domainAccount, gateway, bundles }: GatewayStackProps,
   ) {
     super(scope, gatewayStackName(environment, domainAccount, gateway), {
       description: `Flex gateway ${gateway.id} in the ${environment.name} environment`,
@@ -119,6 +125,19 @@ export class GatewayStack extends Stack {
       this,
       endpointAddressParameterName(environment.name, "dynamodb"),
     );
+    const callerToken = {
+      FLEX_CALLER_TOKEN_KEYS_TABLE: keysTable,
+      FLEX_CALLER_TOKEN_KEYS_ENDPOINT: keysEndpoint,
+      FLEX_CALLER_TOKEN_AUDIENCE: callerTokenAudience(environment.name),
+    };
+    // The edge's public keys, in the frontdoor account's table, whose policy lets this role scan it
+    // too. A statement for each role.
+    const readKeys = () =>
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ["dynamodb:Scan"],
+        resources: [keysTable],
+      });
 
     const upstream = upstreamAccess({
       secretArn: gatewaySecretArn(environment, domainAccount, gateway),
@@ -128,29 +147,19 @@ export class GatewayStack extends Stack {
     });
 
     new GatewayFunction(this, "Gateway", {
+      createFunction: true,
       functionName: gatewayFunctionName(environment.name, gateway.id),
       roleName,
       logGroupName: gatewayLogGroupName(environment.name, gateway.id),
-      bundle,
+      bundle: bundles.gateway,
       environment: {
         FLEX_UPSTREAM_SECRET_ARN: secretArn,
         ...(gateway.target !== null && {
           FLEX_UPSTREAM_TARGET: gateway.target,
         }),
-        FLEX_CALLER_TOKEN_KEYS_TABLE: keysTable,
-        FLEX_CALLER_TOKEN_KEYS_ENDPOINT: keysEndpoint,
-        FLEX_CALLER_TOKEN_AUDIENCE: callerTokenAudience(environment.name),
+        ...callerToken,
       },
-      statements: [
-        ...upstream.statements,
-        // The edge's public keys, in the frontdoor account's table, whose policy lets this role
-        // scan it too.
-        new PolicyStatement({
-          effect: Effect.ALLOW,
-          actions: ["dynamodb:Scan"],
-          resources: [keysTable],
-        }),
-      ],
+      statements: [...upstream.statements, readKeys()],
       acknowledgements: upstream.acknowledgements,
       subnetIdsParameterName: subnetIdsParameterName(
         environment.name,
@@ -159,6 +168,30 @@ export class GatewayStack extends Stack {
       securityGroupIdParameterName: securityGroupIdParameterName(
         environment.name,
         `${gateway.placement}-gateway`,
+      ),
+      gatewayFunctions: gatewayFunctionPattern(environment.name),
+    });
+
+    // The gateway's runtime answering from its fixtures, for test users. It reads no secret and
+    // reaches no upstream, so it runs isolated whatever the gateway's placement, and needs only the
+    // caller token's keys. Its log group and role are here in every environment, and its function
+    // only in one with mock gateways.
+    new GatewayFunction(this, "Mock", {
+      createFunction: environment.testing?.mockGateways === true,
+      functionName: gatewayMockFunctionName(environment.name, gateway.id),
+      roleName: gatewayMockRoleName(environment.name, gateway.id),
+      logGroupName: gatewayMockLogGroupName(environment.name, gateway.id),
+      bundle: bundles.mock,
+      environment: callerToken,
+      statements: [readKeys()],
+      acknowledgements: [],
+      subnetIdsParameterName: subnetIdsParameterName(
+        environment.name,
+        "isolated",
+      ),
+      securityGroupIdParameterName: securityGroupIdParameterName(
+        environment.name,
+        "isolated-gateway",
       ),
       gatewayFunctions: gatewayFunctionPattern(environment.name),
     });
