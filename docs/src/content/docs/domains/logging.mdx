@@ -34,12 +34,16 @@ The line's level says whose the outcome is:
 - `warn` for the request's mistake, or a failure the SDK understands;
 - `error` when the domain's code is wrong, or the SDK itself fails.
 
-If code threw, the line carries `frames`: where the error was thrown, as file, line and column.
+If code threw, the line carries `frames`: where the error was thrown, as file, line and column. A
+gateway call's failure that the handler didn't catch carries `reason` instead.
 
 The SDK's line holds only fixed text and values that the configuration or the platform set. It
 never holds a value from a request or a response, other than the trace ID, whose format holds no text
 of a caller's. Nor does it hold an error's message, name or stack text, because those can hold
 request or response values.
+
+A new version of the SDK only adds fields to this line, so a filter or alarm built on these keeps
+working.
 
 ### Messages
 
@@ -113,8 +117,8 @@ The request's value follows it, and a JSON reader keeps the later one. A child c
 
 ## Console output
 
-[`createLambdaHandler`](/flex-platform/domains/lambda-handler/#as-the-function-loads) replaces the
-methods of `console` that print, for the whole process. Each call becomes one line, written through
+The function [replaces](/flex-platform/domains/lambda-handler/#as-the-function-loads) the methods
+of `console` that print, for the whole process, as it loads. Each call becomes one line, written through
 the request's `log`, or through the SDK's logger outside a request. So the output of a domain's code
 and of the libraries it uses carries the request's fields and is [redacted](#redaction).
 
@@ -161,4 +165,4 @@ Redaction does not cover what never goes through `log` or the replaced `console`
 
 - a logger the domain creates itself;
 - a write to `process.stdout` or `process.stderr`;
-- a `console` method taken before `createLambdaHandler` was called.
+- a `console` method a module kept as it loaded, before the SDK replaced it.

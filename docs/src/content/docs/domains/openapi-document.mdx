@@ -50,8 +50,8 @@ becomes two. A recursive schema must be named, so that a client has a name for i
 
 ## What building it refuses
 
-Building the document checks the configuration first. It then throws a `DomainConfigError` that
-lists every schema it can't describe, each as `<field>: <problem>, <fix>`. It can't describe:
+Building the document checks the configuration first. It then throws an error that lists every
+schema it can't describe, each as `<field>: <problem>, <fix>`. It can't describe:
 
 - a schema holding what JSON doesn't carry, such as `z.date()`, or a response with a transform;
 - a recursive schema with no name;

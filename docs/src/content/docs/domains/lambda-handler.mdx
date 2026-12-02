@@ -1,33 +1,55 @@
 ---
 title: The Lambda handler
-description: How the domain SDK makes a function's handler, what it reads from the API's event and the invocation, and how long it spends on a request.
+description: How the domain SDK builds a domain's function, what the function reads from the API's event and the invocation, and how long it spends on a request.
 ---
 
 import DomainDeadlineDiagram from "../../../components/DomainDeadlineDiagram.astro";
 
-One function serves every route a domain declares. `createLambdaHandler`, from the
-[domain SDK](/flex-platform/domains/overview/#domain-sdk), makes the function's handler from the
-domain's [configuration](/flex-platform/domains/configuration/):
+One function serves every route a domain declares. The
+[domain SDK](/flex-platform/domains/overview/#domain-sdk) builds it, and its handler, from the
+domain's [configuration](/flex-platform/domains/configuration/). A domain writes no Lambda handler
+of its own.
 
-```ts title="src/function/handler.ts"
-import { createLambdaHandler } from "@govuk-once/flex-domain-sdk";
+## Building the function
 
-import domain from "../domain.ts";
+A domain builds its function with the SDK's `flex` command, given the module whose default export
+is its configuration:
 
-export const handler = createLambdaHandler(domain);
+```json title="package.json"
+{
+  "scripts": {
+    "build": "flex build path/to/domain.ts"
+  }
+}
 ```
 
-The domain bundles this file so that the function runs it as `index.handler`, the handler every
-[release](/flex-platform/domains/release-pipeline/#what-a-release-does) sets. The SDK's code for it
-is in `domains/sdk/src/lambda/`.
+`flex build`:
+
+1. **Bundles the module** with a handler for it, into one CommonJS file, `index.js`. The function
+   runs it as `index.handler`, the handler every
+   [release](/flex-platform/domains/release-pipeline/#what-a-release-does) sets.
+2. **Loads the bundle** in a Node process of its own, without the build's environment. A
+   configuration the SDK refuses, or a module that throws or doesn't finish loading, fails the
+   build.
+3. **Writes `dist/bundle.zip`,** holding `index.js` alone, and prints its size and SHA-256.
+
+The same sources and installed packages give the same zip, byte for byte, so a rebuild can be
+uploaded under the same [version](/flex-platform/domains/releasing/#versions). The bundler's warnings
+print before the zip's line.
+
+The build fails if the bundle would hold more than one copy of the gateway client. Each copy has
+its own [caller context](/flex-platform/domains/calling-gateways/), and a call through a copy the
+SDK did not set it in is refused.
+
+The SDK's code is in `domains/sdk/src/build/`, and the function's in `domains/sdk/src/lambda/`.
 
 ## As the function loads
 
-`createLambdaHandler` does what is the same for every request once:
+The function does what is the same for every request once, as it loads:
 
-1. **It checks the configuration.** The compiler refuses a configuration that `defineDomain` did
-   not return. The SDK makes every [check](/flex-platform/domains/configuration/#errors) again, so
-   one that got past the compiler stops the function from starting.
+1. **It checks the configuration.** The SDK makes every
+   [check](/flex-platform/domains/configuration/#errors) again, so a configuration that got past
+   the build stops the function from starting.
 2. **It creates the logger.** See [Logging](/flex-platform/domains/logging/).
 3. **It compiles each route:** its key, its schemas, and how to read its parameters from text.
 4. **It replaces `console`,** so that what the domain's code and its libraries print is

@@ -11,8 +11,9 @@ It holds the gateway's [call contract](/flex-platform/codegen/call-contract/) an
 named for the gateway, that creates a client typed by that contract. A domain installs:
 
 - the gateway client;
-- the client package of each gateway it calls;
-- `@aws-sdk/client-lambda`, the gateway client's one peer dependency.
+- the client package of each gateway it calls.
+
+pnpm installs `@aws-sdk/client-lambda`, the gateway client's one peer dependency, with it.
 
 ```ts
 import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";

@@ -56,7 +56,8 @@ declare module "@govuk-once/flex-domain-sdk" {
 ```
 
 The `Register` declaration is what types a handler by its route's key.
-[`createLambdaHandler`](/flex-platform/domains/lambda-handler/) takes the default export.
+[`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) builds the domain's
+function from the default export.
 
 The SDK's test fixture, in `domains/sdk/test/fixtures/`, is a complete example of a configuration,
 with five routes, their schemas and their handlers.
@@ -119,7 +120,7 @@ written. Anything else stays text, and the schema refuses it:
 
 | Type | Read | Left as text |
 |---|---|---|
-| Number | A plain decimal: `-12`, `0`, `2.5`, or `1.50`, which is 1.5 | `+7`, `007`, `1e3`, `0x10`, `.5`, `Infinity`, a negative zero such as `-0` or `-0.0`, and a whole number past 2<sup>53</sup>, which has no exact double |
+| Number | A plain decimal: `-12`, `0`, `2.5`, or `1.50`, which is 1.5 | `+7`, `007`, `1e3`, `0x10`, `.5`, `Infinity`, a negative zero such as `-0` or `-0.0`, and a whole number of 2<sup>53</sup> or more, past the largest safe integer |
 | Boolean | `true`, `false` | Any other case or word |
 | String | The text as it is | |
 
@@ -178,13 +179,13 @@ rest as `src/domain.ts` is imported:
 - an `operationId` that isn't camel case, or is used twice;
 - a blank `description`.
 
-It also checks what the types hold, in case a configuration bypassed them. It throws a
-`DomainConfigError` that lists every problem, each written as `<field>: <problem>, <fix>`:
+It also checks what the types hold, in case a configuration bypassed them. It throws an error
+that lists every problem, each written as `<field>: <problem>, <fix>`:
 
 ```text
 The domain's configuration is not valid:
-  - name: invalid format, must be 1 to 32 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen
   - function: unknown field, must be one of: name, description, routes
+  - name: invalid format, must be 1 to 32 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen
   - routes["GET /v1/todos"].body: not allowed, a GET route takes no body
   - routes: duplicate routes, parameter names do not tell apart: "GET /v1/todos/{id}", "GET /v1/todos/{todoId}"
 ```

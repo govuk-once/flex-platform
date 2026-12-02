@@ -56,7 +56,7 @@ A link on the site such as `/flex-platform/gateways/overview/#a-request` is the 
 | The domain SDK, and a domain's files | `domains/overview.mdx` |
 | A domain's configuration and its checks | `domains/configuration.md` |
 | A handler's types, context and results | `domains/handlers.mdx` |
-| The domain function's Lambda handler, its event and the deadline | `domains/lambda-handler.mdx` |
+| Building the domain's function, its Lambda handler, its event and the deadline | `domains/lambda-handler.mdx` |
 | How the SDK answers a request, and routing | `domains/requests.mdx` |
 | A domain's log lines, `console` and redaction | `domains/logging.mdx` |
 | The OpenAPI document | `domains/openapi-document.mdx` |
