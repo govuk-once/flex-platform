@@ -1,0 +1,29 @@
+{
+  "name": "@repo/frontdoor-jwks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./build": "./src/build/build.ts"
+  },
+  "scripts": {
+    "lint": "eslint src/ test/",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1173.0",
+    "@repo/cloudfront-js-utils": "workspace:*",
+    "@repo/frontdoor-shared": "workspace:*",
+    "@repo/lambda-function": "workspace:*",
+    "@repo/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/tsconfig": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
+    "eslint": "10.15.0",
+    "vitest": "5.1.1"
+  }
+}
