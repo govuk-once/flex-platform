@@ -292,6 +292,7 @@ describe("client.request", () => {
       },
       meta: () => undefined,
       log: passthroughContext().log,
+      caller: passthroughContext().caller,
     };
     const op = compileOperation("getUser", GET_USER);
     const c = createClient(ctx, op, {
@@ -511,6 +512,7 @@ describe("client.request", () => {
       },
       meta: () => undefined,
       log: passthroughContext().log,
+      caller: passthroughContext().caller,
     };
     const op = compileOperation("getUser", GET_USER);
     const c = createClient(ctx, op, {

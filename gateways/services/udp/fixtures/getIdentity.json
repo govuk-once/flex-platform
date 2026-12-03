@@ -1,0 +1,13 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "serviceId": {
+        "$caller": "pairwiseId"
+      },
+      "serviceName": {
+        "$caller": "service"
+      }
+    }
+  }
+}

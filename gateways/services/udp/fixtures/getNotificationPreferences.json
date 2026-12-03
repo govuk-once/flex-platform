@@ -1,0 +1,13 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "data": {
+        "consentStatus": "accepted",
+        "pushId": {
+          "$caller": "pushId"
+        }
+      }
+    }
+  }
+}

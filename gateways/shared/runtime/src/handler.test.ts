@@ -653,6 +653,11 @@ describe("createHandler", () => {
       assert(call);
       const [ctx, operation, input] = call;
       expect(ctx).toHaveProperty("upstream");
+      expect(ctx.caller).toEqual({
+        pairwiseId: "user-me",
+        service: "app",
+        pushId: "push-me",
+      });
       expect(operation).toBe("ping");
       expect(input).toEqual({});
     });

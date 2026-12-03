@@ -7,10 +7,13 @@ import { checkVersions } from "./compare-schemas.ts";
 import { bundleClient, emitClient } from "./emit-client.ts";
 import { emitContract } from "./emit-contract.ts";
 import { bundleEntry, emitEntry } from "./emit-entry.ts";
+import { emitMock } from "./emit-mock.ts";
 import { compileValidators, writeValidators } from "./emit-validators.ts";
+import { loadFixtures } from "./fixtures.ts";
 import {
   CLIENT_DIR,
   GENERATED_DIR,
+  MOCK_DIR,
   RUNTIME_DIR,
   VALIDATORS_DIR,
 } from "./layout.ts";
@@ -43,10 +46,12 @@ export async function generate(gatewayDir: string): Promise<void> {
   // against the versions before them, and only then against the configuration: a contract that
   // breaks its callers is refused whatever the configuration makes of it. Last, whether the
   // latest version is still what the driver derives, where it can derive without the network.
+  // Then the fixtures, which are held to the schemas once those are known to be right.
   const compiled = compileValidators(schemas);
   checkVersions(config.id, versions);
   checkGateway(config, schemas);
   await checkDerivation(config, versions, dir);
+  const fixtures = await loadFixtures(dir, config.id, compiled);
 
   // Everything that can refuse the gateway has run, so what is left is writing and bundling. The
   // output is deleted and written again: a run that fails from here fails the command and leaves
@@ -57,6 +62,7 @@ export async function generate(gatewayDir: string): Promise<void> {
   await writeValidators(compiled, path.join(runtimeDir, VALIDATORS_DIR));
   await emitEntry(config.id, runtimeDir);
   await bundleEntry(runtimeDir);
+  await emitMock(config, fixtures, path.join(outDir, MOCK_DIR));
   const clientDir = path.join(outDir, CLIENT_DIR);
   await emitContract(config.id, schemas, clientDir, {
     descriptions: Object.fromEntries(

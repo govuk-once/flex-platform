@@ -1,15 +1,23 @@
 // The shape of a gateway's directory: the modules it is generated from, and the generated
-// directory beside them. Two build targets, kept apart because they are deployed separately:
-// `runtime/` is what the gateway itself runs, `client/` is what a service calling it imports.
+// directory beside them. Three build targets, kept apart because they are deployed separately:
+// `runtime/` is what the gateway itself runs, `mock/` is what its mock runs, and `client/` is
+// what a service calling it imports.
 //
 // gateway.config.ts       the configuration, named the same way for every gateway
 // schemas/                the schemas it is generated from, one file for each version
 //   0001.json             the first version; the highest number is the one generated from
+// fixtures/               what the mock answers, one file for each operation
+//   <operation>.json
 // .gen/
 //   runtime/
 //     entry.js          the handler, wiring the configuration, validators and driver
 //     validators/       compiled input and outcome validators
 //       index.js        what the entry point imports them from
+//     bundle.mjs        entry.js and everything it imports, bundled for deployment
+//   mock/
+//     config.js         what the runtime reads from the configuration, and nothing else
+//     fixtures.js       the fixtures, as codegen checked them
+//     entry.js          the handler, wiring those to the runtime's validators and the mock executor
 //     bundle.mjs        entry.js and everything it imports, bundled for deployment
 //   client/
 //     rpc.ts            the call contract, as types
@@ -27,6 +35,7 @@ export const SCHEMAS_DIR = "schemas";
 export const GENERATED_DIR = ".gen";
 
 export const RUNTIME_DIR = "runtime";
+export const MOCK_DIR = "mock";
 export const CLIENT_DIR = "client";
 
 export const VALIDATORS_DIR = "validators";
@@ -36,6 +45,12 @@ export const BUNDLE_MODULE = "bundle.mjs";
 export const CONTRACT_MODULE = "rpc.ts";
 export const CLIENT_ENTRY_MODULE = "index.ts";
 export const PACKAGE_DIR = "package";
+export const MOCK_CONFIG_MODULE = "config.js";
+export const FIXTURES_MODULE = "fixtures.js";
+
+// A gateway's fixtures, beside its schemas. One JSON file for each operation, named for it, so
+// a gateway with many operations keeps each one's answers apart.
+export const FIXTURES_DIR = "fixtures";
 
 // The gateway configuration, as the entry point reaches it from inside the runtime directory:
 // up through it and the generated directory.
