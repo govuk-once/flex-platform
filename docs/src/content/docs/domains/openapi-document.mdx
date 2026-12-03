@@ -18,7 +18,10 @@ The document describes the domain's routes and schemas, and the answers the SDK 
 
 - **Each route as an operation.** The operation holds the route's `operationId` and `description`
   if it sets them, its path and query parameters, its body, and each response it declares. A
-  parameter is required unless its field is optional or has a default.
+  parameter is required unless its field is optional or has a default. A route with a
+  [sealed value](/flex-platform/domains/configuration/#sealed-values) has a required
+  `x-flex-sealed` header, a string of at most 4,096 characters. The document leaves out what the
+  value holds, since the app sends it without reading it.
 - **What the SDK answers on every operation.** These are the SDK's
   [own answers](/flex-platform/domains/requests/#the-sdks-own-answers) on a route: 400, 500, 502
   and 504, plus 415 on a route with a body. They also include 503, the one server error that only a

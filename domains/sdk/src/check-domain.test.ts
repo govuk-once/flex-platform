@@ -39,7 +39,9 @@ const GET_ROUTE_AT = 'routes["GET /v1/todos/{id}"]';
 const RESPONSE_STATUSES = "200, 201, 202, 204, 400, 404, 409, 410, 422, 429";
 
 const ROUTE_FIELDS =
-  "handler, operationId, description, params, query, body, responses";
+  "handler, operationId, description, params, query, body, sealed, responses";
+
+const SEALED_FORMS = "must be an object with one of: json, text";
 
 describe("checkDomain", () => {
   it.each<[string, unknown]>([
@@ -156,6 +158,43 @@ describe("checkDomain", () => {
       [
         `${LIST_ROUTE_AT}.cache: unknown field, must be one of: ${ROUTE_FIELDS}`,
       ],
+    ],
+    [
+      "a sealed field that is not an object",
+      domainWith({ "GET /v1/todos": { ...LIST_ROUTE, sealed: z.string() } }),
+      [`${LIST_ROUTE_AT}.sealed: invalid type, ${SEALED_FORMS}`],
+    ],
+    [
+      "a sealed value read as both JSON and text, or neither",
+      domainWith({
+        "GET /v1/todos": {
+          ...LIST_ROUTE,
+          sealed: { json: z.object({}), text: z.string() },
+        },
+        "GET /v1/todos/{id}": { ...GET_ROUTE, sealed: { bytes: z.string() } },
+      }),
+      [
+        `${LIST_ROUTE_AT}.sealed: invalid fields, ${SEALED_FORMS}`,
+        `${GET_ROUTE_AT}.sealed: invalid fields, ${SEALED_FORMS}`,
+      ],
+    ],
+    [
+      "a sealed value without a schema",
+      domainWith({ "GET /v1/todos": { ...LIST_ROUTE, sealed: { json: {} } } }),
+      [`${LIST_ROUTE_AT}.sealed.json: invalid type, must be a schema`],
+    ],
+    [
+      // Its objects may take fields they do not name, but none converts its input.
+      "a sealed value's schema that converts its input",
+      domainWith({
+        "GET /v1/todos": {
+          ...LIST_ROUTE,
+          sealed: {
+            json: z.object({ count: z.coerce.number(), at: z.string() }),
+          },
+        },
+      }),
+      [`${LIST_ROUTE_AT}.sealed.json.count: ${CONVERTED_PROBLEM}`],
     ],
     [
       "a handler that is not a function",

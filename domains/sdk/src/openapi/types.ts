@@ -13,7 +13,8 @@ export interface OpenApiResponse {
 
 export interface OpenApiParameter {
   readonly name: string;
-  readonly in: "path" | "query";
+  readonly in: "path" | "query" | "header";
+  readonly description?: string;
   readonly required: boolean;
   readonly schema: JsonSchema;
 }

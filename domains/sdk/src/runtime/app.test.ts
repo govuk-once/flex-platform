@@ -16,7 +16,11 @@ import {
   unsignedCallerToken,
 } from "../../test/fixtures/test-client.ts";
 import { DomainConfigError } from "../check-domain.ts";
-import { CALLER_TOKEN_HEADER, CORRELATION_ID_HEADER } from "../http.ts";
+import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  UNSEALED_HEADER,
+} from "../http.ts";
 import type { DomainConfig, RouteConfig } from "../types.ts";
 import type { AppRequest } from "./app.ts";
 import { createApp } from "./app.ts";
@@ -217,6 +221,154 @@ describe("createApp", () => {
         msg: "params: refused, rejected by its schema",
       }),
     ]);
+  });
+
+  describe("an unsealed value", () => {
+    // The header as the Frontdoor sends it: the value's bytes, as unpadded base64url.
+    function unsealed(value: string | Uint8Array): string {
+      return Buffer.from(value).toString("base64url");
+    }
+
+    function withUnsealed(header: string): Request {
+      return new Request(`https://domain.example${TEST_ROUTE.slice(4)}`, {
+        headers: { [UNSEALED_HEADER]: header },
+      });
+    }
+
+    function echo({ unsealed: value }: { unsealed: unknown }) {
+      return { status: 200, body: { value } };
+    }
+
+    it("read as JSON is given to the handler as its schema outputs it, its objects open", async () => {
+      const handler = vi.fn(echo);
+
+      const client = createTestClient(
+        domainWithHandler(
+          handler,
+          { 200: z.object({ value: z.unknown() }) },
+          { sealed: { json: z.object({ linkId: z.string() }) } },
+        ),
+      );
+
+      const response = await client.fetch(
+        withUnsealed(unsealed(JSON.stringify({ linkId: "a", added: 1 }))),
+      );
+
+      expect(await response.json()).toEqual({ value: { linkId: "a" } });
+
+      const [[context] = []] = handler.mock.calls;
+
+      assert.isDefined(context);
+
+      expect(sortedNames(Object.keys(context))).toEqual([
+        "caller",
+        "log",
+        "signal",
+        "unsealed",
+      ]);
+    });
+
+    it("read as text is given to the handler as it was sealed", async () => {
+      const client = createTestClient(
+        domainWithHandler(
+          echo,
+          { 200: z.object({ value: z.string() }) },
+          { sealed: { text: z.string() } },
+        ),
+      );
+
+      const response = await client.fetch(withUnsealed(unsealed("ID 1 ✓")));
+
+      expect(await response.json()).toEqual({ value: "ID 1 ✓" });
+    });
+
+    describe("refuses", () => {
+      const json = { sealed: { json: z.strictObject({ linkId: z.string() }) } };
+
+      it.each<[string, Partial<RouteConfig>, string | undefined, string]>([
+        [
+          "one on a route without one",
+          {},
+          unsealed(SECRET),
+          "unsealed: refused, not declared by the route",
+        ],
+        ["a missing one", json, undefined, "unsealed: refused, missing"],
+        [
+          "one that is not UTF-8",
+          { sealed: { text: z.string() } },
+          unsealed(new Uint8Array([0xff, 0xfe, 0x41])),
+          "unsealed: refused, not UTF-8 text",
+        ],
+        [
+          "one that is not JSON, on a route that reads JSON",
+          json,
+          unsealed(SECRET),
+          "unsealed: refused, malformed JSON",
+        ],
+        [
+          "one holding a __proto__ key",
+          json,
+          unsealed(`{"linkId":"a","__proto__":{"secret":"${SECRET}"}}`),
+          "unsealed: refused, holds a __proto__ key",
+        ],
+        [
+          "one its schema refuses",
+          json,
+          unsealed(JSON.stringify({ linkId: "a", secret: SECRET })),
+          "unsealed: refused, rejected by its schema",
+        ],
+      ])(
+        "%s with a 400, and no handler runs",
+        async (_case, route, header, msg) => {
+          const handler = vi.fn(() => ({ status: 204 }));
+
+          const client = createTestClient(
+            domainWithHandler(handler, { 204: null }, route),
+          );
+
+          const response = await client.fetch(
+            header === undefined
+              ? new Request(`https://domain.example${TEST_ROUTE.slice(4)}`)
+              : withUnsealed(header),
+          );
+
+          expect(handler).not.toHaveBeenCalled();
+          expect(response.status).toBe(400);
+          expect(client.lines).toEqual([
+            expect.objectContaining({ level: 40, status: 400, msg }),
+          ]);
+          expectNotLogged(client.lines, SECRET);
+        },
+      );
+    });
+
+    // Only the Frontdoor sets the header, so one it could not have written is the platform's fault.
+    it("in a header that is not base64url is a 500, logged without it", async () => {
+      const handler = vi.fn(() => ({ status: 204 }));
+
+      const client = createTestClient(
+        domainWithHandler(
+          handler,
+          { 204: null },
+          {
+            sealed: { text: z.string() },
+          },
+        ),
+      );
+
+      const response = await client.fetch(withUnsealed(`${SECRET}=`));
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(response.status).toBe(500);
+      expect(client.lines).toEqual([
+        expect.objectContaining({
+          level: 40,
+          status: 500,
+          msg: "unsealed: failed to read its header",
+        }),
+      ]);
+      expectNotLogged(client.lines, SECRET);
+    });
   });
 
   it("sends back a trace ID of the Frontdoor's form, and logs it", async () => {
@@ -815,6 +967,13 @@ describe("createApp", () => {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ title: "Renew" }),
+        }),
+      ],
+      [
+        "unsealed",
+        { key: "GET /v1/test", sealed: { text: throwing } },
+        new Request("https://domain.example/v1/test", {
+          headers: { [UNSEALED_HEADER]: "YQ" },
         }),
       ],
     ])(

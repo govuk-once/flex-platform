@@ -7,7 +7,7 @@ import Diagram from "./Diagram.astro";
 
 <Diagram title="A request to a domain, in order" minWidth={520} maxWidth={760}>
   <svg
-    viewBox="0 0 760 1040"
+    viewBox="0 0 760 1120"
     role="img"
     aria-labelledby="domain-request-title domain-request-desc"
   >
@@ -20,8 +20,9 @@ import Diagram from "./Diagram.astro";
       steps from here run until the deadline, and the SDK answers 504 for one that passes it. Step 4,
       the query, step 5, the path parameters, and step 6, the body, each answer 400 for what the
       route refuses, and 500 if the schema throws. The body also answers 415 for a content type that
-      is not JSON. Step 7, the handler: it answers 500 if the handler throws, and 500, 502 or 504 for
-      a gateway call that gave no answer. Step 8, the result: it answers 500 for a result the route
+      is not JSON. Step 7, the unsealed value, answers 400 for what the route refuses, and 500 if its
+      header can't be read or its schema throws. Step 8, the handler: it answers 500 if the handler
+      throws, and 500, 502 or 504 for a gateway call that gave no answer. Step 9, the result: it answers 500 for a result the route
       does not allow, or if the response's schema throws. Otherwise the route's own response is sent.
       Whichever step answers, the SDK writes one log line.
     </desc>
@@ -44,7 +45,7 @@ import Diagram from "./Diagram.astro";
     <text class="label" x="260" y="37">The domain's API</text>
 
     <!-- The function -->
-    <rect class="section" x="20" y="76" width="720" height="864" rx="10"></rect>
+    <rect class="section" x="20" y="76" width="720" height="944" rx="10"></rect>
     <text class="section-title" x="280" y="104">Domain SDK</text>
     <text class="note" x="400" y="103">in the domain's function</text>
 
@@ -73,7 +74,7 @@ import Diagram from "./Diagram.astro";
     <text class="sub start" x="492" y="393">404 · 405</text>
 
     <!-- What the deadline bounds -->
-    <rect class="subnet" x="40" y="440" width="680" height="484" rx="8"></rect>
+    <rect class="subnet" x="40" y="440" width="680" height="564" rx="8"></rect>
     <text class="note" x="400" y="464">until the deadline, or 504</text>
 
     <rect class="box" x="60" y="480" width="400" height="56" rx="6"></rect>
@@ -94,24 +95,31 @@ import Diagram from "./Diagram.astro";
     <line class="answer" x1="460" y1="668" x2="484" y2="668"></line>
     <text class="sub start" x="492" y="673">400 · 415 · 500 if its schema throws</text>
 
-    <rect class="box accent" x="60" y="740" width="400" height="56" rx="6"></rect>
-    <text class="label" x="260" y="764">7. The handler</text>
-    <text class="sub" x="260" y="784">the domain's code, in its caller context</text>
-    <line class="answer" x1="460" y1="768" x2="484" y2="768"></line>
-    <text class="sub start" x="492" y="761">500 if it throws</text>
-    <text class="sub start" x="492" y="779">500 · 502 · 504 for a gateway call</text>
+    <rect class="box" x="60" y="720" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="744">7. The unsealed value</text>
+    <text class="sub" x="260" y="764">read as JSON or text, then checked by its schema</text>
+    <line class="answer" x1="460" y1="748" x2="484" y2="748"></line>
+    <text class="sub start" x="492" y="741">400 · 500 if its header can't be</text>
+    <text class="sub start" x="492" y="759">read, or its schema throws</text>
 
-    <rect class="box" x="60" y="840" width="400" height="56" rx="6"></rect>
-    <text class="label" x="260" y="864">8. The result</text>
-    <text class="sub" x="260" y="884">held to the route's responses</text>
-    <line class="answer" x1="460" y1="868" x2="484" y2="868"></line>
-    <text class="sub start" x="492" y="861">500 if the route doesn't allow it,</text>
-    <text class="sub start" x="492" y="879">or its schema throws</text>
+    <rect class="box accent" x="60" y="820" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="844">8. The handler</text>
+    <text class="sub" x="260" y="864">the domain's code, in its caller context</text>
+    <line class="answer" x1="460" y1="848" x2="484" y2="848"></line>
+    <text class="sub start" x="492" y="841">500 if it throws</text>
+    <text class="sub start" x="492" y="859">500 · 502 · 504 for a gateway call</text>
+
+    <rect class="box" x="60" y="920" width="400" height="56" rx="6"></rect>
+    <text class="label" x="260" y="944">9. The result</text>
+    <text class="sub" x="260" y="964">held to the route's responses</text>
+    <line class="answer" x1="460" y1="948" x2="484" y2="948"></line>
+    <text class="sub start" x="492" y="941">500 if the route doesn't allow it,</text>
+    <text class="sub start" x="492" y="959">or its schema throws</text>
 
     <!-- The answer -->
-    <rect class="external" x="110" y="974" width="300" height="50" rx="6"></rect>
-    <text class="label" x="260" y="995">The handler's response</text>
-    <text class="sub" x="260" y="1014">sent as the route declares it</text>
+    <rect class="external" x="110" y="1054" width="300" height="50" rx="6"></rect>
+    <text class="label" x="260" y="1075">The handler's response</text>
+    <text class="sub" x="260" y="1094">sent as the route declares it</text>
 
     <!-- Flow -->
     <line class="flow" x1="260" y1="54" x2="260" y2="118"></line>
@@ -121,9 +129,10 @@ import Diagram from "./Diagram.astro";
     <line class="flow" x1="260" y1="416" x2="260" y2="478"></line>
     <line class="flow" x1="260" y1="536" x2="260" y2="558"></line>
     <line class="flow" x1="260" y1="616" x2="260" y2="638"></line>
-    <line class="flow" x1="260" y1="696" x2="260" y2="738"></line>
-    <line class="flow" x1="260" y1="796" x2="260" y2="838"></line>
-    <line class="flow" x1="260" y1="896" x2="260" y2="972"></line>
+    <line class="flow" x1="260" y1="696" x2="260" y2="718"></line>
+    <line class="flow" x1="260" y1="776" x2="260" y2="818"></line>
+    <line class="flow" x1="260" y1="876" x2="260" y2="918"></line>
+    <line class="flow" x1="260" y1="976" x2="260" y2="1052"></line>
   </svg>
   <Fragment slot="caption">
     A dashed line is an answer that ends the request. Whichever step answers, the SDK writes one log

@@ -7,7 +7,7 @@ import type { ZodObject, ZodType } from "zod";
 import type { ParameterLocation } from "../input-rules.ts";
 import { parameterTypes } from "../input-rules.ts";
 import { parseRouteKey } from "../route-key.ts";
-import type { RouteConfig } from "../types.ts";
+import type { RouteConfig, SealedConfig } from "../types.ts";
 import type { ReadParameters, SentParameters } from "./parameter-reader.ts";
 import { createParameterReader } from "./parameter-reader.ts";
 import type { ResponseSchemas } from "./result.ts";
@@ -28,13 +28,26 @@ function isRouteHandler(value: object): value is RouteHandler {
   return typeof value === "function";
 }
 
+/** How a route reads the value the Frontdoor unsealed for it, and its schema. */
+export interface CompiledSealed {
+  readonly form: "json" | "text";
+  readonly schema: ZodType;
+}
+
 export interface CompiledRoute extends Routable {
   readonly key: string;
   readonly handler: RouteHandler;
   readonly params?: CompiledParameters;
   readonly query?: CompiledParameters;
   readonly body?: ZodType;
+  readonly sealed?: CompiledSealed;
   readonly responses: ResponseSchemas;
+}
+
+function compileSealed(sealed: SealedConfig): CompiledSealed {
+  return sealed.json === undefined
+    ? { form: "text", schema: sealed.text }
+    : { form: "json", schema: sealed.json };
 }
 
 function compileParameters(
@@ -62,7 +75,7 @@ export function compileRoute(key: string, route: RouteConfig): CompiledRoute {
     throw new TypeError(`routes[${JSON.stringify(key)}]: invalid route key`);
   }
 
-  const { handler, params, query, body, responses } = route;
+  const { handler, params, query, body, sealed, responses } = route;
 
   if (!isRouteHandler(handler)) {
     throw new TypeError(
@@ -81,6 +94,7 @@ export function compileRoute(key: string, route: RouteConfig): CompiledRoute {
     ...(compiledParams === undefined ? {} : { params: compiledParams }),
     ...(compiledQuery === undefined ? {} : { query: compiledQuery }),
     ...(body === undefined ? {} : { body }),
+    ...(sealed === undefined ? {} : { sealed: compileSealed(sealed) }),
     responses: responseSchemas(responses),
   };
 }
