@@ -26,6 +26,10 @@ export const ROUTES = {
 
 export const API_ACCOUNTS = ["100000000003"];
 
+/** A function URL's host, as AWS generates one. */
+export const JWKS_ORIGIN_HOST =
+  "abcdefghijklmnopqrstuvwxyz012345.lambda-url.eu-west-2.on.aws";
+
 export function stackIn(region: string, nag = false): Stack {
   const app = cdkApp();
   if (nag) Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
@@ -60,6 +64,7 @@ export function edgeIn(stack: Stack, functionsStack = stack): Edge {
     zone: ZONE,
     viewerRequestFunction: viewerRequest.function,
     originRequestFunction: originRequest.version,
+    jwksOriginHost: JWKS_ORIGIN_HOST,
   });
 }
 

@@ -1,17 +1,22 @@
+import { JWKS_MAX_AGE_SECONDS, JWKS_PATH } from "@repo/frontdoor-jwks";
 import {
   apexAliases,
   apexCertificate,
   ApiResponseHeadersPolicy,
   CloudFrontWebAcl,
   deliverAccessLogs,
+  functionUrlOrigin,
   PlatformBucket,
   requireRegion,
 } from "@repo/infra-constructs";
-import { RemovalPolicy, Validations } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, Validations } from "aws-cdk-lib";
 import type { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import {
   AllowedMethods,
+  CacheCookieBehavior,
+  CacheHeaderBehavior,
   CachePolicy,
+  CacheQueryStringBehavior,
   Distribution,
   FunctionEventType,
   HttpVersion,
@@ -31,6 +36,9 @@ import { Construct } from "constructs";
 
 import {
   accessLogsName,
+  jwksCachePolicyName,
+  jwksOriginAccessControlName,
+  jwksResponseHeadersPolicyName,
   responseHeadersPolicyName,
   webAclName,
 } from "./names.ts";
@@ -62,6 +70,9 @@ export const REMOVED_HEADERS = [
   "x-amzn-remapped-www-authenticate",
 ] as const;
 
+/** A header Lambda adds that names its internals. CloudFront refuses to remove `x-amzn-requestid`. */
+export const JWKS_REMOVED_HEADERS = ["x-amzn-trace-id"] as const;
+
 export interface EdgeProps {
   readonly environment: string;
   /**
@@ -73,12 +84,18 @@ export interface EdgeProps {
   readonly viewerRequestFunction: IFunction;
   /** Runs on every request the viewer request function lets through, before the origin. */
   readonly originRequestFunction: Version;
+  /** The host of the JWKS function's URL, which answers at `JWKS_PATH` alone. */
+  readonly jwksOriginHost: string;
 }
 
 /**
  * The CloudFront distribution every request enters through, at the apex of the frontdoor
  * account's zone, with its certificate, web ACL and logs. CloudFront takes a web ACL and a
  * certificate from us-east-1 only, so the edge is built there.
+ *
+ * One path has a behaviour of its own: the public key set, which the JWKS function answers and
+ * CloudFront caches. It needs no token, so neither of the edge's functions runs for it. Every
+ * other path is the default behaviour's.
  */
 export class Edge extends Construct {
   public readonly webAcl: CloudFrontWebAcl;
@@ -175,6 +192,49 @@ export class Edge extends Construct {
             includeBody: true,
           },
         ],
+      },
+      additionalBehaviors: {
+        // The path alone: a pattern with no wildcard matches nothing else.
+        [JWKS_PATH]: {
+          origin: functionUrlOrigin(this, "JwksOriginAccessControl", {
+            host: props.jwksOriginHost,
+            originId: "jwks",
+            originAccessControlName: jwksOriginAccessControlName(
+              props.environment,
+            ),
+          }),
+          viewerProtocolPolicy: ViewerProtocolPolicy.HTTPS_ONLY,
+          allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
+          // The cache key is the path alone, so every caller is served the one copy, and nothing
+          // of a request reaches the function: no header, cookie or query string, and with no
+          // encoding in the key, none is asked of the function either.
+          compress: false,
+          cachePolicy: new CachePolicy(this, "JwksCache", {
+            cachePolicyName: jwksCachePolicyName(props.environment),
+            comment: "The public key set, by its path alone, for an hour",
+            // The function says how long its answer may be kept. An hour at most, and an hour
+            // when it doesn't say.
+            minTtl: Duration.seconds(0),
+            defaultTtl: Duration.seconds(JWKS_MAX_AGE_SECONDS),
+            maxTtl: Duration.seconds(JWKS_MAX_AGE_SECONDS),
+            headerBehavior: CacheHeaderBehavior.none(),
+            queryStringBehavior: CacheQueryStringBehavior.none(),
+            cookieBehavior: CacheCookieBehavior.none(),
+            enableAcceptEncodingGzip: false,
+            enableAcceptEncodingBrotli: false,
+          }),
+          // The security headers, as on every response, but the function's own `Cache-Control`:
+          // the key set is public, and is meant to be kept.
+          responseHeadersPolicy: new ApiResponseHeadersPolicy(
+            this,
+            "JwksResponseHeaders",
+            {
+              name: jwksResponseHeadersPolicyName(props.environment),
+              removeHeaders: JWKS_REMOVED_HEADERS,
+              originCacheControl: true,
+            },
+          ).policy,
+        },
       },
       publishAdditionalMetrics: true,
     });

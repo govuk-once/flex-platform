@@ -3,6 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   accessLogsName,
   edgeRoleName,
+  JWKS_ORIGIN_HOST_PARAMETER,
+  jwksCachePolicyName,
+  jwksFunctionName,
+  jwksLogGroupName,
+  jwksOriginAccessControlName,
+  jwksOriginHostWriterLogGroupName,
+  jwksResponseHeadersPolicyName,
+  jwksRoleName,
   keyRotationAlarmName,
   keyRotationFunctionName,
   keyRotationLogGroupName,
@@ -55,6 +63,25 @@ describe("names", () => {
     );
     expect(keyRotationLogGroupName("sandbox", "sealing")).toBe(
       "/flex/frontdoor/sandbox/sealing-key-rotation",
+    );
+  });
+
+  it("name the JWKS function, what the distribution reaches it with, and where its host is written", () => {
+    expect(jwksFunctionName("sandbox")).toBe("frontdoor-sandbox-jwks");
+    expect(jwksRoleName("sandbox")).toBe("frontdoor-sandbox-jwks");
+    expect(jwksLogGroupName("sandbox")).toBe("/flex/frontdoor/sandbox/jwks");
+    expect(jwksCachePolicyName("sandbox")).toBe("frontdoor-sandbox-jwks");
+    expect(jwksResponseHeadersPolicyName("sandbox")).toBe(
+      "frontdoor-sandbox-jwks-response-headers",
+    );
+    expect(jwksOriginAccessControlName("sandbox")).toBe(
+      "frontdoor-sandbox-jwks",
+    );
+    expect(JWKS_ORIGIN_HOST_PARAMETER).toBe(
+      "/flex/cross-region/frontdoor/jwks-origin-host",
+    );
+    expect(jwksOriginHostWriterLogGroupName("sandbox")).toBe(
+      "/flex/frontdoor/sandbox/jwks-origin-host-writer",
     );
   });
 

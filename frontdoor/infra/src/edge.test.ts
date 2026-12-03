@@ -2,8 +2,39 @@ import { CONTENT_SECURITY_POLICY } from "@repo/infra-constructs";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
 
-import { buildEdge, edgeIn, stackIn, ZONE } from "../test/helpers.ts";
+import {
+  buildEdge,
+  edgeIn,
+  JWKS_ORIGIN_HOST,
+  stackIn,
+  ZONE,
+} from "../test/helpers.ts";
 import { REDACTED_HEADERS } from "./edge.ts";
+
+interface Behaviour {
+  PathPattern?: string;
+  TargetOriginId: string;
+  CachePolicyId: unknown;
+  ResponseHeadersPolicyId: unknown;
+  [setting: string]: unknown;
+}
+
+// The distribution's config, as synthesized.
+function distributionConfig(template: Template) {
+  const [distribution] = Object.values(
+    template.findResources("AWS::CloudFront::Distribution"),
+  );
+  return (
+    distribution?.Properties as {
+      DistributionConfig: {
+        Origins: { Id: string; OriginAccessControlId?: unknown }[];
+        DefaultCacheBehavior: Behaviour;
+        CacheBehaviors?: Behaviour[];
+        CustomErrorResponses?: unknown;
+      };
+    }
+  ).DistributionConfig;
+}
 
 interface Rule {
   Name: string;
@@ -127,7 +158,7 @@ describe("Edge", () => {
     });
   });
 
-  it("sends every path to the one default origin, caching nothing", () => {
+  it("sends every path but the key set's to the default origin, caching nothing", () => {
     const { stack } = buildEdge();
     const template = Template.fromStack(stack);
 
@@ -135,6 +166,7 @@ describe("Edge", () => {
       DistributionConfig: {
         Origins: [
           Match.objectLike({
+            Id: "default",
             DomainName: {
               "Fn::GetAtt": [
                 Match.stringLikeRegexp("DefaultOrigin"),
@@ -143,8 +175,10 @@ describe("Edge", () => {
             },
             S3OriginConfig: { OriginAccessIdentity: "" },
           }),
+          Match.objectLike({ Id: "jwks" }),
         ],
         DefaultCacheBehavior: Match.objectLike({
+          TargetOriginId: "default",
           ViewerProtocolPolicy: "https-only",
           AllowedMethods: [
             "GET",
@@ -163,20 +197,148 @@ describe("Edge", () => {
         }),
       },
     });
-    const [distribution] = Object.values(
-      template.findResources("AWS::CloudFront::Distribution"),
-    );
-    const config = (
-      distribution?.Properties as {
-        DistributionConfig: {
-          Origins: { OriginAccessControlId?: unknown }[];
-          CacheBehaviors?: unknown;
-        };
-      }
-    ).DistributionConfig;
-    expect(config.Origins).toHaveLength(1);
+    const config = distributionConfig(template);
     expect(config.Origins[0]?.OriginAccessControlId).toBeUndefined();
-    expect(config.CacheBehaviors).toBeUndefined();
+    // One other behaviour, for one path with no wildcard.
+    expect(
+      config.CacheBehaviors?.map(({ PathPattern }) => PathPattern),
+    ).toEqual(["/.well-known/jwks.json"]);
+    // CloudFront's own, so an error is cached as it always was.
+    expect(config.CustomErrorResponses).toBeUndefined();
+  });
+
+  it("answers the key set's path from the JWKS function's URL, to GET and HEAD, over HTTPS, signing every request", () => {
+    const { stack } = buildEdge();
+    const template = Template.fromStack(stack);
+
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: {
+        Origins: Match.arrayWith([
+          {
+            Id: "jwks",
+            DomainName: JWKS_ORIGIN_HOST,
+            CustomOriginConfig: {
+              OriginProtocolPolicy: "https-only",
+              OriginSSLProtocols: ["TLSv1.2"],
+            },
+            OriginAccessControlId: {
+              "Fn::GetAtt": [
+                Match.stringLikeRegexp("JwksOriginAccessControl"),
+                "Id",
+              ],
+            },
+          },
+        ]),
+        CacheBehaviors: [
+          Match.objectLike({
+            PathPattern: "/.well-known/jwks.json",
+            TargetOriginId: "jwks",
+            ViewerProtocolPolicy: "https-only",
+            AllowedMethods: ["GET", "HEAD"],
+            Compress: false,
+          }),
+        ],
+      },
+    });
+    template.resourceCountIs("AWS::CloudFront::OriginAccessControl", 1);
+    template.hasResourceProperties("AWS::CloudFront::OriginAccessControl", {
+      OriginAccessControlConfig: {
+        Name: "frontdoor-sandbox-jwks",
+        OriginAccessControlOriginType: "lambda",
+        SigningBehavior: "always",
+        SigningProtocol: "sigv4",
+      },
+    });
+  });
+
+  it("caches the key set for an hour, by its path alone, and forwards nothing of a request", () => {
+    const { stack } = buildEdge();
+    const template = Template.fromStack(stack);
+
+    template.resourceCountIs("AWS::CloudFront::CachePolicy", 1);
+    template.hasResourceProperties("AWS::CloudFront::CachePolicy", {
+      CachePolicyConfig: {
+        Name: "frontdoor-sandbox-jwks",
+        Comment: "The public key set, by its path alone, for an hour",
+        MinTTL: 0,
+        DefaultTTL: 3600,
+        MaxTTL: 3600,
+        ParametersInCacheKeyAndForwardedToOrigin: {
+          HeadersConfig: { HeaderBehavior: "none" },
+          QueryStringsConfig: { QueryStringBehavior: "none" },
+          CookiesConfig: { CookieBehavior: "none" },
+          EnableAcceptEncodingGzip: false,
+          EnableAcceptEncodingBrotli: false,
+        },
+      },
+    });
+    const [behaviour, ...others] =
+      distributionConfig(template).CacheBehaviors ?? [];
+    expect(others).toEqual([]);
+    expect(behaviour?.CachePolicyId).toEqual({
+      Ref: expect.stringMatching(/^EdgeJwksCache/) as unknown,
+    });
+    // The cache policy is all that says what the function sees.
+    expect(behaviour?.OriginRequestPolicyId).toBeUndefined();
+  });
+
+  // The keys are public, and need no token.
+  it("runs neither of the edge's functions for the key set", () => {
+    const { stack } = buildEdge();
+    const [behaviour] =
+      distributionConfig(Template.fromStack(stack)).CacheBehaviors ?? [];
+
+    expect(behaviour?.PathPattern).toBe("/.well-known/jwks.json");
+    expect(behaviour?.FunctionAssociations).toBeUndefined();
+    expect(behaviour?.LambdaFunctionAssociations).toBeUndefined();
+  });
+
+  it("sets the security headers on the key set, and leaves how long it is kept to the function", () => {
+    const { stack } = buildEdge();
+    const template = Template.fromStack(stack);
+
+    template.hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+      ResponseHeadersPolicyConfig: {
+        Name: "frontdoor-sandbox-jwks-response-headers",
+        SecurityHeadersConfig: {
+          ContentSecurityPolicy: {
+            ContentSecurityPolicy: CONTENT_SECURITY_POLICY,
+            Override: true,
+          },
+          ContentTypeOptions: { Override: true },
+          FrameOptions: { FrameOption: "DENY", Override: true },
+          ReferrerPolicy: { ReferrerPolicy: "no-referrer", Override: true },
+          StrictTransportSecurity: {
+            AccessControlMaxAgeSec: 31536000,
+            IncludeSubdomains: true,
+            Override: true,
+          },
+        },
+        CustomHeadersConfig: {
+          Items: [
+            {
+              Header: "X-Permitted-Cross-Domain-Policies",
+              Value: "none",
+              Override: true,
+            },
+            {
+              Header: "Cross-Origin-Resource-Policy",
+              Value: "same-origin",
+              Override: true,
+            },
+          ],
+        },
+        RemoveHeadersConfig: { Items: [{ Header: "x-amzn-trace-id" }] },
+      },
+    });
+    const config = distributionConfig(template);
+    const [behaviour] = config.CacheBehaviors ?? [];
+    expect(behaviour?.ResponseHeadersPolicyId).toEqual({
+      Ref: expect.stringMatching(/^EdgeJwksResponseHeaders/) as unknown,
+    });
+    expect(config.DefaultCacheBehavior.ResponseHeadersPolicyId).toEqual({
+      Ref: expect.stringMatching(/^EdgeResponseHeaders/) as unknown,
+    });
   });
 
   it("forwards five headers and every query string to the origin, and no cookies", () => {
@@ -224,7 +386,14 @@ describe("Edge", () => {
         },
       }),
     });
-    template.resourceCountIs("AWS::CloudFront::OriginAccessControl", 0);
+    // The one origin access control is the JWKS function's.
+    expect(
+      distributionConfig(template)
+        .Origins.filter(
+          ({ OriginAccessControlId }) => OriginAccessControlId !== undefined,
+        )
+        .map(({ Id }) => Id),
+    ).toEqual(["jwks"]);
     template.resourceCountIs(
       "AWS::CloudFront::CloudFrontOriginAccessIdentity",
       0,

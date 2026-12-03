@@ -4,8 +4,9 @@ description: The Frontdoor's first check on each request, of its method, token, 
 ---
 
 A **CloudFront Function**, `frontdoor-<environment>-viewer-request`, runs on each request as it
-arrives, after [WAF](/flex-platform/frontdoor/overview/#waf). It checks the request's structure,
-and stops a malformed request from going any further. It verifies no signature.
+arrives, after [WAF](/flex-platform/frontdoor/overview/#waf). It runs on every path but
+[the public sealing keys'](/flex-platform/frontdoor/sealing-keys/#behind-cloudfront). It checks the
+request's structure, and stops a malformed request from going any further. It verifies no signature.
 [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/) does that. The code is in
 `frontdoor/viewer-request`.
 

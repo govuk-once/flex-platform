@@ -1,5 +1,5 @@
 import { Template } from "aws-cdk-lib/assertions";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { stackIn } from "../../test/cloudfront.ts";
 import {
@@ -53,5 +53,49 @@ describe("ApiResponseHeadersPolicy", () => {
         },
       },
     );
+  });
+
+  it("leaves Cache-Control to the origin when told to, and sets every other header the same", () => {
+    const { stack } = stackIn("us-east-1");
+    new ApiResponseHeadersPolicy(stack, "ResponseHeaders", {
+      name: "example-response-headers",
+      removeHeaders: ["x-amzn-trace-id"],
+      originCacheControl: true,
+    });
+    const template = Template.fromStack(stack);
+
+    template.hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+      ResponseHeadersPolicyConfig: {
+        SecurityHeadersConfig: {
+          ContentTypeOptions: { Override: true },
+          FrameOptions: { FrameOption: "DENY", Override: true },
+          ReferrerPolicy: { ReferrerPolicy: "no-referrer", Override: true },
+          StrictTransportSecurity: {
+            AccessControlMaxAgeSec: 31536000,
+            IncludeSubdomains: true,
+            Override: true,
+          },
+          ContentSecurityPolicy: {
+            ContentSecurityPolicy: CONTENT_SECURITY_POLICY,
+            Override: true,
+          },
+        },
+        CustomHeadersConfig: {
+          Items: [
+            {
+              Header: "X-Permitted-Cross-Domain-Policies",
+              Value: "none",
+              Override: true,
+            },
+            {
+              Header: "Cross-Origin-Resource-Policy",
+              Value: "same-origin",
+              Override: true,
+            },
+          ],
+        },
+      },
+    });
+    expect(JSON.stringify(template.toJSON())).not.toContain("Cache-Control");
   });
 });

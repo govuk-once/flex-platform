@@ -18,12 +18,18 @@ export interface ApiResponseHeadersPolicyProps {
    * pattern.
    */
   readonly removeHeaders: readonly string[];
+  /**
+   * Leaves `Cache-Control` to the origin, for a response that is public and says for itself how
+   * long it may be kept. Without it, every response is `no-store`.
+   */
+  readonly originCacheControl?: true;
 }
 
 /**
  * The headers a distribution sets on every response from an API. Every header overrides the
  * origin's, so an origin cannot weaken them; `no-store` keeps API responses, which may be
- * personal, out of every cache between the edge and the caller.
+ * personal, out of every cache between the edge and the caller, unless the policy is told the
+ * origin's own `Cache-Control` stands.
  */
 export class ApiResponseHeadersPolicy extends Construct {
   public readonly policy: ResponseHeadersPolicy;
@@ -61,7 +67,9 @@ export class ApiResponseHeadersPolicy extends Construct {
             value: "none",
             override: true,
           },
-          { header: "Cache-Control", value: "no-store", override: true },
+          ...(props.originCacheControl === true
+            ? []
+            : [{ header: "Cache-Control", value: "no-store", override: true }]),
           {
             header: "Cross-Origin-Resource-Policy",
             value: "same-origin",

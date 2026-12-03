@@ -35,8 +35,7 @@ through.
 | Authentication | Lambda@Edge, which verifies each request's Cognito token | <Badge text="Built" variant="success" /> |
 | Caller token | Lambda@Edge signs who each request is for; gateways verify it before they act | <Badge text="Built" variant="success" /> |
 | Routing and signing | Lambda@Edge routing each request to its domain and signing it | <Badge text="Built" variant="success" /> |
-| Sealing keys | The keys an external system encrypts a value to, so it passes through the app unread, rotated | <Badge text="Built" variant="success" /> |
-| JWKS endpoint | The sealing keys' public key, published at `/.well-known/jwks.json` | <Badge text="Planned" variant="caution" /> |
+| Sealing keys | The keys an external system encrypts a value to, so it passes through the app unread, rotated, with the public key published at `/.well-known/jwks.json` | <Badge text="Built" variant="success" /> |
 | Unsealing | Decrypting a sealed value | <Badge text="Planned" variant="caution" /> |
 
 | Domains   | What it is                                              | Status                                     |

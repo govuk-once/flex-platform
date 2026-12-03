@@ -165,7 +165,8 @@ version must be [compatible](/flex-platform/gateways/compatibility/) with every 
 ## Sealing key
 
 A key pair an external system encrypts a value to, so the value passes through the app unread.
-The platform makes and rotates the keys. See [Sealing keys](/flex-platform/frontdoor/sealing-keys/).
+The platform rotates the keys and publishes the public key. See
+[Sealing keys](/flex-platform/frontdoor/sealing-keys/).
 
 ## Shared account
 

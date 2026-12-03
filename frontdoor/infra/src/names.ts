@@ -1,3 +1,5 @@
+import { crossRegionParameterName } from "@repo/infra-constructs";
+
 // Names derived from config. The app and the edge build them with these same functions, so a
 // consumer that needs one never reads it back from the deployed stack.
 //
@@ -141,4 +143,47 @@ export function keyRotationLogGroupName(
   kind: string,
 ): string {
   return `/flex/frontdoor/${environment}/${kind}-key-rotation`;
+}
+
+/** The function that publishes the sealing keys' public keys as a JWK set. */
+export function jwksFunctionName(environment: string): string {
+  return `frontdoor-${environment}-jwks`;
+}
+
+/** The JWKS function's role, which the sealing public keys' table names as its one reader. */
+export function jwksRoleName(environment: string): string {
+  return `frontdoor-${environment}-jwks`;
+}
+
+export function jwksLogGroupName(environment: string): string {
+  return `/flex/frontdoor/${environment}/jwks`;
+}
+
+/** The cache policy the key set is cached by. */
+export function jwksCachePolicyName(environment: string): string {
+  return `frontdoor-${environment}-jwks`;
+}
+
+/** The response headers policy for the key set, which leaves `Cache-Control` to the function. */
+export function jwksResponseHeadersPolicyName(environment: string): string {
+  return `frontdoor-${environment}-jwks-response-headers`;
+}
+
+/** The origin access control CloudFront signs requests to the JWKS function with. */
+export function jwksOriginAccessControlName(environment: string): string {
+  return `frontdoor-${environment}-jwks`;
+}
+
+/**
+ * Where the distribution's stack reads the host of the JWKS function's URL, which AWS generates
+ * in the function's region. It holds no environment: a frontdoor account is one environment's.
+ */
+export const JWKS_ORIGIN_HOST_PARAMETER = crossRegionParameterName(
+  "frontdoor",
+  "jwks-origin-host",
+);
+
+/** The log group of the function that writes the parameter above. */
+export function jwksOriginHostWriterLogGroupName(environment: string): string {
+  return `/flex/frontdoor/${environment}/jwks-origin-host-writer`;
 }
