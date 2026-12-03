@@ -1,9 +1,16 @@
 // Signs in as a test user and calls a domain through the Frontdoor:
-// `tsx bin/call-domain.ts <stage> <environment> <path>`, such as
-// `tsx bin/call-domain.ts platform-dev development /app/example/hello`, with FLEX_TEST_USERNAME
-// and FLEX_TEST_PASSWORD set. It takes the pool, its client and the Frontdoor's address from
-// config, and needs no AWS credentials: Cognito's InitiateAuth is public. It prints the answer,
-// and never the token or the password. Exits non-zero unless the answer is a 2xx.
+// `tsx bin/call-domain.ts <stage> <environment> [<method>] <path> [<body>]`, with
+// FLEX_TEST_USERNAME and FLEX_TEST_PASSWORD set. The method is GET unless one is given, and a body
+// is sent as JSON, exactly as written:
+//
+//   tsx bin/call-domain.ts platform-dev development /app/example/v1/hello
+//   tsx bin/call-domain.ts platform-dev development /app/example/v1/topics
+//   tsx bin/call-domain.ts platform-dev development PUT /app/example/v1/topics \
+//     '{"topics":[{"id":"t1","title":"Tax"}]}'
+//
+// It takes the pool, its client and the Frontdoor's address from config, and needs no AWS
+// credentials: Cognito's InitiateAuth is public. It prints the answer and how long the Frontdoor
+// took to give it, and never the token or the password. Exits non-zero unless the answer is a 2xx.
 
 import { isRecord } from "@repo/utils/is-record";
 import { printable } from "@repo/utils/printable";
@@ -14,20 +21,26 @@ import { STAGES } from "../src/config/stages.ts";
 import { selectStage } from "../src/config/utils/select-stage.ts";
 
 const USAGE =
-  "Usage: call-domain.ts <stage> <environment> <path>, where <path> is /app/<domain>/...";
+  "Usage: call-domain.ts <stage> <environment> [<method>] <path> [<body>], where <path> is /app/<domain>/...";
 
 function stringField(value: unknown, name: string): string | undefined {
   const field = isRecord(value) ? value[name] : undefined;
   return typeof field === "string" ? field : undefined;
 }
 
-const [stageName, environmentName, path] = process.argv.slice(2);
+const [stageName, environmentName, ...call] = process.argv.slice(2);
+// A path starts with a "/" and a method never does, so the method may be left out.
+const [method, path, body, ...extra] = call[0]?.startsWith("/")
+  ? ["GET", ...call]
+  : [call[0]?.toUpperCase(), ...call.slice(1)];
 // The path is written straight after the Frontdoor's host, so it starts as the Frontdoor's paths
 // do: anything else could name another host, and send the token there.
 if (
   stageName === undefined ||
   environmentName === undefined ||
-  path?.startsWith("/app/") !== true
+  method === undefined ||
+  path?.startsWith("/app/") !== true ||
+  extra.length > 0
 ) {
   throw new Error(USAGE);
 }
@@ -91,21 +104,32 @@ const token = await signIn(
 );
 
 const url = `https://${environment.frontdoor.zone.name}${path}`;
+// The call to the Frontdoor alone, to the end of its answer: signing in is over by now. It
+// includes connecting, which a caller that already holds a connection doesn't wait for.
+const started = performance.now();
 // A redirect is the answer, not somewhere to follow with the token.
 const response = await fetch(url, {
-  headers: { authorization: `Bearer ${token}` },
+  method,
+  headers: {
+    authorization: `Bearer ${token}`,
+    ...(body === undefined ? {} : { "content-type": "application/json" }),
+  },
+  ...(body === undefined ? {} : { body }),
   redirect: "manual",
 });
+const answer = await response.text();
+const took = Math.round(performance.now() - started);
 
-console.log(printable(`GET ${url}`));
+console.log(printable(`${method} ${url}`));
 console.log(printable(`${String(response.status)} ${response.statusText}`));
+console.log(`took: ${String(took)} ms`);
 for (const name of ["x-correlation-id", "x-rejected-by", "content-type"]) {
   const value = response.headers.get(name);
   if (value !== null) console.log(printable(`${name}: ${value}`));
 }
 console.log();
-// The path came from the command line and the rest from the domain, so each is printable. The body
-// keeps its own lines, so a JSON answer stays readable.
-console.log(printableText(await response.text()));
+// The method and the path came from the command line and the rest from the domain, so each is
+// printable. The body keeps its own lines, so a JSON answer stays readable.
+console.log(printableText(answer));
 
 if (!response.ok) process.exitCode = 1;
