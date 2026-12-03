@@ -143,7 +143,7 @@ semantic versioning writes one, and nothing more:
 - There is no pre-release, such as `-rc.1`, and no build metadata, such as `+abc`.
 
 Versions compare part by part, as numbers, so `1.10.0` comes after `1.9.0`. The check and the
-comparison are in `bundle-version.ts` in `shared/release`.
+comparison are `isBundleVersion` and `compareBundleVersions` in `@repo/utils`.
 
 The domain chooses the version, and the platform holds the domain to it. A version names one
 bundle, so a build that makes different bytes can't re-run a version.

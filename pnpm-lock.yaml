@@ -276,6 +276,9 @@ importers:
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@repo/utils':
+        specifier: workspace:*
+        version: link:../../packages/utils
       '@repo/vitest-config':
         specifier: workspace:*
         version: link:../../packages/vitest-config
