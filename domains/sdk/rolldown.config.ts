@@ -4,9 +4,10 @@
 // copy of each, and every gateway call has the caller context the SDK sets. The dependencies stay
 // imports too, installed beside the SDK, as Pino loads modules of its own.
 //
-// Three entries: the index, the `flex` command, and `lambda`, which only the command uses. Only
-// the index is exported. Code the index and `lambda` share is in shared chunks, so a domain's
-// function holds one copy.
+// Four entries: the index, the `flex` command, and `lambda` and `openapi`, which only the command
+// uses: it bundles `lambda` into a domain's function, and `openapi` with the domain's module to
+// build its document. Only the index is exported. Code the entries share is in shared chunks, so a
+// domain's function holds one copy.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -43,6 +44,7 @@ export default defineConfig({
     index: source("index.ts"),
     flex: source("bin", "flex.ts"),
     lambda: source("lambda", "handler.ts"),
+    openapi: source("openapi", "document.ts"),
   },
   platform: "node",
   external: (id) =>

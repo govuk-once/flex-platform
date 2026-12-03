@@ -13,6 +13,7 @@ import {
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { validate } from "@scalar/openapi-parser";
 import { rolldown } from "rolldown";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -253,7 +254,12 @@ describe("the published package", () => {
     // package's, to its sources.
     await writeFile(
       path.join(repo, "package.json"),
-      JSON.stringify({ name: "domain-a", private: true, type: "module" }),
+      JSON.stringify({
+        name: "domain-a",
+        version: "1.4.2",
+        private: true,
+        type: "module",
+      }),
     );
 
     await cp(FIXTURES, path.join(repo, "src"), { recursive: true });
@@ -276,10 +282,24 @@ describe("the published package", () => {
       );
 
       expect(stdout).toMatch(
-        /^dist\/bundle\.zip: \d+ bytes, SHA-256 [\da-f]{64}\n$/,
+        /^dist\/bundle\.zip: \d+ bytes, SHA-256 [\da-f]{64}\ndist\/openapi\.json: \d+ bytes\ndist\/version: 1\.4\.2\n$/,
       );
 
-      expect(await readdir(path.join(repo, "dist"))).toEqual(["bundle.zip"]);
+      expect(await readdir(path.join(repo, "dist"))).toEqual([
+        "bundle.zip",
+        "openapi.json",
+        "version",
+      ]);
+
+      const document = await readFile(
+        path.join(repo, "dist", "openapi.json"),
+        "utf-8",
+      );
+
+      expect((await validate(document)).errors).toEqual([]);
+      expect(JSON.parse(document)).toMatchObject({
+        info: { title: "domain-a", version: "1.4.2" },
+      });
     } finally {
       await rm(repo, { recursive: true, force: true });
     }
@@ -337,7 +357,10 @@ describe("the published package", () => {
         "flex.js",
         "index.d.ts",
         "index.js",
+        "is-record.js",
         "lambda.js",
+        "openapi.js",
+        "responses.js",
       ],
       sideEffects: false,
       dependencies: manifest.dependencies,

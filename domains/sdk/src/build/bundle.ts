@@ -1,5 +1,5 @@
-// A domain's function as one CommonJS file. The entry point is written in memory, so a domain's
-// repository holds nothing generated.
+// A domain's module, bundled with an entry point into one CommonJS file. The entry point is written
+// in memory, so a domain's repository holds nothing generated.
 
 import { realpath } from "node:fs/promises";
 import path from "node:path";
@@ -14,7 +14,7 @@ export interface BundleOptions {
   readonly workingDir: string;
 }
 
-export interface FunctionBundle {
+export interface Bundle {
   readonly code: string;
   /** The bundler's warnings, as text to show. */
   readonly warnings: readonly string[];
@@ -60,19 +60,18 @@ function recordGatewayClientCopies(directories: Set<string>): Plugin {
   };
 }
 
-/** The domain's `index.js`, from the domain's module, by its absolute path. */
-export async function bundleFunction(
-  domainPath: string,
-  { handlerPath, workingDir }: BundleOptions,
-): Promise<FunctionBundle> {
-  // esbuild names modules by their real paths, so the working directory must be one too.
-  const root = await realpath(workingDir);
-
-  const clientDirectories = new Set<string>();
-
+/**
+ * One CommonJS file from an entry point's source, which imports its modules by absolute path.
+ * `root` is the domain's repository, by its real path, as esbuild names modules by theirs.
+ */
+export async function bundleEntry(
+  entry: string,
+  root: string,
+  plugins: Plugin[] = [],
+): Promise<Bundle> {
   const result = await build({
     stdin: {
-      contents: entrySource(domainPath, handlerPath),
+      contents: entry,
       resolveDir: root,
       sourcefile: "index.js",
       loader: "js",
@@ -85,8 +84,30 @@ export async function bundleFunction(
     platform: "node",
     target: "node26",
     logLevel: "silent",
-    plugins: [recordGatewayClientCopies(clientDirectories)],
+    plugins,
   });
+
+  const [output] = result.outputFiles;
+
+  if (output === undefined) throw new Error("The bundle has no output");
+
+  const warnings = await formatMessages(result.warnings, { kind: "warning" });
+
+  return { code: output.text, warnings };
+}
+
+/** The domain's `index.js`, from the domain's module, by its absolute path. */
+export async function bundleFunction(
+  domainPath: string,
+  { handlerPath, workingDir }: BundleOptions,
+): Promise<Bundle> {
+  const root = await realpath(workingDir);
+
+  const clientDirectories = new Set<string>();
+
+  const bundle = await bundleEntry(entrySource(domainPath, handlerPath), root, [
+    recordGatewayClientCopies(clientDirectories),
+  ]);
 
   // The SDK sets the caller context in its own copy, and a call through another finds none.
   if (clientDirectories.size > 1) {
@@ -99,11 +120,5 @@ export async function bundleFunction(
     );
   }
 
-  const [output] = result.outputFiles;
-
-  if (output === undefined) throw new Error("The bundle has no output");
-
-  const warnings = await formatMessages(result.warnings, { kind: "warning" });
-
-  return { code: output.text, warnings };
+  return bundle;
 }
