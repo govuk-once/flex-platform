@@ -377,6 +377,34 @@
       {
         "logicalId": "LogGroupKeyD49CF390",
         "type": "AWS::KMS::Key"
+      },
+      {
+        "logicalId": "MockFunction6D49A0BF",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "MockFunctionCurrentVersionEventInvokeConfigA44FD77E",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "MockFunctionEventInvokeConfigEDFAE05C",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "MockLive8DC43E27",
+        "type": "AWS::Lambda::Alias"
+      },
+      {
+        "logicalId": "MockLiveEventInvokeConfigDD1419B9",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "MockLogsLogGroup912C90C4",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "MockRole04862459",
+        "type": "AWS::IAM::Role"
       }
     ]
   },

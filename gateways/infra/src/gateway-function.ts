@@ -22,6 +22,7 @@ import {
   type IVersion,
   Runtime,
 } from "aws-cdk-lib/aws-lambda";
+import type { ILogGroup } from "aws-cdk-lib/aws-logs";
 import { StringListParameter, StringParameter } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
@@ -42,6 +43,12 @@ const ASYNC_INVOKE = {
 } as const;
 
 export interface GatewayFunctionProps {
+  /**
+   * Whether the function and its alias are created. The log group and the role are created either
+   * way, so turning the function off and on again deletes and creates only the function, and never
+   * meets a log group that was kept.
+   */
+  readonly createFunction: boolean;
   readonly functionName: string;
   readonly roleName: string;
   readonly logGroupName: string;
@@ -61,23 +68,25 @@ export interface GatewayFunctionProps {
 }
 
 /**
- * A gateway's function, the role it runs as, and its log group. The stack owns the function's code,
- * its version and the alias every client invokes, so a gateway is only ever released by deploying
- * its stack. The alias moves to a version only once the version exists, so no call meets new code
- * with old configuration.
+ * A gateway's function, the role it runs as, and its log group, or a gateway's mock's. The stack
+ * owns the function's code, its version and the alias every client invokes, so a gateway is only
+ * ever released by deploying its stack. The alias moves to a version only once the version exists,
+ * so no call meets new code with old configuration.
  *
  * The role may write only to its own log group, and the function runs in its placement's subnets
  * and security group, which the network writes to SSM.
  */
 export class GatewayFunction extends Construct {
-  public readonly function: Function;
+  /** The function, where it is created. */
+  public readonly function: Function | undefined;
   public readonly role: Role;
-  public readonly alias: Alias;
+  /** The alias every client invokes, where the function is created. */
+  public readonly alias: Alias | undefined;
 
   constructor(scope: Construct, id: string, props: GatewayFunctionProps) {
     super(scope, id);
 
-    if (!existsSync(props.bundle)) {
+    if (props.createFunction && !existsSync(props.bundle)) {
       throw new Error(
         `${props.functionName} has no bundle at ${props.bundle}. Run pnpm codegen first.`,
       );
@@ -102,7 +111,29 @@ export class GatewayFunction extends Construct {
       },
     });
 
-    this.function = new Function(this, "Function", {
+    if (props.createFunction) {
+      ({ function: this.function, alias: this.alias } = this.createFunction(
+        props,
+        logGroup,
+      ));
+    }
+
+    Validations.of(this.role).acknowledge(
+      ...execution.acknowledgements,
+      ...props.acknowledgements,
+      {
+        id: "AwsSolutions-IAM5[Resource::*]",
+        reason:
+          "Only Lambda's network interface actions, which AWS requires on *, take it. The role's statements are tested exactly, so no other * can be added unseen.",
+      },
+    );
+  }
+
+  private createFunction(
+    props: GatewayFunctionProps,
+    logGroup: ILogGroup,
+  ): { function: Function; alias: Alias } {
+    const fn = new Function(this, "Function", {
       functionName: props.functionName,
       runtime: Runtime.NODEJS_26_X,
       architecture: Architecture.ARM_64,
@@ -122,7 +153,7 @@ export class GatewayFunction extends Construct {
 
     // The subnets and group are IDs the network writes to SSM, which CloudFormation resolves at
     // deploy, so there is no VPC to give the function's own `vpc` setting.
-    (this.function.node.defaultChild as CfnFunction).vpcConfig = {
+    (fn.node.defaultChild as CfnFunction).vpcConfig = {
       subnetIds: StringListParameter.valueForTypedListParameter(
         this,
         props.subnetIdsParameterName,
@@ -135,22 +166,14 @@ export class GatewayFunction extends Construct {
       ],
     };
 
-    this.alias = new Alias(this, "Live", {
+    const alias = new Alias(this, "Live", {
       aliasName: GATEWAY_FUNCTION_ALIAS,
       // CDK declares a version's role optional where IVersion requires it, which only
       // exactOptionalPropertyTypes notices.
-      version: this.function.currentVersion as IVersion,
+      version: fn.currentVersion as IVersion,
       ...ASYNC_INVOKE,
     });
 
-    Validations.of(this.role).acknowledge(
-      ...execution.acknowledgements,
-      ...props.acknowledgements,
-      {
-        id: "AwsSolutions-IAM5[Resource::*]",
-        reason:
-          "Only Lambda's network interface actions, which AWS requires on *, take it. The role's statements are tested exactly, so no other * can be added unseen.",
-      },
-    );
+    return { function: fn, alias };
   }
 }

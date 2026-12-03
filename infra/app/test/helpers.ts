@@ -13,6 +13,7 @@ import type {
   RepositoryConfig,
   SharedConfig,
   StageConfig,
+  TestingConfig,
   ZoneConfig,
 } from "../src/config/types.ts";
 import { selectTarget } from "../src/config/utils/select-target.ts";
@@ -26,13 +27,18 @@ export const FRONTDOOR: FrontdoorConfig = {
       clientIds: ["example-app-client"],
     },
   ],
-  testUserIssuer: null,
 };
 
 // A stage's test user pool, which one fixture environment trusts.
 export const TEST_USERS: TrustedIssuer = {
   issuer: "https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_testusers",
   clientIds: ["test-users-client"],
+};
+
+// What the environment that trusts it has for testing.
+export const TESTING: TestingConfig = {
+  userIssuer: TEST_USERS,
+  mockGateways: true,
 };
 
 // An account's zone, named after the account as the platform team names them.
@@ -81,17 +87,8 @@ export const OWN_SECRET_GATEWAY = {
   target: "https://api.udp.example",
 } as const satisfies GatewayConfig;
 
-function frontdoor(
-  environment: string,
-  account: string,
-  testUserIssuer: TrustedIssuer | null = null,
-): FrontdoorConfig {
-  return {
-    ...FRONTDOOR,
-    account,
-    zone: zone(environment, account),
-    testUserIssuer,
-  };
+function frontdoor(environment: string, account: string): FrontdoorConfig {
+  return { ...FRONTDOOR, account, zone: zone(environment, account) };
 }
 
 export function domainAccount(
@@ -138,7 +135,7 @@ export function shared(account: string): SharedConfig {
 
 // The real stages' shape: two stages with one environment, one with three, and one environment
 // with two domain accounts, the second hosting no domains, so every loop is exercised. platform-prod's
-// dev environment trusts a test user pool, and its environments promote one to the next, as the
+// dev environment has test users and mock gateways, and its environments promote one to the next, as the
 // committed platform-prod's do.
 export const FIXTURE_STAGES = [
   {
@@ -152,6 +149,7 @@ export const FIXTURE_STAGES = [
           domainAccount("sandbox", "main", "100000000003", FIXTURE_DOMAINS),
         ],
         frontdoor: frontdoor("sandbox", "100000000002"),
+        testing: null,
       },
     ],
   },
@@ -166,6 +164,7 @@ export const FIXTURE_STAGES = [
           domainAccount("sandbox", "main", "200000000003", FIXTURE_DOMAINS),
         ],
         frontdoor: frontdoor("sandbox", "200000000002"),
+        testing: null,
       },
     ],
   },
@@ -185,7 +184,8 @@ export const FIXTURE_STAGES = [
             THREE_ZONES,
           ),
         ],
-        frontdoor: frontdoor("dev", "300000000002", TEST_USERS),
+        frontdoor: frontdoor("dev", "300000000002"),
+        testing: TESTING,
       },
       {
         name: "staging",
@@ -200,6 +200,7 @@ export const FIXTURE_STAGES = [
           ),
         ],
         frontdoor: frontdoor("staging", "300000000004"),
+        testing: null,
       },
       {
         name: "prod",
@@ -215,6 +216,7 @@ export const FIXTURE_STAGES = [
           domainAccount("prod", "second", "300000000008", [], THREE_ZONES),
         ],
         frontdoor: frontdoor("prod", "300000000006"),
+        testing: null,
       },
     ],
   },

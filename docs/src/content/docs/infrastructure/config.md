@@ -22,7 +22,8 @@ config/
 ```ts
 StageConfig         { name, shared: { account, zone }, environments }
 EnvironmentConfig   { name, release: "publish" | { promoteFrom },
-                      frontdoor: { account, zone, issuers, testUserIssuer }, domainAccounts }
+                      frontdoor: { account, zone, issuers }, domainAccounts,
+                      testing: { userIssuer, mockGateways: true } | null }
 DomainAccountConfig { name, account, domains: [DomainConfig & { disabled?: true }], zone,
                       network: { availabilityZones }, gateways }
 DomainConfig        { name, repository: { name, id, ownerId } | null }
@@ -60,7 +61,9 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
   domain account runs its own copy of a gateway that its domains call. Each gateway has:
   - `id`, which names its function, `gateway-<environment>-<id>`, and its package,
     `@repo/gateway-service-<id>`. `@repo/infra-app` depends on that package, so its tests wait on
-    the gateway's codegen. Synth takes the bundle from `.gen/runtime/bundle.mjs` in that package.
+    the gateway's codegen. Synth takes the gateway's bundle from `.gen/runtime/bundle.mjs` in that
+    package, and its [mock's](/flex-platform/reference/environment/#the-mock) from
+    `.gen/mock/bundle.mjs`.
   - `hostnames`, the names it connects to, which make up the network's DNS allowlist. See
     [the allowlist](/flex-platform/infrastructure/dns-filtering/#the-allowlist).
   - `placement`, `isolated` or `private`. See [placement](/flex-platform/gateways/overview/#placement).
@@ -79,8 +82,15 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
   as its issuer URL, `https://cognito-idp.<region>.amazonaws.com/<pool ID>`, with the app client
   IDs the Frontdoor accepts from that pool. It never names a test user pool. Each pool is defined
   once, in `user-pools.ts`.
-- `testUserIssuer` is the stage's [test user pool](/flex-platform/infrastructure/overview/#test-users), in the same form, if the
-  Frontdoor also accepts its test users. Otherwise it is `null`.
+- `testing` is what the environment has for testing it from outside the platform, or `null`. Test
+  users and mock gateways come as a set, so one setting turns on both:
+  - `userIssuer` is the stage's [test user pool](/flex-platform/infrastructure/overview/#test-users),
+    in the same form as `issuers`. The Frontdoor accepts its test users too.
+  - `mockGateways` is always `true`. Every gateway in the environment gets its
+    [mock](/flex-platform/reference/environment/#the-mock) deployed beside it. It is written out so
+    that config says the mocks are deployed, rather than leaving it to be inferred.
+
+  An environment that real users reach has `testing: null`, so it has neither.
 
 Before building any stage, the app checks every stage's config. It refuses the config unless all
 of these hold:
@@ -99,10 +109,10 @@ of these hold:
   Its ID is a hosted zone ID without `/hostedzone/`. ACM limits a certificate's name to 64
   characters. So these must fit within 64 characters: the Frontdoor's zone name, the shared
   account's zone name, and `*.` followed by each domain account's zone name.
-- Every issuer, in `issuers` and as `testUserIssuer`, is an `https` URL naming at least one app
+- Every issuer, in `issuers` and as `testing.userIssuer`, is an `https` URL naming at least one app
   client.
 - No environment's `issuers` names a test user pool, whether its own stage's or another's.
-- Every environment of a stage that trusts test users names the same `testUserIssuer`. No two
+- Every environment of a stage that trusts test users names the same `testing.userIssuer`. No two
   stages name the same one, since each stage's pool is in its own shared account.
 - Every environment trusts at least one issuer, counting the test user pool if it trusts test
   users.
@@ -117,8 +127,10 @@ of these hold:
   it is promoted from.
 - Every domain account's network lists at least two availability zones, each once, and each one
   the network has a layout for.
-- Every gateway's id is a name as above, used once in its account. It is short enough for its
-  function's name to fit Lambda's 64 characters, and its role's name to fit IAM's 64.
+- Every gateway's id is a name as above, used once in its account, and doesn't end with `-mock`.
+  It is short enough for its mock's function name to fit Lambda's 64 characters, and its mock's
+  role name to fit IAM's 64. The mock's names are the longer ones, so whether an environment has
+  mocks never decides whether a gateway's names fit.
 - Every gateway names at least one hostname, and each passes
   [the allowlist's rules](/flex-platform/infrastructure/dns-filtering/#the-allowlist).
 - An upstream's secret is named by its full ARN in eu-west-2, with the six characters Secrets

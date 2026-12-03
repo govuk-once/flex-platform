@@ -5,6 +5,12 @@
 //   gateway-{environment}-{id}              a gateway's function, and its secret if it has its own
 //   gateway-{environment}-{id}-execution    the role its function runs as
 //   /flex/gateway/{environment}/{id}/function  its log group
+//   gateway-{environment}-{id}-mock         its mock's function, by `gatewayMockFunctionName`
+//   gateway-{environment}-{id}-mock-execution  the role its mock runs as
+//   /flex/gateway/{environment}/{id}/mock   its mock's log group
+//
+// The mock's names are the longer ones, so they are the ones held to each limit: whether an
+// environment has mocks never decides whether a gateway's names fit.
 //
 // The prefix is a boundary: the Lambda endpoint in the domain account's network, and each domain's
 // execution role, let a domain invoke any function whose name starts with `gateway-{environment}-`,
@@ -19,6 +25,7 @@ import {
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayFunctionPrefix,
+  gatewayMockFunctionName,
 } from "@repo/gateway-core";
 
 // IAM's limit on a role's name.
@@ -51,18 +58,31 @@ export function gatewaySecretPattern(environment: string): string {
   return `${gatewayFunctionPrefix(environment)}*`;
 }
 
-/** The role a gateway's function runs as. */
-export function gatewayRoleName(
-  environment: string,
-  gatewayId: string,
-): string {
-  const name = `${gatewayFunctionName(environment, gatewayId)}-execution`;
+function executionRoleName(functionName: string): string {
+  const name = `${functionName}-execution`;
   if (name.length > ROLE_NAME_LENGTH) {
     throw new Error(
       `The role name ${name} is longer than IAM's ${ROLE_NAME_LENGTH} characters.`,
     );
   }
   return name;
+}
+
+/** The role a gateway's function runs as. */
+export function gatewayRoleName(
+  environment: string,
+  gatewayId: string,
+): string {
+  gatewayMockRoleName(environment, gatewayId);
+  return executionRoleName(gatewayFunctionName(environment, gatewayId));
+}
+
+/** The role a gateway's mock runs as. */
+export function gatewayMockRoleName(
+  environment: string,
+  gatewayId: string,
+): string {
+  return executionRoleName(gatewayMockFunctionName(environment, gatewayId));
 }
 
 /** The log group a gateway's function writes to. */
@@ -72,6 +92,15 @@ export function gatewayLogGroupName(
 ): string {
   gatewayFunctionName(environment, gatewayId);
   return `/flex/gateway/${environment}/${gatewayId}/function`;
+}
+
+/** The log group a gateway's mock writes to. */
+export function gatewayMockLogGroupName(
+  environment: string,
+  gatewayId: string,
+): string {
+  gatewayFunctionName(environment, gatewayId);
+  return `/flex/gateway/${environment}/${gatewayId}/mock`;
 }
 
 /**

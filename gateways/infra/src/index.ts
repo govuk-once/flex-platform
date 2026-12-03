@@ -4,6 +4,8 @@ export {
   gatewayAliasPattern,
   gatewayFunctionPattern,
   gatewayLogGroupName,
+  gatewayMockLogGroupName,
+  gatewayMockRoleName,
   gatewayRoleName,
   gatewayRolePattern,
   gatewaySecretName,
