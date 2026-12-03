@@ -16,7 +16,8 @@ promotes from `staging`. Only the repository that a domain's definition names ca
 
 In an environment that publishes, the domain's pipeline [uploads a bundle](#uploading-a-bundle) and
 then [asks for its release](#releasing-a-bundle). It does both through the
-[pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api). Promotion, which takes released code from one environment to the
+[pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api). [The release action](#the-release-action) does this for
+a GitHub Actions job, in one step. Promotion, which takes released code from one environment to the
 next, is planned.
 
 This page is what a domain's pipeline does. How the platform carries a release out is in
@@ -35,6 +36,102 @@ The pipeline holds no AWS credentials. A job proves which repository it runs in 
 GitHub issues it. The job asks for the token with the API's address, `https://<shared zone>/ci`, as
 its audience. It sends the token alone as `x-flex-ci-token`, not as `Authorization`, because
 CloudFront signs each request for the API and that header holds CloudFront's signature.
+
+## The release action
+
+A domain's pipeline releases with the platform's GitHub action, in `domains/release-action`. One
+step uploads the bundle, asks for its release and waits for it to be live:
+
+```yaml
+release:
+  runs-on: ubuntu-latest
+  timeout-minutes: 20
+  environment: development
+  concurrency: release-development
+  permissions:
+    contents: read
+    id-token: write
+  steps:
+    - uses: govuk-once/flex-platform/domains/release-action@<a commit's full SHA>
+      with:
+        domain: example
+```
+
+The job gives the action three things:
+
+- **Its GitHub environment.** The action reads the environment from the job's own token and
+  releases to the platform's environment of that name. It takes no input for one, so it can't ask
+  for an environment the token doesn't name.
+- **The permission `id-token: write`,** to ask GitHub for the token.
+- **The bundle,** in the workspace. The action builds nothing.
+  [`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) writes the bundle.
+
+The runner runs the action on a Node of its own, so the job sets none up for it.
+
+| Input | Default | Holds |
+|---|---|---|
+| `domain` | Required | The domain, as config names it |
+| `api` | `https://production.flex-shared.once.service.gov.uk/ci` | The pipeline API's address, which is also the token's audience. The default is platform-prod's. A domain another stage hosts names that stage's |
+| `bundle` | `dist/bundle.zip` | The bundle's path in the workspace. The default is where `flex build` writes it |
+| `version` | The `version` in the workspace's `package.json` | The [version](#versions) to upload the bundle as |
+| `wait-minutes` | `17` | How long to wait for the release to be live, from 1 to 99 minutes |
+
+| Output | Holds |
+|---|---|
+| `version` | The version the bundle was uploaded as |
+| `sha256` | The bundle's SHA-256, in lowercase hex |
+| `release-id` | The release's ID |
+| `function-version` | The function version `live` points at |
+| `moved` | `false` if the version was already live and nothing changed, `true` otherwise |
+
+The step, in order:
+
+1. **[Uploads the bundle](#uploading-a-bundle).** If the platform already holds it, the step sends
+   nothing.
+2. **[Asks for its release](#releasing-a-bundle).** It does this for a bundle that was already
+   there too, because its last release may have failed.
+3. **[Asks how the release went](#how-a-release-went),** every five seconds, until it is
+   `released`.
+
+A token lasts minutes, and a release can take longer. So the step uses the job's token again for
+each request until the token's last minute, and then asks GitHub for another.
+
+The step fails if the release is `refused`, `failed` or `abandoned`, and names the step and the
+reason the platform recorded. It also fails if the release isn't live when the wait ends. That
+release may still finish. So give the job a `timeout-minutes` longer than the wait, and the action
+is what ends it. The step writes each output as soon as it knows it, so a step that failed while
+waiting still gives `release-id`.
+
+Running the step again for the same version and code fails nothing. The upload finds the bundle
+there, and the release finds the version live and changes nothing.
+
+The step never prints the token or the address it sends the bundle to, and it names each token to
+the runner as a secret. If the API refuses a request, the step prints the API's message and its ID
+for the request, which finds the platform's logs of it.
+
+### Pinning the action
+
+Name the action by a commit of this repository, with the commit's full SHA. The action refuses to
+run from a branch or a tag, because either can be moved to other code, and a job that runs the
+action can release the domain. The check stops a mistake and nothing more: the platform can't see
+which commit of the action a job ran.
+
+The repository tags no versions of the action. To update, pin the newest commit that changed it,
+from [the action's history](https://github.com/govuk-once/flex-platform/commits/main/domains/release-action).
+
+### Changing the action
+
+The runner downloads this repository at the pinned commit and runs `src/main.js` as it is. It
+installs nothing and builds nothing. So:
+
+- **The action is JavaScript,** the one package here that is. Its types are in comments, and
+  `tsc` checks them.
+- **It imports only Node's own modules and its own files.** A test holds it to that.
+- **It writes out the platform's rules** for a name, a [version](#versions) and a release's ID
+  again, because it can't import them. A test holds each to the platform's answers.
+
+A pinned action keeps calling the pipeline API as it did when it was pinned. So a change to the
+API's requests or answers must leave every commit of the action that a domain still pins working.
 
 ## Versions
 
@@ -230,6 +327,6 @@ for, is refused as `superseded`. See
 [the order of releases](/flex-platform/domains/release-pipeline/#the-order-of-releases).
 
 A domain's pipeline should still release one at a time in each environment, with a GitHub
-`concurrency` group. A late release of an earlier version is refused, but it is still a wasted
+`concurrency` group, as the job in [the release action](#the-release-action) has. A late release of an earlier version is refused, but it is still a wasted
 release. A version released by mistake, such as `99.0.0`, makes the worker refuse every earlier
 version from the pipeline until a later one is released.
