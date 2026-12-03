@@ -1,0 +1,29 @@
+{
+  "name": "@repo/frontdoor-jwks-invalidation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./build": "./src/build/build.ts"
+  },
+  "scripts": {
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudfront": "3.1173.0",
+    "@aws-sdk/client-ssm": "3.1173.0",
+    "@repo/cloudfront-js-utils": "workspace:*",
+    "@repo/frontdoor-jwks": "workspace:*",
+    "@repo/lambda-function": "workspace:*",
+    "@repo/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/tsconfig": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
+    "eslint": "10.15.0",
+    "vitest": "5.1.1"
+  }
+}
