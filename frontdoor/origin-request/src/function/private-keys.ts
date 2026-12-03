@@ -1,6 +1,7 @@
 // A kind of key's private keys, as the edge reads them from the signing region: the table key
-// rotation writes, and KMS, which decrypts a key only as the key it was made as. When a kind's
-// keys are read, and which are kept, is its loader's.
+// rotation writes, and KMS, which decrypts a key only as the key it was made as. The caller
+// token's keys and the sealing keys are both read with this. When each reads, and which keys it
+// keeps, is its own.
 
 import { createPrivateKey, type KeyObject } from "node:crypto";
 
@@ -60,14 +61,18 @@ function storedKey(
 
 /**
  * Every key in a private keys table, which also holds keys that have stopped, until rotation
- * removes them.
+ * removes them. `consistent` asks DynamoDB for what the table holds now, not a moment ago.
  */
 export async function readPrivateKeys(
   dynamodb: Pick<DynamoDBClient, "send">,
   tableName: string,
+  consistent = false,
 ): Promise<StoredKey[]> {
   const { Items, LastEvaluatedKey } = await dynamodb.send(
-    new ScanCommand({ TableName: tableName }),
+    new ScanCommand({
+      TableName: tableName,
+      ...(consistent && { ConsistentRead: true }),
+    }),
     { abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) },
   );
   // A page holds a megabyte, thousands of keys. Part of the table could miss the key a request
