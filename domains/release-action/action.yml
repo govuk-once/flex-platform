@@ -11,12 +11,11 @@ inputs:
       platform-prod's.
     default: https://production.flex-shared.once.service.gov.uk/ci
   bundle:
-    description: The bundle to upload, from the workspace. The default is where `flex build` writes it.
-    default: dist/bundle.zip
-  version:
     description: >-
-      The version to upload the bundle as: MAJOR.MINOR.PATCH and nothing more. The default is the
-      `version` in the workspace's `package.json`.
+      The bundle to upload, from the workspace. The default is where `flex build` writes it. The
+      bundle is uploaded as the version in the `version` file beside it, which `flex build` writes
+      too.
+    default: dist/bundle.zip
   wait-minutes:
     description: How long to wait for the release to be live before failing.
     default: "17"

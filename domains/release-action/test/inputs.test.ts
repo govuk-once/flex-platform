@@ -7,7 +7,6 @@ const GIVEN = {
   INPUT_DOMAIN: "example",
   INPUT_API: "https://production.flex-shared.once.service.gov.uk/ci",
   INPUT_BUNDLE: "dist/bundle.zip",
-  INPUT_VERSION: "",
   "INPUT_WAIT-MINUTES": "17",
 };
 
@@ -19,12 +18,6 @@ describe("readInputs", () => {
       bundle: "dist/bundle.zip",
       waitMs: 17 * 60_000,
     });
-  });
-
-  it("reads a version the workflow named, without the space around it", () => {
-    expect(readInputs({ ...GIVEN, INPUT_VERSION: " 1.4.2\n" }).version).toBe(
-      "1.4.2",
-    );
   });
 
   it.each([
@@ -39,8 +32,6 @@ describe("readInputs", () => {
     ["INPUT_API", "https://user@shared.example/ci", "`api` must be"],
     ["INPUT_API", "https://Shared.example/ci", "`api` must be"],
     ["INPUT_BUNDLE", "", "`bundle` must be the bundle's path"],
-    ["INPUT_VERSION", "v1.4.2", "`version` must be MAJOR.MINOR.PATCH"],
-    ["INPUT_VERSION", "1.4.2-rc.1", "`version` must be MAJOR.MINOR.PATCH"],
     ["INPUT_WAIT-MINUTES", "", "`wait-minutes` must be a whole number"],
     ["INPUT_WAIT-MINUTES", "0", "`wait-minutes` must be a whole number"],
     ["INPUT_WAIT-MINUTES", "1.5", "`wait-minutes` must be a whole number"],
