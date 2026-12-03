@@ -94,10 +94,12 @@ The SDK refuses them. Two keys that can match one request, such as `GET /v1/todo
 | `params` | When the key has parameters | A Zod object with exactly the key's parameters: see [Path and query fields](#path-and-query-fields) |
 | `query` | No | A [strict](#strict-inputs) Zod object: see [Path and query fields](#path-and-query-fields) |
 | `body` | No | A [strict](#strict-inputs) Zod schema. Refused on `GET` and `DELETE` |
+| `sealed` | No | How to read a [sealed value](#sealed-values), and its schema |
 | `responses` | Yes | A Zod schema, or `null` for no body, for each status the route answers with: see [Responses](#responses) |
 
 A route declares no headers, because the Frontdoor forwards only the
-[headers it signs](/flex-platform/frontdoor/lambda-edge/#signing). It has no function settings of its
+[headers it signs](/flex-platform/frontdoor/lambda-edge/#signing). A sealed value is the one header
+a route can take, and `sealed` declares it. It has no function settings of its
 own either, such as a timeout, because [one function](/flex-platform/domains/hosting/#the-domains-function)
 serves every route.
 
@@ -136,9 +138,32 @@ but never tightened without breaking a caller. An object that names no field sta
 does each side of an intersection. Responses need not be strict.
 
 No input may convert its value before checking it. The SDK refuses `z.coerce`, `z.stringbool()` and
-`z.preprocess` in `params`, `query` and `body`, because they accept far more than they appear to.
+`z.preprocess` in `params`, `query`, `body` and `sealed`, because they accept far more than they appear to.
 For example, `z.coerce.number()` reads an empty string as 0. A transform after the check is kept in
 `body`.
+
+### Sealed values
+
+A route may take a value that an external system [sealed](/flex-platform/frontdoor/sealing-keys/)
+for the domain. The app sends it in `x-flex-sealed` and can't read it. The Frontdoor unseals it,
+and the SDK gives the handler what the route's schema outputs, as `unsealed`. `sealed` says how to
+read the value:
+
+| `sealed` | The value is read as | Its schema takes |
+|---|---|---|
+| `{ json: schema }` | JSON, held to the rules a body is | What the JSON holds |
+| `{ text: schema }` | UTF-8 text | A string |
+
+A route with `sealed` refuses a request without a sealed value, and a route without it refuses one
+with. See [step 7](/flex-platform/domains/requests/#a-request-in-order) of a request.
+
+The external system sets the value's shape, and may add to it without asking. So its objects need
+not be strict, as a response's need not. Its schema still may not convert the value before
+checking it.
+
+Sealing proves nothing of who sealed the value, or when. So the schema checks the value's shape,
+and the handler decides what to trust it for. See
+[what sealing doesn't prove](/flex-platform/frontdoor/sealing-keys/#what-sealing-doesnt-prove).
 
 ### Responses
 

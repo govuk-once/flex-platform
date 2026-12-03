@@ -45,7 +45,8 @@ has no annotation, or is annotated with another route's key. A program registers
 
 ## The handler's context
 
-The SDK calls a handler with the `params`, `query` and `body` its route declares, each as its
+The SDK calls a handler with the `params`, `query` and `body` its route declares, and `unsealed`
+for a route with a [sealed value](/flex-platform/domains/configuration/#sealed-values), each as its
 schema outputs it. It also passes:
 
 | Field | What it is |

@@ -2,6 +2,8 @@
 //
 // An object that names fields refuses any other (design constraint 14): an input can be loosened
 // later, never tightened. An object naming no field, and each side of an intersection, stay open.
+// A sealed value is the exception: the external system that seals it sets its shape, and may add
+// to it without asking, as an upstream adds to what it sends.
 //
 // No input converts its value before checking it: `z.coerce`, `z.stringbool()` and `z.preprocess`
 // accept far more than they appear to (`Number("")` is 0). A transform after the check is kept.
@@ -112,29 +114,29 @@ function innerSchema(schema: unknown): unknown {
   return undefined;
 }
 
+// How far an input schema is read: `strict` holds each object that names its fields to them, and
+// `seen` holds the schemas already read, so a recursive one is read once.
+interface InputWalk {
+  readonly strict: boolean;
+  readonly seen: Set<unknown>;
+}
+
 function fieldProblems(
   schema: ZodObject,
   at: string,
-  seen: Set<unknown>,
+  walk: InputWalk,
 ): string[] {
   return [
     ...Object.entries(schema.shape).flatMap(([field, value]) =>
-      strictInputProblems(value, `${at}.${field}`, seen),
+      inputProblems(value, `${at}.${field}`, walk),
     ),
-    ...strictInputProblems(schema.def.catchall, `${at}[*]`, seen),
+    ...inputProblems(schema.def.catchall, `${at}[*]`, walk),
   ];
 }
 
-/**
- * A problem at each object in an input schema that names its fields but takes others too, and at
- * each schema that converts its input, with its location below `at`. A schema met again, as a
- * recursive one is, is not read twice.
- */
-export function strictInputProblems(
-  schema: unknown,
-  at: string,
-  seen: Set<unknown> = new Set<unknown>(),
-): string[] {
+function inputProblems(schema: unknown, at: string, walk: InputWalk): string[] {
+  const { strict, seen } = walk;
+
   if (seen.has(schema)) return [];
 
   seen.add(schema);
@@ -145,10 +147,10 @@ export function strictInputProblems(
 
   if (schema instanceof ZodObject) {
     return [
-      ...(acceptsUndeclaredFields(schema)
+      ...(strict && acceptsUndeclaredFields(schema)
         ? [`${at}: ${NOT_STRICT_PROBLEM}`]
         : []),
-      ...fieldProblems(schema, at, seen),
+      ...fieldProblems(schema, at, walk),
     ];
   }
 
@@ -157,17 +159,17 @@ export function strictInputProblems(
   if (schema instanceof ZodIntersection) {
     return [schema.def.left, schema.def.right].flatMap((side) =>
       side instanceof ZodObject
-        ? fieldProblems(side, at, seen)
-        : strictInputProblems(side, at, seen),
+        ? fieldProblems(side, at, walk)
+        : inputProblems(side, at, walk),
     );
   }
 
   if (schema instanceof ZodArray) {
-    return strictInputProblems(schema.def.element, `${at}[]`, seen);
+    return inputProblems(schema.def.element, `${at}[]`, walk);
   }
 
   if (schema instanceof ZodRecord) {
-    return strictInputProblems(schema.def.valueType, `${at}[*]`, seen);
+    return inputProblems(schema.def.valueType, `${at}[*]`, walk);
   }
 
   if (schema instanceof ZodTuple) {
@@ -175,21 +177,37 @@ export function strictInputProblems(
 
     return [
       ...items.flatMap((item, index) =>
-        strictInputProblems(item, `${at}[${index}]`, seen),
+        inputProblems(item, `${at}[${index}]`, walk),
       ),
-      ...strictInputProblems(rest, `${at}[]`, seen),
+      ...inputProblems(rest, `${at}[]`, walk),
     ];
   }
 
   if (schema instanceof ZodUnion) {
     return schema.def.options.flatMap((option) =>
-      strictInputProblems(option, at, seen),
+      inputProblems(option, at, walk),
     );
   }
 
   const inner = innerSchema(schema);
 
-  return inner === undefined ? [] : strictInputProblems(inner, at, seen);
+  return inner === undefined ? [] : inputProblems(inner, at, walk);
+}
+
+/**
+ * A problem at each object in an input schema that names its fields but takes others too, and at
+ * each schema that converts its input, with its location below `at`.
+ */
+export function strictInputProblems(schema: unknown, at: string): string[] {
+  return inputProblems(schema, at, { strict: true, seen: new Set() });
+}
+
+/**
+ * A problem at each schema in an input schema that converts its input, with its location below
+ * `at`. Its objects may take fields they do not name.
+ */
+export function convertedInputProblems(schema: unknown, at: string): string[] {
+  return inputProblems(schema, at, { strict: false, seen: new Set() });
 }
 
 // An enum's or a literal's values, when they are all of one type.

@@ -19,6 +19,17 @@ type RequestOf<Route> = {
     : never;
 };
 
+// The value the Frontdoor unsealed, as its schema outputs it, when the route declares one.
+type UnsealedOf<Route> = Route extends {
+  readonly sealed: { readonly json: infer Schema extends ZodType };
+}
+  ? { readonly unsealed: output<Schema> }
+  : Route extends {
+        readonly sealed: { readonly text: infer Schema extends ZodType };
+      }
+    ? { readonly unsealed: output<Schema> }
+    : unknown;
+
 // Responses write a schema's input, which validation reads. A `null` response has no body, and
 // `body?: never` refuses one, which a returned object would otherwise let through, since it is
 // not always checked for excess properties.
@@ -54,7 +65,9 @@ export interface RequestContext {
 }
 
 /** What a handler is called with for a route, given the route's configuration. */
-export type RouteContextOf<Route> = RequestContext & RequestOf<Route>;
+export type RouteContextOf<Route> = RequestContext &
+  RequestOf<Route> &
+  UnsealedOf<Route>;
 
 /**
  * What a handler may answer with for a route: one of the responses it declares, a failure

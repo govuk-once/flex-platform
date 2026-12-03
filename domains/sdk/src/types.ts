@@ -21,6 +21,14 @@ export type RouteKeyResult =
   | { readonly ok: true; readonly route: ParsedRouteKey }
   | { readonly ok: false; readonly problems: readonly string[] };
 
+/**
+ * How a route reads the value the Frontdoor unsealed for it: as JSON, or as text. Either way the
+ * schema validates what was read.
+ */
+export type SealedConfig =
+  | { readonly json: ZodType; readonly text?: never }
+  | { readonly text: ZodType; readonly json?: never };
+
 export interface RouteConfig {
   // Not a function type: checking a handler against one would read its signature, and so the
   // registered configuration, while the configuration's own type is still being worked out.
@@ -31,6 +39,7 @@ export interface RouteConfig {
   readonly params?: ZodObject;
   readonly query?: ZodObject;
   readonly body?: ZodType;
+  readonly sealed?: SealedConfig;
   readonly responses: {
     readonly [Status in ResponseStatusCode]?: ZodType | null;
   };

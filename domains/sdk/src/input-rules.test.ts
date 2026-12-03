@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   CONVERTED_PROBLEM,
+  convertedInputProblems,
   NOT_STRICT_PROBLEM,
   OPTIONAL_PATH_PROBLEM,
   parameterTypes,
@@ -110,6 +111,28 @@ describe("strictInputProblems", () => {
     expect(strictInputProblems(body, "body")).toEqual(
       ["priority", "due", "flags[]", "urgent", "prepared", "both.count"].map(
         (at) => `body.${at}: ${CONVERTED_PROBLEM}`,
+      ),
+    );
+  });
+});
+
+describe("convertedInputProblems", () => {
+  it("takes an object that names its fields and takes others too", () => {
+    const sealed = z.object({ linkId: z.string(), owner: open() });
+
+    expect(convertedInputProblems(sealed, "sealed.json")).toEqual([]);
+  });
+
+  it("finds each schema that converts its input by its location", () => {
+    const sealed = z.object({
+      count: z.coerce.number(),
+      tags: z.array(z.stringbool()),
+      title: z.string(),
+    });
+
+    expect(convertedInputProblems(sealed, "sealed.json")).toEqual(
+      ["count", "tags[]"].map(
+        (at) => `sealed.json.${at}: ${CONVERTED_PROBLEM}`,
       ),
     );
   });

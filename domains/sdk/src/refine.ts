@@ -35,7 +35,7 @@ type FieldCheck<Route> =
     : {
         readonly [
           Field in UnknownFields<Route>
-        ]: Problem<`unknown field "${Field}", must be one of: handler, operationId, description, params, query, body, responses`>;
+        ]: Problem<`unknown field "${Field}", must be one of: handler, operationId, description, params, query, body, sealed, responses`>;
       };
 
 // The fields a route's `params` or `query` object declares, each with its schema, and none when
@@ -156,6 +156,24 @@ type BodyCheck<Key extends string, Route> =
       : unknown
     : unknown;
 
+// A value read as text is given to its schema as a string, so the schema's input is one. A schema
+// whose input is `unknown`, as a converted one's is, is refused.
+type TakesText<Input> = unknown extends Input
+  ? false
+  : [Input] extends [string]
+    ? true
+    : false;
+
+type SealedTextCheck<Route> = Route extends {
+  readonly sealed: { readonly text: infer Schema extends ZodType };
+}
+  ? TakesText<input<Schema>> extends true
+    ? unknown
+    : {
+        readonly sealed: Problem<"sealed text schema must take a string, not converted">;
+      }
+  : unknown;
+
 type RefusedStatusCodes<Route> = Exclude<
   keyof ResponsesOf<Route>,
   ResponseStatusCode
@@ -202,6 +220,7 @@ type StructureCheck<Key extends string, Route> = KeyCheck<Key> &
   ParamsCheck<Key, Route> &
   QueryCheck<Route> &
   BodyCheck<Key, Route> &
+  SealedTextCheck<Route> &
   ResponsesCheck<Route> &
   NullBodyCheck<Route>;
 
