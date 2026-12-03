@@ -5,13 +5,16 @@ import { Alias, Key } from "aws-cdk-lib/aws-kms";
 import { Construct } from "constructs";
 
 import { exactRoleArn } from "./exact-role-arn.ts";
-import { signingKeyAliasName } from "./names.ts";
+import { KEY_KINDS, type KeyKind } from "./key-kinds.ts";
+import { wrappingKeyAliasName } from "./names.ts";
 
-export interface SigningKeyProps {
+export interface WrappingKeyProps {
   readonly environment: string;
+  /** The kind of key whose private keys it wraps, which names its alias and says what it is for. */
+  readonly kind: KeyKind;
   /**
-   * The roles, by ARN, that decrypt a private key with the key: the edge's. Each is named
-   * exactly.
+   * The roles, by ARN, that decrypt a private key with the key, such as the edge's for the caller
+   * token's. Each is named exactly. With none, no one decrypts.
    */
   readonly decryptRoleArns: readonly string[];
   /** Key rotation's role, by ARN, named exactly: the one role that encrypts with the key. */
@@ -35,9 +38,9 @@ const ROTATION_DENIED_ACTIONS = [
 ];
 
 /**
- * The KMS key that wraps the private keys the edge signs the caller token with. Key rotation makes
- * each key pair under it, and the edge decrypts the private key with it. Both find it by its
- * alias, since the key's ID is generated.
+ * The KMS key that wraps one kind of key's private keys, such as those the edge signs the caller
+ * token with. Key rotation makes each key pair under it, and the kind's readers decrypt the
+ * private key with it. Both find it by its alias, since the key's ID is generated.
  *
  * Its policy says who may use it, whatever a principal's own policy allows: only the roles given
  * decrypt, only rotation's role encrypts, and nothing is encrypted again under another key. Each
@@ -45,13 +48,13 @@ const ROTATION_DENIED_ACTIONS = [
  * names no role a deploy runs as, denies nothing that manages the key, and can always be
  * rewritten. A role's own policy still has to allow what it does.
  *
- * Retained: a key that went with its stack would leave every encrypted signing key undecryptable,
- * and stop the edge.
+ * Retained: a key that went with its stack would leave every private key it wraps undecryptable,
+ * and for the caller token's, stop the edge.
  */
-export class SigningKey extends Construct {
+export class WrappingKey extends Construct {
   public readonly key: Key;
 
-  constructor(scope: Construct, id: string, props: SigningKeyProps) {
+  constructor(scope: Construct, id: string, props: WrappingKeyProps) {
     super(scope, id);
 
     const decrypters = sortedNames(
@@ -62,13 +65,12 @@ export class SigningKey extends Construct {
     const rotation = exactRoleArn(props.rotationRoleArn, "rotates the keys");
 
     this.key = new Key(this, "Key", {
-      description:
-        "Wraps the private keys the edge signs the caller token with",
+      description: KEY_KINDS[props.kind].description,
       enableKeyRotation: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
     new Alias(this, "Alias", {
-      aliasName: signingKeyAliasName(props.environment),
+      aliasName: wrappingKeyAliasName(props.environment, props.kind),
       targetKey: this.key,
     });
 

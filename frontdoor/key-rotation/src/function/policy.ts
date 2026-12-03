@@ -1,11 +1,8 @@
 // What differs between kinds of key: what a key is, what KMS binds it to, and how long each lasts.
-// Rotation itself is the same for every kind.
+// Rotation itself is the same for every kind, and this package names none: whoever builds the
+// function gives it its policy.
 
 import type { DataKeyPairSpec } from "@aws-sdk/client-kms";
-import { SIGNING_KEY_PURPOSE } from "@repo/frontdoor-shared";
-
-const MINUTE = 60 * 1000;
-const HOUR = 60 * MINUTE;
 
 export interface KeyPolicy {
   /** The key pair KMS makes. */
@@ -31,25 +28,3 @@ export interface KeyPolicy {
    */
   readonly revokedKeptMs: number;
 }
-
-/**
- * The caller token's keys. A gateway accepts a key only for a token issued while it signs, so a key
- * that has stopped is worth nothing a token's life later, and is kept only until then.
- */
-export const CALLER_TOKEN_POLICY: KeyPolicy = {
-  keyPairSpec: "ECC_NIST_EDWARDS25519",
-  purpose: SIGNING_KEY_PURPOSE,
-  periodMs: 7 * 24 * HOUR,
-  // Longer than an edge goes between reads of its keys, and than a gateway keeps the public keys.
-  minimumLeadMs: HOUR,
-  // A token's life, with room to spare.
-  retiredKeptMs: 5 * MINUTE,
-  revokedKeptMs: 24 * HOUR,
-};
-
-/** Every kind of key, by the name its tables and config use. */
-export const KEY_POLICIES = {
-  "caller-token": CALLER_TOKEN_POLICY,
-} as const satisfies Record<string, KeyPolicy>;
-
-export type KeyKind = keyof typeof KEY_POLICIES;

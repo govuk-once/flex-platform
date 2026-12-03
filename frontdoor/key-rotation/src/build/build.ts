@@ -1,6 +1,5 @@
 import { buildLambdaFunction } from "@repo/lambda-function/build";
 
-import { KEY_POLICIES } from "../function/policy.ts";
 import type { KeyRotationConfig } from "../function/types.ts";
 
 const ENTRY = new URL("../function/entry.ts", import.meta.url).pathname;
@@ -19,8 +18,22 @@ export function buildKeyRotationFunction(config: KeyRotationConfig): string {
 }
 
 // Config is checked when it is built, so a mistake fails synth rather than every run.
-export function checkConfig(config: KeyRotationConfig): void {
-  if (!Object.hasOwn(KEY_POLICIES, config.kind)) {
-    throw new Error(`No key policy is named ${JSON.stringify(config.kind)}`);
+function checkConfig({ policy }: KeyRotationConfig): void {
+  if (policy.purpose === "") {
+    throw new Error("A key policy needs a purpose to bind its keys to");
+  }
+  const times = {
+    periodMs: policy.periodMs,
+    minimumLeadMs: policy.minimumLeadMs,
+    retiredKeptMs: policy.retiredKeptMs,
+    revokedKeptMs: policy.revokedKeptMs,
+  };
+  for (const [name, time] of Object.entries(times)) {
+    // Rotation counts in whole seconds.
+    if (!Number.isInteger(time) || time < 1000) {
+      throw new Error(
+        `A key policy's ${name} is a whole number of milliseconds, a second or more`,
+      );
+    }
   }
 }

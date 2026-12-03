@@ -2,21 +2,22 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
 
 import { stackIn } from "../test/helpers.ts";
-import { SigningKey, type SigningKeyProps } from "./signing-key.ts";
+import { WrappingKey, type WrappingKeyProps } from "./wrapping-key.ts";
 
 const ACCOUNT = "123456789012";
 const EDGE_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-sandbox-edge`;
 const ROTATION_ROLE = `arn:aws:iam::${ACCOUNT}:role/frontdoor-sandbox-caller-token-key-rotation`;
 
-const PROPS: SigningKeyProps = {
+const PROPS: WrappingKeyProps = {
   environment: "sandbox",
+  kind: "caller-token",
   decryptRoleArns: [EDGE_ROLE],
   rotationRoleArn: ROTATION_ROLE,
 };
 
 function build(nag = false, props = PROPS) {
   const stack = stackIn("eu-west-2", nag);
-  new SigningKey(stack, "SigningKey", props);
+  new WrappingKey(stack, "SigningKey", props);
   return { stack };
 }
 
@@ -37,7 +38,7 @@ const ACCOUNT_STATEMENT = {
   Resource: "*",
 };
 
-describe("SigningKey", () => {
+describe("WrappingKey", () => {
   it("is a symmetric key, rotated, retained, and found by the alias every region shares", () => {
     const { stack } = build();
     const template = Template.fromStack(stack);
@@ -128,6 +129,23 @@ describe("SigningKey", () => {
           }),
         ]),
       },
+    });
+  });
+
+  it("names the key for its kind, by its alias and what it says it wraps", () => {
+    const { stack } = build(false, {
+      environment: "sandbox",
+      kind: "sealing",
+      decryptRoleArns: [],
+      rotationRoleArn: `arn:aws:iam::${ACCOUNT}:role/frontdoor-sandbox-sealing-key-rotation`,
+    });
+    const template = Template.fromStack(stack);
+    template.hasResourceProperties("AWS::KMS::Key", {
+      Description: "Wraps the sealing keys' private keys",
+      EnableKeyRotation: true,
+    });
+    template.hasResourceProperties("AWS::KMS::Alias", {
+      AliasName: "alias/frontdoor-sandbox-sealing",
     });
   });
 

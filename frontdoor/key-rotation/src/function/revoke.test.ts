@@ -1,7 +1,7 @@
 import { assert, describe, expect, it } from "vitest";
 
+import { POLICY } from "../../test/policy.ts";
 import { MemoryPorts } from "../../test/ports.ts";
-import { CALLER_TOKEN_POLICY } from "./policy.ts";
 import { revoke } from "./revoke.ts";
 import { KeyCheckFailed, rotate as rotateKeys } from "./rotation.ts";
 
@@ -10,10 +10,10 @@ const {
   minimumLeadMs: MINIMUM_LEAD_MS,
   retiredKeptMs: RETIRED_KEPT_MS,
   revokedKeptMs: REVOKED_KEPT_MS,
-} = CALLER_TOKEN_POLICY;
+} = POLICY;
 
 const rotate = (ports: MemoryPorts, now: Date) =>
-  rotateKeys(ports, CALLER_TOKEN_POLICY, now);
+  rotateKeys(ports, POLICY, now);
 
 // As the handler runs them: the revocation, then a run, which reads the tables again.
 async function revokeAndRun(ports: MemoryPorts, now: Date, keyId: string) {

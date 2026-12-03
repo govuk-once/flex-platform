@@ -1,4 +1,3 @@
-import { KEY_POLICIES, type KeyKind } from "@repo/frontdoor-key-rotation";
 import { buildKeyRotationFunction } from "@repo/frontdoor-key-rotation/build";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
 import {
@@ -30,6 +29,7 @@ import { CfnSchedule } from "aws-cdk-lib/aws-scheduler";
 import { Construct } from "constructs";
 
 import { exactRoleArn } from "./exact-role-arn.ts";
+import { KEY_KINDS, type KeyKind } from "./key-kinds.ts";
 import {
   keyRotationAlarmName,
   keyRotationFunctionName,
@@ -107,7 +107,8 @@ export class KeyRotation extends Construct {
       `Key rotation runs in ${SIGNING_KEY_REGION}, beside the signing key`,
     );
     const { environment, kind, keyAlias } = props;
-    const { purpose } = KEY_POLICIES[kind];
+    const { policy } = KEY_KINDS[kind];
+    const { purpose } = policy;
     // As the docs name it, such as "caller token".
     const title = kind.replaceAll("-", " ");
 
@@ -224,7 +225,7 @@ export class KeyRotation extends Construct {
         },
       ],
       code: buildKeyRotationFunction({
-        kind,
+        policy,
         keyAlias,
         privateKeysTable,
         publicKeysTable,

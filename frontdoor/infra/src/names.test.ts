@@ -16,9 +16,9 @@ import {
   publicKeysTableName,
   pushIdSecretName,
   responseHeadersPolicyName,
-  signingKeyAliasName,
   viewerRequestFunctionName,
   webAclName,
+  wrappingKeyAliasName,
 } from "./names.ts";
 
 describe("names", () => {
@@ -28,6 +28,33 @@ describe("names", () => {
     );
     expect(publicKeysTableName("sandbox", "caller-token")).toBe(
       "frontdoor-sandbox-caller-token-public-keys",
+    );
+  });
+
+  it("name a kind of key's KMS key, rotation and tables for the kind", () => {
+    expect(wrappingKeyAliasName("sandbox", "sealing")).toBe(
+      "alias/frontdoor-sandbox-sealing",
+    );
+    expect(privateKeysTableName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-private-keys",
+    );
+    expect(publicKeysTableName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-public-keys",
+    );
+    expect(keyRotationFunctionName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-key-rotation",
+    );
+    expect(keyRotationRoleName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-key-rotation",
+    );
+    expect(keyRotationScheduleRoleName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-key-rotation-schedule",
+    );
+    expect(keyRotationAlarmName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-key-rotation-failed",
+    );
+    expect(keyRotationLogGroupName("sandbox", "sealing")).toBe(
+      "/flex/frontdoor/sandbox/sealing-key-rotation",
     );
   });
 
@@ -62,7 +89,7 @@ describe("names", () => {
     expect(keyRotationLogGroupName("sandbox", "caller-token")).toBe(
       "/flex/frontdoor/sandbox/caller-token-key-rotation",
     );
-    expect(signingKeyAliasName("sandbox")).toBe(
+    expect(wrappingKeyAliasName("sandbox", "caller-token")).toBe(
       "alias/frontdoor-sandbox-caller-token",
     );
     expect(pushIdSecretName("sandbox")).toBe(

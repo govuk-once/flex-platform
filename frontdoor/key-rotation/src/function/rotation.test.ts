@@ -1,7 +1,7 @@
 import { assert, describe, expect, it } from "vitest";
 
+import { POLICY } from "../../test/policy.ts";
 import { MemoryPorts } from "../../test/ports.ts";
-import { CALLER_TOKEN_POLICY } from "./policy.ts";
 import { revoke } from "./revoke.ts";
 import {
   KeyCheckFailed,
@@ -13,11 +13,10 @@ const {
   periodMs: ROTATION_PERIOD_MS,
   minimumLeadMs: MINIMUM_LEAD_MS,
   retiredKeptMs: RETIRED_KEPT_MS,
-} = CALLER_TOKEN_POLICY;
+} = POLICY;
 
-// The caller token's keys, whose behaviour these tests hold to what its page documents.
 const rotate = (ports: RotationPorts, now: Date) =>
-  rotateKeys(ports, CALLER_TOKEN_POLICY, now);
+  rotateKeys(ports, POLICY, now);
 
 const START = new Date("2026-11-06T12:00:00Z");
 const after = (ms: number, from: Date = START) => new Date(from.getTime() + ms);

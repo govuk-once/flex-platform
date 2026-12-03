@@ -10,6 +10,7 @@ on:
       - "pnpm-lock.yaml"
       - ".github/workflows/docs.yml"
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     paths:
       - "docs/**"
       - "pnpm-lock.yaml"

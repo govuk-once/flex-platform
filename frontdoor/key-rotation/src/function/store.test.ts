@@ -1,16 +1,16 @@
 import { assert, describe, expect, it } from "vitest";
 
 import { FakeDynamoDB } from "../../test/dynamodb.ts";
+import { POLICY } from "../../test/policy.ts";
 import { MemoryPorts, publicKeyDer } from "../../test/ports.ts";
-import { CALLER_TOKEN_POLICY } from "./policy.ts";
 import { revoke } from "./revoke.ts";
 import { rotate, type RotationPorts } from "./rotation.ts";
 import type { HeldKey, KeyChanges } from "./state.ts";
 import { stateOf, tablePorts } from "./store.ts";
 
 const TABLES = {
-  privateKeys: "frontdoor-sandbox-caller-token-private-keys",
-  publicKeys: "frontdoor-sandbox-caller-token-public-keys",
+  privateKeys: "frontdoor-sandbox-example-private-keys",
+  publicKeys: "frontdoor-sandbox-example-public-keys",
 };
 
 const START = new Date("2026-11-06T12:00:00Z");
@@ -48,7 +48,7 @@ function rotation() {
   // As the handler runs them: a revocation first, then the run.
   const run = async (at: Date, keyId?: string) => {
     if (keyId !== undefined) await revoke(ports, at, keyId);
-    return rotate(ports, CALLER_TOKEN_POLICY, at);
+    return rotate(ports, POLICY, at);
   };
   const ids = (table: string) =>
     dynamodb
@@ -86,7 +86,7 @@ describe("tablePorts", () => {
     await run(START);
     await run(after(15 * MINUTE));
 
-    const switchAt = seconds(after(CALLER_TOKEN_POLICY.periodMs));
+    const switchAt = seconds(after(POLICY.periodMs));
     expect(dynamodb.items(TABLES.privateKeys)).toEqual([
       {
         keyId: { S: FIRST },
@@ -187,9 +187,9 @@ describe("tablePorts", () => {
     const { run, ids } = rotation();
     await run(START);
     await run(after(15 * MINUTE));
-    const switchAt = after(CALLER_TOKEN_POLICY.periodMs);
+    const switchAt = after(POLICY.periodMs);
 
-    await run(new Date(switchAt.getTime() + CALLER_TOKEN_POLICY.retiredKeptMs));
+    await run(new Date(switchAt.getTime() + POLICY.retiredKeptMs));
     expect(ids(TABLES.privateKeys)).not.toContain(FIRST);
     expect(ids(TABLES.publicKeys)).not.toContain(FIRST);
   });

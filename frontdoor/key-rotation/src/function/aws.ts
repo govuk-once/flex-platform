@@ -8,7 +8,6 @@ import {
   ReEncryptCommand,
 } from "@aws-sdk/client-kms";
 
-import type { KeyPolicy } from "./policy.ts";
 import type { RotationPorts } from "./rotation.ts";
 import { tablePorts } from "./store.ts";
 import type { KeyRotationConfig } from "./types.ts";
@@ -20,9 +19,9 @@ const CLIENT = { maxAttempts: 3 } as const;
 
 export function awsPorts(
   config: KeyRotationConfig,
-  policy: KeyPolicy,
   region: string,
 ): RotationPorts {
+  const { policy } = config;
   const kms = new KMSClient({ ...CLIENT, region });
   const dynamodb = new DynamoDBClient({ ...CLIENT, region });
   // The reader decrypts with the same context, so a ciphertext only ever decrypts as the key it was

@@ -11,19 +11,16 @@ import {
   vi,
 } from "vitest";
 
-import { awsPorts as kindPorts } from "./aws.ts";
-import { CALLER_TOKEN_POLICY } from "./policy.ts";
+import { POLICY } from "../../test/policy.ts";
+import { awsPorts } from "./aws.ts";
 import type { KeyRotationConfig } from "./types.ts";
 
 const CONFIG: KeyRotationConfig = {
-  kind: "caller-token",
-  keyAlias: "alias/frontdoor-sandbox-caller-token",
-  privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
-  publicKeysTable: "frontdoor-sandbox-caller-token-public-keys",
+  policy: POLICY,
+  keyAlias: "alias/frontdoor-sandbox-example",
+  privateKeysTable: "frontdoor-sandbox-example-private-keys",
+  publicKeysTable: "frontdoor-sandbox-example-public-keys",
 };
-
-const awsPorts = (config: KeyRotationConfig, region: string) =>
-  kindPorts(config, CALLER_TOKEN_POLICY, region);
 
 interface Call {
   readonly target: string;
@@ -118,10 +115,36 @@ describe("awsPorts", () => {
         target: "TrentService.GenerateDataKeyPairWithoutPlaintext",
         region: "eu-west-2",
         body: {
-          KeyId: "alias/frontdoor-sandbox-caller-token",
+          KeyId: "alias/frontdoor-sandbox-example",
           KeyPairSpec: "ECC_NIST_EDWARDS25519",
           EncryptionContext: {
-            purpose: "flex-caller-token",
+            purpose: "example-purpose",
+            kid: "20261106T120000Z",
+          },
+        },
+      }),
+    ]);
+  });
+
+  it("makes the key pair its policy names, bound to that policy's purpose", async () => {
+    const config: KeyRotationConfig = {
+      ...CONFIG,
+      policy: {
+        ...POLICY,
+        keyPairSpec: "RSA_4096",
+        purpose: "another-purpose",
+      },
+    };
+    await awsPorts(config, "eu-west-2").generate("20261106T120000Z");
+
+    expect(calls).toEqual([
+      expect.objectContaining({
+        target: "TrentService.GenerateDataKeyPairWithoutPlaintext",
+        body: {
+          KeyId: "alias/frontdoor-sandbox-example",
+          KeyPairSpec: "RSA_4096",
+          EncryptionContext: {
+            purpose: "another-purpose",
             kid: "20261106T120000Z",
           },
         },
@@ -131,7 +154,7 @@ describe("awsPorts", () => {
 
   it("has KMS decrypt a key by encrypting it again, under the same key and context", async () => {
     const ports = awsPorts(CONFIG, "eu-west-2");
-    const context = { purpose: "flex-caller-token", kid: "20261106T120000Z" };
+    const context = { purpose: "example-purpose", kid: "20261106T120000Z" };
     await ports.check({
       keyId: "20261106T120000Z",
       privateKey: new Uint8Array(Buffer.from("ciphertext")),
@@ -143,9 +166,9 @@ describe("awsPorts", () => {
         region: "eu-west-2",
         body: {
           CiphertextBlob: Buffer.from("ciphertext").toString("base64"),
-          SourceKeyId: "alias/frontdoor-sandbox-caller-token",
+          SourceKeyId: "alias/frontdoor-sandbox-example",
           SourceEncryptionContext: context,
-          DestinationKeyId: "alias/frontdoor-sandbox-caller-token",
+          DestinationKeyId: "alias/frontdoor-sandbox-example",
           DestinationEncryptionContext: context,
         },
       }),
