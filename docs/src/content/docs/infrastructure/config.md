@@ -85,7 +85,8 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
 - `testing` is what the environment has for testing it from outside the platform, or `null`. Test
   users and mock gateways come as a set, so one setting turns on both:
   - `userIssuer` is the stage's [test user pool](/flex-platform/infrastructure/overview/#test-users),
-    in the same form as `issuers`. The Frontdoor accepts its test users too.
+    in the same form as `issuers`. The Frontdoor accepts its test users too, and lets them alone
+    [choose mock gateways](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways).
   - `mockGateways` is always `true`. Every gateway in the environment gets its
     [mock](/flex-platform/reference/environment/#the-mock) deployed beside it. It is written out so
     that config says the mocks are deployed, rather than leaving it to be inferred.

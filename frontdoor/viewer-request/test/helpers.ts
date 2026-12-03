@@ -9,6 +9,7 @@ export const CLIENT_ID = "example-app-client";
 
 export const CONFIG: ViewerRequestConfig = {
   issuers: [{ issuer: ISSUER, clientIds: [CLIENT_ID] }],
+  mockGateways: false,
 };
 
 export const NOW = 1_800_000_000;

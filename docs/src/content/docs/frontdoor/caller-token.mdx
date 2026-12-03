@@ -24,6 +24,7 @@ The token is a compact JWS, signed with EdDSA over Ed25519:
 | `aud` | `flex:<environment>:gateways`, the environment's gateways |
 | `iat`, `exp` | When it was signed, and a minute later |
 | `jti` | CloudFront's ID for the request, so each gateway call traces to the request that made it |
+| `mockGateways` | Only for a test user who [chose mock gateways](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways): the gateways' ids. Absent for anyone else |
 
 The token holds nothing of the request itself: not its method, path or host. The gateway never
 sees the request, only what the domain sends it. Within its minute, a domain can use the token for
@@ -88,6 +89,7 @@ share it.
 A domain passes the token as the envelope's `secure.token`, through the
 [gateway client](/flex-platform/domains/calling-gateways/#the-caller-context). The domain SDK reads
 `pairwiseId` and `pushId` from it for a [handler](/flex-platform/domains/handlers/#the-handlers-context),
+and `mockGateways` for the gateway client,
 and [doesn't verify it](/flex-platform/domains/requests/#why-the-caller-comes-first). The gateway verifies it as the second step of
 [a request](/flex-platform/gateways/overview/#a-request), before it routes the call. So a caller
 without a valid token learns nothing of the gateway's operations.
@@ -120,7 +122,14 @@ a value from the token:
   same 5 seconds;
 - `jti` has the shape of CloudFront's request IDs;
 - each claim, `pairwiseId`, `service` and `pushId`, is a string that isn't empty. Only the
-  token's own properties are read.
+  token's own properties are read;
+- `mockGateways`, if the token has it, is a list of at least one string that isn't empty.
+
+A token that passes is then held to its [choice of mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways).
+A gateway's mock refuses a token whose `mockGateways` doesn't name the gateway, so a real user is
+never answered from fixtures. The gateway refuses a token whose `mockGateways` does name it, so a
+test user is never answered by an upstream they chose to mock, as they would be by a gateway
+client that predates the choice. Either refusal is `UNAUTHENTICATED`.
 
 After the check, every log line for the call holds `frontdoorRequestId`, the token's `jti`. It
 joins the line to the edge's line for the request. The token and its claims are never logged.

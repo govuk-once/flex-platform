@@ -12,6 +12,11 @@ import type { Caller } from "../handler.ts";
 export interface CallerToken {
   readonly caller: Caller;
   readonly token: string;
+  /**
+   * The gateways whose mocks a test user chose, which the gateway client invokes in their place.
+   * Empty for every other caller. Never a handler's: it is the client's choice, not the domain's.
+   */
+  readonly mockGateways: readonly string[];
 }
 
 function isPairwiseId(value: unknown): value is PairwiseId {
@@ -39,9 +44,26 @@ export function readCallerToken(
 
   const [, payload] = segments;
 
-  const { pairwiseId, pushId } = jwtSegmentObject(payload) ?? {};
+  const { pairwiseId, pushId, mockGateways } = jwtSegmentObject(payload) ?? {};
 
   if (!isPairwiseId(pairwiseId) || !isPushId(pushId)) return undefined;
 
-  return { caller: { pairwiseId, pushId }, token };
+  // Absent for every caller but a test user who chose mocks. A mock refuses a caller who didn't
+  // choose it, so a domain that read this wrongly would only see its calls refused.
+  if (mockGateways !== undefined && !isGatewayIds(mockGateways)) {
+    return undefined;
+  }
+
+  return {
+    caller: { pairwiseId, pushId },
+    token,
+    mockGateways: mockGateways ?? [],
+  };
+}
+
+function isGatewayIds(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((id) => typeof id === "string" && id !== "")
+  );
 }

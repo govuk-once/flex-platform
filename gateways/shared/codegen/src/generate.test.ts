@@ -76,7 +76,7 @@ const TOKEN_KEYS_TABLE =
 const TOKEN_KEYS_ENDPOINT =
   "vpce-0123456789abcdef0-abcdefgh.dynamodb.eu-west-2.vpce.amazonaws.com";
 
-function callerToken(): string {
+function callerToken(claims: Record<string, unknown> = {}): string {
   const encode = (value: unknown) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
   const iat = Math.floor(Date.now() / 1000);
@@ -89,6 +89,7 @@ function callerToken(): string {
       iat,
       exp: iat + 60,
       jti: "request-id",
+      ...claims,
     },
   )}`;
   return `${input}.${sign(null, Buffer.from(input), TOKEN_KEY.privateKey).toString("base64url")}`;
@@ -437,10 +438,14 @@ describe("the generated gateway", () => {
   let clientModule: string;
   let clientDeclarations: string;
 
-  const call = (operation: string, input: unknown) => ({
+  const call = (
+    operation: string,
+    input: unknown,
+    claims: Record<string, unknown> = {},
+  ) => ({
     operation,
     input,
-    secure: { token: callerToken() },
+    secure: { token: callerToken(claims) },
   });
 
   const context: LambdaContext = { getRemainingTimeInMillis: () => 30_000 };
@@ -708,10 +713,24 @@ describe("the generated gateway", () => {
     ).resolves.toEqual({ ok: false, error: { code: "UPSTREAM_TIMEOUT" } });
   });
 
+  it("refuses a test user who chose its mock, rather than answer from the upstream", async () => {
+    const input = { payload: { email: "a@b.test" } };
+    await expect(
+      handler(
+        call("createUser", input, { mockGateways: ["fixture"] }),
+        context,
+      ),
+    ).resolves.toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
+  });
+
   describe("its mock", () => {
     const mockDir = path.join(outDir, MOCK_DIR);
     let mock: typeof handler;
     let mockBundle: string;
+
+    // A test user's call that chooses this gateway's mock, as the edge signs it.
+    const chosen = (operation: string, input: unknown) =>
+      call(operation, input, { mockGateways: ["fixture"] });
 
     // Built rather than written, as the entry point's specifier is above.
     const generatedModule = async (file: string) =>
@@ -730,7 +749,7 @@ describe("the generated gateway", () => {
 
     it("answers with the fixture's default, as the caller, and reports its meta", async () => {
       await expect(
-        mock(call("createUser", { payload: { email: "a@b.test" } }), context),
+        mock(chosen("createUser", { payload: { email: "a@b.test" } }), context),
       ).resolves.toEqual({
         ok: true,
         outcome: "created",
@@ -743,7 +762,7 @@ describe("the generated gateway", () => {
     it("answers with the first case the input matches", async () => {
       await expect(
         mock(
-          call("createUser", { payload: { email: "alice@example.test" } }),
+          chosen("createUser", { payload: { email: "alice@example.test" } }),
           context,
         ),
       ).resolves.toEqual({
@@ -753,7 +772,7 @@ describe("the generated gateway", () => {
       });
       await expect(
         mock(
-          call("createUser", { payload: { email: "taken@example.test" } }),
+          chosen("createUser", { payload: { email: "taken@example.test" } }),
           context,
         ),
       ).resolves.toEqual({
@@ -765,9 +784,9 @@ describe("the generated gateway", () => {
 
     it("refuses what the gateway refuses, before any fixture is read", async () => {
       await expect(
-        mock(call("createUser", { payload: {} }), context),
+        mock(chosen("createUser", { payload: {} }), context),
       ).resolves.toEqual({ ok: false, error: { code: "INVALID_INPUT" } });
-      await expect(mock(call("deleteUser", {}), context)).resolves.toEqual({
+      await expect(mock(chosen("deleteUser", {}), context)).resolves.toEqual({
         ok: false,
         error: { code: "OPERATION_NOT_FOUND" },
       });
@@ -779,6 +798,17 @@ describe("the generated gateway", () => {
           },
           context,
         ),
+      ).resolves.toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
+    });
+
+    it("refuses a caller whose token doesn't choose it, as a real user's never does", async () => {
+      const input = { payload: { email: "a@b.test" } };
+      await expect(mock(call("createUser", input), context)).resolves.toEqual({
+        ok: false,
+        error: { code: "UNAUTHENTICATED" },
+      });
+      await expect(
+        mock(call("createUser", input, { mockGateways: ["other"] }), context),
       ).resolves.toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
     });
 

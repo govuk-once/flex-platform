@@ -84,4 +84,14 @@ export interface OriginRequestConfig {
   readonly privateKeysTable: string;
   /** The secret the edge derives each caller's push ID with, by name, in the signing region. */
   readonly pushIdSecret: string;
+  /** Who may choose mock gateways, and which, or `null` where the environment has none. */
+  readonly mockGateways: MockGatewaysConfig | null;
+}
+
+/** Where an environment has mock gateways, which its test users may choose. */
+export interface MockGatewaysConfig {
+  /** The test user pool's issuer, one of `issuers`. Only its users may choose. */
+  readonly issuer: string;
+  /** Every gateway in the environment, by id. Each has a mock. */
+  readonly gatewayIds: readonly string[];
 }

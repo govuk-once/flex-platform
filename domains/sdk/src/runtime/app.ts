@@ -265,6 +265,7 @@ async function readInput(
 interface HandlerContext {
   readonly caller: Caller;
   readonly token: string;
+  readonly mockGateways: readonly string[];
   readonly deadline: number;
   readonly log: Logger;
 }
@@ -274,13 +275,13 @@ interface HandlerContext {
 async function runHandler(
   route: CompiledRoute,
   input: HandlerInput,
-  { caller, token, deadline, log }: HandlerContext,
+  { caller, token, mockGateways, deadline, log }: HandlerContext,
 ): Promise<Outcome> {
   let settled: DeadlineOutcome<unknown>;
 
   try {
     settled = await runBeforeDeadline(deadline, (signal) =>
-      withCallerContext({ deadline, secure: { token } }, () =>
+      withCallerContext({ deadline, secure: { token }, mockGateways }, () =>
         route.handler({ ...input, caller, signal, log }),
       ),
     );
@@ -427,7 +428,7 @@ export function createApp(
       return { outcome: refusal(500, "caller: failed to read caller token") };
     }
 
-    const { caller, token } = callerToken;
+    const { caller, token, mockGateways } = callerToken;
 
     // Checked before routing, as the Frontdoor checks it, so a path that could be read as another
     // reaches no handler.
@@ -476,7 +477,13 @@ export function createApp(
       // The input can be read in time with none left, and a handler is never called after it.
       if (Date.now() >= deadline) return passedBeforeHandler();
 
-      return runHandler(route, read.input, { caller, token, deadline, log });
+      return runHandler(route, read.input, {
+        caller,
+        token,
+        mockGateways,
+        deadline,
+        log,
+      });
     }
 
     // Caught here as well as in `handle`, so a failure once a route is found keeps the route on its

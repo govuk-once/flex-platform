@@ -1,6 +1,8 @@
 // Turns a verified request into the one CloudFront sends to the domain: its origin, its path,
 // without the caller's token, and signed.
 
+import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
+
 import type { Route } from "./route.ts";
 import { SIGNED_HEADERS, type SignRequest } from "./sign.ts";
 import type {
@@ -71,6 +73,9 @@ export async function forward(
   // Explicitly, rather than trusting the signature to replace it: the domain never sees the
   // caller's token.
   delete headers.authorization;
+  // A test user's choice of mocks, which the caller token carries if it was allowed. The domain
+  // reads it from there, signed, never from the caller's header.
+  delete headers[MOCK_GATEWAYS_HEADER];
   // Set before signing, so the signature covers it. The CloudFront Function has already removed
   // any copy a caller sent.
   headers[CALLER_TOKEN_HEADER] = [{ key: "X-Flex-Secure", value: callerToken }];

@@ -20,7 +20,7 @@ import {
   KEYS_MAX_AGE_MS,
 } from "./token.ts";
 
-const CALLER = { pairwiseId: "pairwise-id" };
+const CALLER = { pairwiseId: "pairwise-id", issuer: ISSUER };
 
 // How long the library waits, after a key ID the issuer's keys didn't hold, to fetch them again.
 const UNKNOWN_KEY_WAIT_MS = 10_000;
@@ -49,6 +49,7 @@ describe("createTokenVerifier", () => {
 
     await expect(verify(token())).resolves.toEqual({
       pairwiseId: "pairwise-id",
+      issuer: ISSUER,
     });
   });
 
@@ -74,7 +75,7 @@ describe("createTokenVerifier", () => {
 
     await expect(
       verify(token({ payload: other, key: OTHER_KEY })),
-    ).resolves.toEqual({ pairwiseId: "pairwise-id" });
+    ).resolves.toEqual({ pairwiseId: "pairwise-id", issuer: OTHER_ISSUER });
     await expect(verify(token({ payload: other }))).resolves.toEqual({
       reason: "signature",
     });
@@ -148,6 +149,7 @@ describe("createTokenVerifier", () => {
 
     await expect(verify(signed)).resolves.toEqual({
       pairwiseId: "pairwise-id",
+      issuer: ISSUER,
     });
     await expect(verify(variant)).resolves.toEqual({ reason: "malformed" });
   });
@@ -189,6 +191,7 @@ describe("createTokenVerifier", () => {
     vi.advanceTimersByTime(1);
     await expect(verify(token())).resolves.toEqual({
       pairwiseId: "pairwise-id",
+      issuer: ISSUER,
     });
     expect(fetched).toEqual([jwksUri(ISSUER), jwksUri(ISSUER)]);
   });

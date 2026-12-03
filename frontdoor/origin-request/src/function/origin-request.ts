@@ -6,7 +6,12 @@ import { authorizationToken } from "./authorization.ts";
 import type { SignCallerToken } from "./caller-token.ts";
 import { forward } from "./forward.ts";
 import {
+  chosenMockGateways,
+  type MockGatewaysRefusal,
+} from "./mock-gateways.ts";
+import {
   badRequest,
+  forbidden,
   internalError,
   methodNotAllowed,
   notFound,
@@ -22,6 +27,7 @@ import { requestTraceId } from "./trace-id.ts";
 import type {
   CloudFrontRequest,
   CloudFrontResultResponse,
+  MockGatewaysConfig,
   OriginRequestEvent,
 } from "./types.ts";
 
@@ -30,6 +36,7 @@ export interface OriginRequestOptions {
   readonly routes: Routes;
   readonly sign: SignRequest;
   readonly signCallerToken: SignCallerToken;
+  readonly mockGateways: MockGatewaysConfig | null;
 }
 
 // Verify the token, route the request to its domain, sign the caller token, and sign the request.
@@ -93,11 +100,21 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
         return notFound(ids.traceId);
       }
 
+      // After the route, so the answer to a choice says nothing about which domains exist. Anyone
+      // but a test user is refused, not ignored, so nobody believes a mock answered who didn't.
+      const mocks = chosenMockGateways(
+        request.headers,
+        verified.issuer,
+        options.mockGateways,
+      );
+      if ("refused" in mocks) return refusedMockChoice(mocks.refused, ids);
+
       // No key to sign with fails the request, as anything else here does: nothing is forwarded
       // without the token.
       const callerToken = await options.signCallerToken({
         pairwiseId: verified.pairwiseId,
         jti: config.requestId,
+        mockGateways: mocks.gatewayIds,
       });
       const forwarded = await forward(
         request,
@@ -118,6 +135,18 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
       return internalError(ids.traceId);
     }
   };
+}
+
+// Only a test user may choose, so anyone else is forbidden. Any other refusal is a choice that
+// can't be made.
+function refusedMockChoice(
+  reason: MockGatewaysRefusal,
+  ids: RequestIds,
+): CloudFrontResultResponse {
+  logOutcome("origin_request_mock_gateways_rejected", ids, { reason });
+  return reason === "not_a_test_user"
+    ? forbidden(ids.traceId)
+    : badRequest(ids.traceId);
 }
 
 function saysJson(request: CloudFrontRequest): boolean {

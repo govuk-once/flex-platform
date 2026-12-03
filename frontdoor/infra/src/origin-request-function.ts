@@ -1,5 +1,6 @@
 import type { KeyKind } from "@repo/frontdoor-key-rotation";
 import {
+  type MockGatewaysConfig,
   type OriginRequestConfig,
   SIGNING_REGION,
 } from "@repo/frontdoor-origin-request";
@@ -70,6 +71,8 @@ export interface OriginRequestFunctionProps {
   readonly routes: OriginRequestConfig["routes"];
   /** The accounts whose APIs the function may call: the environment's domain accounts. */
   readonly apiAccounts: readonly string[];
+  /** Who may choose mock gateways, and which, or `null` where the environment has none. */
+  readonly mockGateways: MockGatewaysConfig | null;
 }
 
 /**
@@ -211,6 +214,7 @@ export class OriginRequestFunction extends Construct {
           callerTokenAudience: callerTokenAudience(environment),
           privateKeysTable,
           pushIdSecret: pushIdSecretName(environment),
+          mockGateways: props.mockGateways,
         }),
       ),
       memorySize: ORIGIN_REQUEST_MEMORY_MB,

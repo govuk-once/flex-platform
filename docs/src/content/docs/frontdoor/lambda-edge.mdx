@@ -27,11 +27,14 @@ behaviour can't have both kinds of function on its viewer events.
 The origin request policy decides what Lambda@Edge, and later the origin, sees of the request. It
 forwards:
 
-- the `authorization`, `content-type`, `accept`, `x-correlation-id` and `x-flex-secure` headers;
+- the `authorization`, `content-type`, `accept`, `x-correlation-id`, `x-flex-mock-gateways` and
+  `x-flex-secure` headers;
 - every query string;
 - no cookies.
 
-It names `authorization` because CloudFront otherwise removes it from a GET or HEAD. Nothing else
+It names `authorization` because CloudFront otherwise removes it from a GET or HEAD. It names
+`x-flex-mock-gateways` in every environment, so that Lambda@Edge sees a
+[choice of mocks](#choosing-mock-gateways) and config alone decides where one is allowed. Nothing else
 the viewer sent is forwarded, including CloudFront's viewer address and location headers.
 
 The policy also has to name every header Lambda@Edge sets, other than `Host` and AWS's `x-amz-*`
@@ -102,6 +105,9 @@ shape, with `x-rejected-by: lambda-edge`:
   caller without one learns nothing about which domains exist.
 - If it can't sign a verified request's query, it answers with a 400,
   `{"message":"Bad request","type":"client_error"}`. See [signing](#signing).
+- If a verified request's [choice of mocks](#choosing-mock-gateways) can't be made, it answers
+  with the same 400, or with a 403, `{"message":"Forbidden","type":"client_error"}`, for a caller
+  who isn't a test user.
 - Anything else gets a 500, `{"message":"Internal server error","type":"server_error"}`. Causes
   include keys that can't be fetched, credentials that aren't there, a body CloudFront truncated,
   or a result CloudFront would refuse.
@@ -132,8 +138,10 @@ Each copy of the function writes in the region it ran in, and only eu-west-2 kee
 ## The function
 
 Lambda@Edge has no environment variables. So `buildOriginRequestFunction` bakes an environment's
-trusted issuers and routing map into the bundle. It refuses a route that isn't a domain name and a
-DNS host. The bundle is one CommonJS file, `index.js` with the handler `index.handler`, holding
+trusted issuers and routing map into the bundle. Where the environment has mock gateways, it bakes
+in the test user pool's issuer and the environment's gateway ids too. It refuses a route that
+isn't a domain name and a DNS host, a test user pool it doesn't trust, and a gateway id that isn't
+a name a gateway can have. The bundle is one CommonJS file, `index.js` with the handler `index.handler`, holding
 every dependency. It isn't minified, so a logged source location points at readable code, under a
 comment naming its source file. The package's tests run the bundle in a fresh Node.js process
 outside the workspace.
@@ -193,6 +201,39 @@ accounts to `<domain>.<domain_account_zone>`. The domain's host is named with th
 the map. The Frontdoor's stack deploys after every domain stack in its environment, so it never
 routes to a host that doesn't exist.
 
+## Choosing mock gateways
+
+A test user can have [mocks](/flex-platform/gateways/fixtures/) answer in place of some of the
+environment's gateways. The request names them in `x-flex-mock-gateways`, by id, separated by
+commas:
+
+```http
+x-flex-mock-gateways: udp, dvla
+```
+
+A gateway the header doesn't name answers as itself, so a test can use mocks for some upstreams
+and the environment's own for the rest. After routing, Lambda@Edge checks the choice, and answers
+any that fails without forwarding the request:
+
+| The request | Answer |
+|---|---|
+| Is in an environment with no mock gateways. The CloudFront Function refuses it first | 400 |
+| Has a token that the environment's test user pool, `testing.userIssuer`, didn't sign | 403 |
+| Sends the header more than once | 400 |
+| Has an empty entry, or names a gateway the environment doesn't have, or one twice | 400 |
+
+A choice from anyone but a test user is refused rather than ignored, so nobody believes a mock
+answered them when it didn't. Each refusal is logged as `origin_request_mock_gateways_rejected`,
+with a fixed reason code.
+
+Lambda@Edge signs the choice into the [caller token](#the-caller-token) as `mockGateways`, and
+never forwards the header. A domain reads the choice from the token alone. The
+[gateway client](/flex-platform/domains/calling-gateways/#the-caller-context) then invokes the mock
+of each gateway the token names. Each mock refuses a caller whose token doesn't name it, and each
+gateway refuses a caller whose token names its mock. So a real user is never answered by a mock,
+even through a domain's mistake, and a test user is never answered by an upstream they chose to
+mock.
+
 ## Signing
 
 Lambda@Edge signs the request it forwards with AWS Signature Version 4, for `execute-api` in
@@ -246,7 +287,8 @@ Lambda@Edge. A domain passes it on to the gateways it calls. It says who the req
 
 - `pairwiseId`, the verified access token's `username`;
 - `service`, the service the caller uses;
-- `pushId`, the ID their notifications are pushed to.
+- `pushId`, the ID their notifications are pushed to;
+- `mockGateways`, the [mocks a test user chose](#choosing-mock-gateways), if they chose any.
 
 Its `jti` is CloudFront's ID for the request, so a gateway call traces to the request that made
 it. Lambda@Edge sets the header before it signs the request, so the signature covers it. The

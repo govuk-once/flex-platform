@@ -24,6 +24,7 @@ import { createTokenVerifier } from "./token.ts";
 import type {
   CloudFrontRequest,
   CloudFrontResultResponse,
+  MockGatewaysConfig,
   OriginRequestEvent,
 } from "./types.ts";
 
@@ -53,10 +54,16 @@ const signCallerToken = vi.fn<SignCallerToken>(({ pairwiseId, jti }) =>
   Promise.resolve(`caller-token.${pairwiseId}.${jti}`),
 );
 
+// The environment's test users and its gateways, for a handler where mocks can be chosen.
+const TEST_ISSUER =
+  "https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_testusers";
+const MOCK_GATEWAYS = { issuer: TEST_ISSUER, gatewayIds: ["dvla", "udp"] };
+
 function handlerWith(
   verifyToken?: VerifyToken,
   sign: SignRequest = SIGN,
   signToken: SignCallerToken = signCallerToken,
+  mockGateways: MockGatewaysConfig | null = null,
 ) {
   const { fetcher } = fakeFetcher({
     [jwksUri(ISSUER)]: jwks([{ kid: KID, key: ISSUER_KEY }]),
@@ -66,6 +73,7 @@ function handlerWith(
     routes: ROUTES,
     sign,
     signCallerToken: signToken,
+    mockGateways,
   });
 }
 
@@ -198,6 +206,100 @@ describe("createOriginRequestHandler", () => {
         },
       },
     ]);
+  });
+
+  describe("a choice of mock gateways", () => {
+    // A verifier that stands in for the issuer's: the token names who it is from.
+    const verifyAs: VerifyToken = (value) =>
+      Promise.resolve({ pairwiseId: "pairwise-id", issuer: value });
+
+    const choosing = (issuer: string, ...values: string[]) =>
+      originRequestEvent({
+        headers: {
+          authorization: `Bearer ${issuer}`,
+          "x-correlation-id": TRACE_ID,
+          "x-flex-mock-gateways": values,
+        },
+      });
+
+    const handler = (mockGateways: MockGatewaysConfig | null = MOCK_GATEWAYS) =>
+      handlerWith(verifyAs, SIGN, signCallerToken, mockGateways);
+
+    beforeEach(() => {
+      signCallerToken.mockClear();
+    });
+
+    const rejectedWith = (reason: string) => [
+      {
+        level: "INFO",
+        message: "telemetry",
+        telemetry: {
+          event: "origin_request_mock_gateways_rejected",
+          details: { traceId: TRACE_ID, requestId: REQUEST_ID, reason },
+        },
+      },
+    ];
+
+    it("signs a test user's choice into the caller token, and forwards no header", async () => {
+      const forwarded = asRequest(
+        await handler()(choosing(TEST_ISSUER, "udp , dvla")),
+      );
+
+      expect(signCallerToken).toHaveBeenLastCalledWith({
+        pairwiseId: "pairwise-id",
+        jti: REQUEST_ID,
+        mockGateways: ["udp", "dvla"],
+      });
+      expect(forwarded.headers["x-flex-mock-gateways"]).toBeUndefined();
+    });
+
+    it("signs no choice for a request that makes none", async () => {
+      await handler()(withToken(TEST_ISSUER));
+
+      expect(signCallerToken).toHaveBeenLastCalledWith({
+        pairwiseId: "pairwise-id",
+        jti: REQUEST_ID,
+        mockGateways: [],
+      });
+    });
+
+    it("refuses anyone but a test user with a 403", async () => {
+      const response = asResponse(await handler()(choosing(ISSUER, "udp")));
+
+      expect(response.status).toBe("403");
+      expect(JSON.parse(response.body)).toEqual({
+        message: "Forbidden",
+        type: "client_error",
+      });
+      expect(loggedLines()).toEqual(rejectedWith("not_a_test_user"));
+      expect(signCallerToken).not.toHaveBeenCalled();
+    });
+
+    it("refuses a choice where the environment has no mock gateways", async () => {
+      const response = asResponse(
+        await handler(null)(choosing(TEST_ISSUER, "udp")),
+      );
+
+      expect(response.status).toBe("400");
+      expect(loggedLines()).toEqual(rejectedWith("no_mock_gateways"));
+    });
+
+    it.each([
+      ["repeated", ["udp", "dvla"]],
+      ["empty_entry", ["udp,"]],
+      ["empty_entry", [""]],
+      ["unknown_gateway", ["udb"]],
+      ["unknown_gateway", ["UDP"]],
+      ["duplicate_gateway", ["udp,dvla,udp"]],
+    ])("refuses a choice that is %s with a 400", async (reason, values) => {
+      const response = asResponse(
+        await handler()(choosing(TEST_ISSUER, ...values)),
+      );
+
+      expect(response.status).toBe("400");
+      expect(loggedLines()).toEqual(rejectedWith(reason));
+      expect(signCallerToken).not.toHaveBeenCalled();
+    });
   });
 
   it("signs the body it forwards, and leaves the body as it was", async () => {
@@ -554,6 +656,7 @@ describe("createOriginRequestHandler", () => {
       routes: ROUTES,
       sign: SIGN,
       signCallerToken,
+      mockGateways: null,
     });
 
     const response = await handler(originRequestEvent());
