@@ -1,15 +1,185 @@
 ---
 title: Sealing keys
-description: The keys an external system encrypts a value to, so the value passes through the app unread. How key rotation makes and removes them, the JWKS endpoint that publishes the public key, and how CloudFront's copy is dropped when the keys change.
+description: How an external system seals a value so it passes through the app unread, and how the edge unseals it for the one domain it was sealed for. The keys, their rotation, and the JWKS endpoint that publishes the public key.
 ---
 
-An external system seals a value by encrypting it to a public key the platform publishes. The
-value then passes through the app unread. The platform makes those keys, rotates them, and
-publishes the public key at [`/.well-known/jwks.json`](#the-jwks-endpoint), on the Frontdoor's own
-name.
+An external system seals a value by encrypting it to a public key the platform publishes. The app
+sends the sealed value with a request, and can't read it. The edge decrypts it, and sends the value
+to the one domain it was sealed for. The platform makes the keys, rotates them, and publishes the
+public key at [`/.well-known/jwks.json`](#the-jwks-endpoint), on the Frontdoor's own name.
 
-Unsealing, which decrypts a sealed value at the edge, is planned. The edge's role is the one role
-that may read the private keys and decrypt them.
+- [Sealing a value](#sealing-a-value) is what a system that seals follows.
+- [Unsealing](#unsealing) is what the edge does with a sealed value, and what a domain receives.
+
+The domain SDK giving a handler the value is planned.
+
+## Sealing a value
+
+A sealed value is a JWE ([RFC 7516](https://www.rfc-editor.org/rfc/rfc7516)) in its compact
+serialisation. The edge takes it in one form and refuses every other, so a system that seals a
+value follows each step exactly:
+
+1. **Fetch the keys.** `GET https://<the Frontdoor's name>/.well-known/jwks.json`, with a
+   `User-Agent` header. See [the JWKS endpoint](#the-jwks-endpoint). A copy may be kept for an
+   hour, as the answer's `Cache-Control` says, and no longer.
+2. **Choose the key.** The set normally holds one key. If it holds more, use the last, which is
+   the newest.
+3. **Write the protected header.** It holds exactly four members:
+
+   | Member | Value |
+   |---|---|
+   | `alg` | `"RSA-OAEP-256"` |
+   | `enc` | `"A256GCM"` |
+   | `kid` | The chosen key's `kid`, as the set gives it |
+   | `domain` | The name of the domain the value is for: the `<domain>` of `/app/<domain>/...` |
+
+   ```json
+   {"alg":"RSA-OAEP-256","enc":"A256GCM","kid":"20261106T120000Z","domain":"udp"}
+   ```
+
+   `typ` and `cty` may be there too, and the edge ignores them. Any other member refuses the
+   value, including `zip` and `crit`. A compact JWE has no header but the protected one.
+4. **Encrypt the value.**
+   - Make a 256-bit content key and a 96-bit IV at random, for this value alone.
+   - Encrypt the content key to the chosen public key with RSA-OAEP, with SHA-256 as both its
+     hash and its MGF1 hash.
+   - Encrypt the value with AES-256 in GCM, with a 128-bit tag. The additional authenticated data
+     is the protected header's base64url text, as RFC 7516 sets out.
+
+   The value is any bytes, at least one of them, and isn't compressed.
+5. **Serialise it.** Five parts joined by dots, each base64url with no padding:
+   `<protected header>.<encrypted key>.<IV>.<ciphertext>.<tag>`.
+6. **Keep it to 4,096 characters.** With an RSA 4096 key, that leaves a value of 2,450 bytes for a
+   domain named in three characters, and 2,421 for a name of 32, the longest.
+7. **Have the app send it once.** The app sends the sealed value as the `x-flex-sealed` header,
+   once, on a request to `/app/<domain>/...` for the domain it was sealed for.
+
+A JWE library does steps 4 and 5, given the header, the key and the two algorithms.
+
+### What sealing doesn't prove
+
+Sealing keeps a value from whoever carries it. It proves nothing else:
+
+- **Not who sealed it.** The key is public, so anyone can seal any value for any domain.
+- **Not when.** A sealed value holds no time. It unseals for as long as its key is kept, and can
+  be sent any number of times.
+- **Not whose it is.** Nothing ties a sealed value to a user. Any caller with a valid token can
+  send it.
+
+So a domain validates the value it receives, as it does any input.
+
+## Unsealing
+
+The edge unseals a sealed value and sends it to the domain it was sealed for. No domain is
+configured to receive one, and none is treated differently: a value unseals for whichever domain
+its header names, on a request for that domain.
+
+1. The [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#the-checks) keeps
+   `x-flex-sealed`, the one `x-flex-` header a caller may send, and checks its form.
+2. [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#unsealing) checks the value, decrypts it,
+   and sends it on as `x-flex-unsealed`.
+
+A request with no `x-flex-sealed` header is handled as it always was. The edge reads no sealing key
+for it.
+
+### What a domain receives
+
+`x-flex-unsealed` holds the value's bytes as base64url, with no padding.
+
+- A request has the header only if it carried a sealed value and the edge unsealed it.
+- Only the edge sets it. Both functions remove a caller's own `x-flex-unsealed`, and the
+  [request's signature](/flex-platform/frontdoor/lambda-edge/#signing) covers the header.
+- A domain never receives `x-flex-sealed`. Lambda@Edge removes it from every request it forwards.
+- [The value is unproven input](#what-sealing-doesnt-prove), which the domain validates.
+
+### When a value is refused
+
+Lambda@Edge looks at a sealed value once it has verified the token and found the request's route.
+It first checks what needs no key: the value's form, its protected header, and that it was sealed
+for the request's domain. Only then does it [read the keys](#the-keys-at-the-edge) and decrypt.
+
+Every refusal is the same answer, a 400 with the body
+`{"message":"Bad request","type":"client_error"}`. It says nothing of why. The reason is in the
+function's log alone:
+
+| `reason` | The sealed value | Refused by |
+|---|---|---|
+| `repeated` | Was sent more than once | Both functions |
+| `too_long` | Is over 4,096 characters | Both functions |
+| `malformed` | Isn't five parts with dots between, each base64url as an encoder writes it, with no padding. No part may be empty, so an empty value is refused here, since its ciphertext is empty | Both functions |
+| `header` | Has a protected header that isn't a JSON object | Lambda@Edge |
+| `header_member` | Has a protected header member other than the four, `typ` and `cty` | Lambda@Edge |
+| `algorithm` | Has an `alg` other than `RSA-OAEP-256`, or an `enc` other than `A256GCM` | Lambda@Edge |
+| `key_id` | Has a `kid` that isn't a string in a key ID's form | Lambda@Edge |
+| `domain` | Has a `domain` other than the domain the request is for | Lambda@Edge |
+| `unknown_key` | Names a key the private keys table doesn't hold: one never made, removed or revoked | Lambda@Edge |
+| `key_not_started` | Names a key made ahead of its start | Lambda@Edge |
+| `undecryptable` | Doesn't decrypt. See [decrypting](#decrypting) | Lambda@Edge |
+
+### Decrypting
+
+Lambda@Edge decrypts with Node's `crypto` alone. The two algorithms are fixed in the code, and
+nothing the header says chooses how a value is decrypted. Each length is checked before the part
+is used:
+
+| Part | Must be |
+|---|---|
+| The encrypted key | The length of the RSA key, 512 bytes |
+| The IV | 12 bytes |
+| The tag | 16 bytes. The cipher is told that length, so it never accepts a shorter tag |
+| The content key RSA gives | 32 bytes |
+
+The additional authenticated data is the protected header's text exactly as it was sent. So a
+header changed since the value was sealed fails at the tag, even one rewritten as the same JSON.
+
+A wrong length, RSA's refusal of the encrypted key and a tag that doesn't match are all the one
+refusal, `undecryptable`. When RSA refuses the encrypted key, decryption goes on with a content key
+made at random and fails at the tag, as RFC 7516 recommends.
+
+### The keys at the edge
+
+Lambda@Edge reads the sealing private keys from eu-west-2 for each sealed value, wherever the copy
+runs, and keeps no copy of the table:
+
+| What | When |
+|---|---|
+| Read the [private keys table](#keys) | Once for every sealed value that passes the checks needing no key. The read is consistent, and the whole table in one page |
+| Read for a request with no sealed value | Never |
+| Decrypt a private key with KMS | Once for each key, for each copy of the function: when this request's read returned the key the value names, the key has started, and the copy doesn't hold it yet |
+| Each DynamoDB or KMS call | Has 1.5 seconds, and one try |
+| A read or a decrypt fails | That request gets a 500. The next sealed value reads again |
+
+The read decides which keys unseal. A copy keeps each private key it has decrypted, by key ID, but
+uses one only when this request's read returned that key. A read that doesn't return a key the
+copy holds drops it.
+
+The read fails if the table holds anything other than keys, or needs more than one page. It is the
+[signing keys' read](/flex-platform/frontdoor/caller-token/#signing), with the same code. Only
+when each reads differs: the edge signs every request, so it keeps its signing keys between reads,
+and a sealed value is rare, so it reads for each.
+
+Lambda@Edge unseals while it signs the caller token, not after. So a copy's first sealed request
+waits for the slower of the two, not for both.
+
+### Keys that have stopped, and revoked keys
+
+- **A key that has stopped still unseals,** for as long as the table holds it. Rotation removes it
+  seven days after it was replaced. So a value sealed just before a switch, or to a copy of the
+  key set fetched before it, unseals for those seven days.
+- **A revoked key unseals nothing,** from the first sealed value after the revocation. See
+  [after revoking a key](#after-revoking-a-key) for how long a sealer may go on sealing to it.
+
+### Logs
+
+Neither function logs a sealed value, an unsealed one, or any text from a protected header:
+
+| Event | Function | Holds |
+|---|---|---|
+| `viewer_request_sealed_rejected` | CloudFront Function | `reason` |
+| `origin_request_sealed_rejected` | Lambda@Edge | `reason`. `sealingKeyId` too, once the value names a key the read returned |
+| `origin_request_forwarded` | Lambda@Edge | `unsealed`, whether the request carries an unsealed value. `sealingKeyId`, the key that unsealed it |
+
+[WAF](/flex-platform/frontdoor/overview/#waf) redacts both headers in its logs.
 
 ## Keys
 
@@ -24,7 +194,7 @@ in two tables, whose items have the same shape as the caller token's.
 | What | Where | Holds |
 |---|---|---|
 | `alias/frontdoor-<environment>-sealing` | KMS, frontdoor account, eu-west-2 | The key that wraps the private keys. Retained, with rotation of its own key material on |
-| `frontdoor-<environment>-sealing-private-keys` | DynamoDB, frontdoor account, eu-west-2 | An item for each key rotation holds, with the private key as KMS encrypted it. The edge's role alone may read it |
+| `frontdoor-<environment>-sealing-private-keys` | DynamoDB, frontdoor account, eu-west-2 | An item for each key rotation holds, with the private key as KMS encrypted it. The edge [reads it](#the-keys-at-the-edge) |
 | `frontdoor-<environment>-sealing-public-keys` | DynamoDB, frontdoor account, eu-west-2 | An item for each key rotation holds, with the public key as KMS returned it, in DER. In a revoked key's place, for a day, its record. And the item `#version`. The [JWKS function](#the-function) reads it |
 
 Each private key is encrypted with the encryption context `{ purpose: "flex-sealing", kid }`. The
@@ -56,7 +226,8 @@ The code that rotates the caller token's keys rotates the sealing keys too.
 [the check](/flex-platform/frontdoor/key-rotation/#checking-the-keys) of each key,
 [the one transaction](/flex-platform/frontdoor/key-rotation/#writing-the-tables), and
 [revoking a key](/flex-platform/frontdoor/key-rotation/#revoking-a-key). Where that page says the
-edge holds a key, nothing holds a sealing key yet.
+edge holds a key ahead of its start, it means the caller token's keys. The edge
+[reads the sealing keys](#the-keys-at-the-edge) for each sealed value, and holds none ahead.
 
 The sealing keys have a function, a schedule, roles, an alarm and a log group of their own, each
 named for them. They also have their own timings:
@@ -97,7 +268,8 @@ to do for each.
 
 To revoke a sealing key, invoke `frontdoor-<environment>-sealing-key-rotation` with
 `{ "revoke": "<kid>" }`. The key leaves both tables, so nothing sealed to it can be opened again.
-If it was the key in use, the run that follows makes another, which starts at once.
+The edge refuses it from the first sealed value after the run. If it was the key in use, the run
+that follows makes another, which starts at once.
 
 The JWKS function leaves the key out from its next read. The change to the table also has
 CloudFront [drop its copies](#when-the-keys-change) of the key set, so CloudFront asks the function
@@ -108,7 +280,10 @@ again. But a copy that holds the key can still be used:
 | Whoever fetched the set before the revocation | Up to an hour | Nothing the platform does |
 | CloudFront, if the [invalidation fails](#when-an-invalidation-fails) | Up to an hour, and whoever fetches it then, an hour more | An invalidation created by hand |
 
-So a value can be sealed to a revoked key for up to an hour after the revocation.
+So a sealer may go on sealing to a revoked key for up to an hour after the revocation, from a
+copy of the key set it fetched before. If the invalidation fails as well, that is up to two hours.
+The edge refuses each of those values with the [400](#when-a-value-is-refused), until the sealer
+fetches the keys again.
 
 ## The JWKS endpoint
 

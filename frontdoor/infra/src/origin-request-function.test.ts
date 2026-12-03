@@ -144,6 +144,7 @@ describe("OriginRequestFunction", () => {
         routes: ROUTES,
         callerTokenAudience: "flex:sandbox:gateways",
         privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
+        sealingPrivateKeysTable: "frontdoor-sandbox-sealing-private-keys",
         pushIdSecret: "frontdoor-sandbox-push-id-secret",
       }),
     );

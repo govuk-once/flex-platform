@@ -1,6 +1,6 @@
 // One log line per request, in the CloudFront Function's shape. Every value is a fixed code, an ID
-// the platform derived, or a source location. Never the token, its claims, or a library's error
-// text, which can quote a claim.
+// the platform derived, or a source location. Never the token, its claims, a sealed value or what
+// it holds, or a library's error text, which can quote a claim.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import type { UnexpectedErrorSummary } from "@repo/utils/describe-unexpected-error";
@@ -12,6 +12,7 @@ export type OriginRequestEventName =
   | "origin_request_path_rejected"
   | "origin_request_content_type_rejected"
   | "origin_request_query_rejected"
+  | "origin_request_sealed_rejected"
   | "origin_request_token_missing"
   | "origin_request_token_invalid"
   | "origin_request_token_expired"
@@ -24,10 +25,14 @@ export interface RequestIds {
   readonly requestId: string;
 }
 
-// A reason is a fixed code. A domain is a name from the config, never the caller's path.
+// A reason is a fixed code. A domain is a name from the config, never the caller's path. A sealing
+// key's ID is one the private keys table holds, never one only a sealed value names.
 export interface OutcomeDetails {
   readonly reason?: string;
   readonly domain?: string;
+  /** Whether a forwarded request carries a value the edge unsealed. */
+  readonly unsealed?: boolean;
+  readonly sealingKeyId?: string;
 }
 
 export function logOutcome(

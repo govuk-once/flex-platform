@@ -36,8 +36,9 @@ export function unsupportedMediaType(
   return rejection("415", "Unsupported media type", "client_error", traceId);
 }
 
-// A query no signature can cover, so nothing is forwarded. The caller's fault, after the token is
-// verified.
+// A query no signature can cover, or a sealed value the edge won't unseal, so nothing is
+// forwarded. The caller's fault, after the token is verified. One answer for every sealed value
+// refused, which says nothing of why.
 export function badRequest(traceId: string): CloudFrontResultResponse {
   return rejection("400", "Bad request", "client_error", traceId);
 }

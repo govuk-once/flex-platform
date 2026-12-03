@@ -15,16 +15,20 @@ import { createPushIdDeriver } from "./push-id.ts";
 import { createRequestSigner } from "./sign.ts";
 import { createTokenVerifier } from "./token.ts";
 import type { OriginRequestConfig } from "./types.ts";
+import { createSealingKeyLoader, createUnsealer } from "./unseal.ts";
 
 declare const ORIGIN_REQUEST_CONFIG: OriginRequestConfig;
 
-// One attempt per call: each loader waits before reading again, and keeps what it has meanwhile,
-// so a retry here would only spend the request's time.
+// One attempt per call. The caller token's loaders wait before reading again, and keep what they
+// have meanwhile, and the next sealed request reads the sealing keys again. So a retry here would
+// only spend the request's time.
 const SIGNING_REGION_CLIENT = {
   region: SIGNING_KEY_REGION,
   credentials: () => Promise.resolve(credentialsFromEnvironment()),
   maxAttempts: 1,
 };
+const dynamodb = new DynamoDBClient(SIGNING_REGION_CLIENT);
+const kms = new KMSClient(SIGNING_REGION_CLIENT);
 
 export const handler = createOriginRequestHandler({
   verifyToken: createTokenVerifier(ORIGIN_REQUEST_CONFIG.issuers),
@@ -33,8 +37,8 @@ export const handler = createOriginRequestHandler({
   signCallerToken: createCallerTokenSigner({
     audience: ORIGIN_REQUEST_CONFIG.callerTokenAudience,
     loadKey: createSigningKeyLoader({
-      dynamodb: new DynamoDBClient(SIGNING_REGION_CLIENT),
-      kms: new KMSClient(SIGNING_REGION_CLIENT),
+      dynamodb,
+      kms,
       tableName: ORIGIN_REQUEST_CONFIG.privateKeysTable,
     }),
     derivePushId: createPushIdDeriver({
@@ -42,4 +46,11 @@ export const handler = createOriginRequestHandler({
       secretId: ORIGIN_REQUEST_CONFIG.pushIdSecret,
     }),
   }),
+  unseal: createUnsealer(
+    createSealingKeyLoader({
+      dynamodb,
+      kms,
+      tableName: ORIGIN_REQUEST_CONFIG.sealingPrivateKeysTable,
+    }),
+  ),
 });

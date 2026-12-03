@@ -180,11 +180,18 @@ describe("FrontdoorStack", () => {
     });
   });
 
-  it("keeps a sealed value's header, and the unsealed value's, out of the web ACL's logs", () => {
+  it("forwards a sealed value's header to Lambda@Edge, and keeps it and the unsealed value's out of the web ACL's logs", () => {
     const template = Template.fromStack(
       new FrontdoorStack(cdkApp(), DEV, DEV.frontdoor.issuers),
     );
 
+    template.hasResourceProperties("AWS::CloudFront::OriginRequestPolicy", {
+      OriginRequestPolicyConfig: {
+        HeadersConfig: {
+          Headers: Match.arrayWith(["x-flex-sealed", "x-flex-unsealed"]),
+        },
+      },
+    });
     template.hasResourceProperties("AWS::WAFv2::LoggingConfiguration", {
       RedactedFields: Match.arrayWith([
         { SingleHeader: { Name: "x-flex-sealed" } },
