@@ -18,6 +18,7 @@ import { DomainAccountStack } from "./stacks/domain-account.ts";
 import { FrontdoorStack } from "./stacks/frontdoor.ts";
 import { FrontdoorEdgeLogsStack } from "./stacks/frontdoor-edge-logs.ts";
 import { FrontdoorCallerTokenKeysStack } from "./stacks/frontdoor-keys.ts";
+import { FrontdoorSealingKeysStack } from "./stacks/frontdoor-sealing-keys.ts";
 import { GatewayStack } from "./stacks/gateway.ts";
 import { NetworkStack } from "./stacks/network.ts";
 import { SharedIdentityStack } from "./stacks/shared-identity.ts";
@@ -56,6 +57,7 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
       ORIGIN_REQUEST_LOG_REGION,
     );
     const callerTokenKeys = new FrontdoorCallerTokenKeysStack(app, environment);
+    new FrontdoorSealingKeysStack(app, environment);
     const frontdoor = new FrontdoorStack(
       app,
       environment,

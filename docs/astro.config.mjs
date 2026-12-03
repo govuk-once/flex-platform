@@ -40,6 +40,7 @@ export default defineConfig({
             "frontdoor/lambda-edge",
             "frontdoor/caller-token",
             "frontdoor/key-rotation",
+            "frontdoor/sealing-keys",
           ],
         },
         {

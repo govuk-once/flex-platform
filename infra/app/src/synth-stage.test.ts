@@ -39,6 +39,7 @@ describe("synthStage", () => {
       "domainaccount-dev-main",
       "frontdoor-dev-caller-token-keys",
       "frontdoor-dev-edge-logs-eu-west-2",
+      "frontdoor-dev-sealing-keys",
       "network-dev-main",
       "domain-dev-domain-a",
       "domain-dev-domain-b",

@@ -22,7 +22,8 @@ next run retries a run that fails.
 The function's code is the same for any kind of key. What is particular to the caller token's
 keys is its key policy, the `caller-token` entry of `KEY_KINDS` in `frontdoor/infra`: an Ed25519
 key pair, the encryption context's purpose, and the timings on this page. The function is built
-with it.
+with it. The [sealing keys](/flex-platform/frontdoor/sealing-keys/#rotation) are the other kind.
+They have a function, a schedule and a policy of their own, the `sealing` entry.
 
 ## A switch
 
