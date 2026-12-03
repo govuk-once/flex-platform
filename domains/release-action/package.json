@@ -1,0 +1,21 @@
+{
+  "name": "@repo/domain-release-action",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The GitHub action a domain's pipeline releases its code with.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint src/ test/",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@repo/cloudfront-js-utils": "workspace:*",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/shared-release": "workspace:*",
+    "@repo/tsconfig": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
+    "eslint": "10.15.0",
+    "vitest": "5.1.1"
+  }
+}

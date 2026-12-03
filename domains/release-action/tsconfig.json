@@ -1,0 +1,10 @@
+{
+  "extends": "@repo/tsconfig/base.json",
+  // The action's sources are JavaScript, which the runner runs as they are. They are checked
+  // against the types their comments declare.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": ["src", "test", "*.config.ts"]
+}
