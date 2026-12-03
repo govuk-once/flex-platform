@@ -25,23 +25,61 @@ is its configuration:
 
 `flex build`:
 
-1. **Bundles the module** with a handler for it, into one CommonJS file, `index.js`. The function
+1. **Takes [the build's version](#the-builds-version),** and refuses one the platform would not
+   take.
+2. **Bundles the module** with a handler for it, into one CommonJS file, `index.js`. The function
    runs it as `index.handler`, the handler every
    [release](/flex-platform/domains/release-pipeline/#what-a-release-does) sets.
-2. **Loads the bundle** in a Node process of its own, without the build's environment. A
+3. **Loads the bundle** in a Node process of its own, without the build's environment. A
    configuration the SDK refuses, or a module that throws or doesn't finish loading, fails the
    build.
-3. **Writes `dist/bundle.zip`,** holding `index.js` alone, and prints its size and SHA-256.
+4. **Builds the domain's [OpenAPI document](/flex-platform/domains/openapi-document/),** from the
+   module again, in another process like the first. A schema
+   [the document can't describe](/flex-platform/domains/openapi-document/#what-building-it-refuses)
+   fails the build, even though the function could serve it.
+5. **Writes three files,** and prints the zip's size and SHA-256, the document's size and the
+   version:
+
+   | File | Holds |
+   |---|---|
+   | `dist/bundle.zip` | `index.js` alone |
+   | `dist/openapi.json` | The document, with the version as its `info.version` |
+   | `dist/version` | The version, on a line of its own |
+
+The build removes all three as it starts, and writes them only once every step has passed. So a
+build that fails leaves nothing from an earlier one, and the three are always of one build.
 
 The same sources and installed packages give the same zip, byte for byte, so a rebuild can be
 uploaded under the same [version](/flex-platform/domains/releasing/#versions). The bundler's warnings
 print before the zip's line.
+
+Each of the two processes imports the domain's module, and every module it imports. So whatever a
+module does as it is imported, it does twice in a build.
 
 The build fails if the bundle would hold more than one copy of the gateway client. Each copy has
 its own [caller context](/flex-platform/domains/calling-gateways/), and a call through a copy the
 SDK did not set it in is refused.
 
 The SDK's code is in `domains/sdk/src/build/`, and the function's in `domains/sdk/src/lambda/`.
+
+### The build's version
+
+A build is of one [version](/flex-platform/domains/releasing/#versions) of the domain. `flex build`
+takes it from the `version` in the `package.json` of the directory it runs in, unless the command
+names one:
+
+```bash
+flex build path/to/domain.ts --version 1.4.2
+```
+
+The version goes to two places, and nothing else chooses one:
+
+- **`dist/version`,** which [the release action](/flex-platform/domains/releasing/#the-release-action)
+  uploads the bundle as.
+- **`info.version`** in the document.
+
+So the bundle and the document of one build always name the same version. The version is not in
+the zip, so the same code is the same zip under any version.
 
 ## As the function loads
 

@@ -9,6 +9,7 @@ try {
     await main(process.argv.slice(2), {
       cwd: process.cwd(),
       handlerPath: fileURLToPath(new URL("lambda.js", import.meta.url)),
+      builderPath: fileURLToPath(new URL("openapi.js", import.meta.url)),
     }),
   );
 } catch (error) {

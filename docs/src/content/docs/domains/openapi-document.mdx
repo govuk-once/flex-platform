@@ -7,15 +7,20 @@ import OpenApiDocumentDiagram from "../../../components/OpenApiDocumentDiagram.a
 
 The [domain SDK](/flex-platform/domains/overview/#domain-sdk) builds a domain's OpenAPI 3.1 document
 from its [configuration](/flex-platform/domains/configuration/) alone, without running a handler. The
-code is in `domains/sdk/src/openapi/`. The SDK does not yet export anything a domain can build the
-document with.
+code is in `domains/sdk/src/openapi/`.
+[`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) writes the document to
+`dist/openapi.json`, beside the domain's function.
 
 <OpenApiDocumentDiagram />
 
 ## What it describes
 
-The document describes the domain's routes and schemas, and the answers the SDK sends itself:
+The document describes the domain, its routes and schemas, and the answers the SDK sends itself:
 
+- **The domain, as its `info`.** The title is the domain's name, and the description is the
+  domain's `description` if it sets one. The version is
+  [the build's](/flex-platform/domains/lambda-handler/#the-builds-version), so it changes with each
+  release of the domain, whether or not its routes do.
 - **Each route as an operation.** The operation holds the route's `operationId` and `description`
   if it sets them, its path and query parameters, its body, and each response it declares. A
   parameter is required unless its field is optional or has a default.
@@ -51,7 +56,8 @@ becomes two. A recursive schema must be named, so that a client has a name for i
 ## What building it refuses
 
 Building the document checks the configuration first. It then throws an error that lists every
-schema it can't describe, each as `<field>: <problem>, <fix>`. It can't describe:
+schema it can't describe, each as `<field>: <problem>, <fix>`. `flex build` fails with that list,
+and writes nothing. It can't describe:
 
 - a schema holding what JSON doesn't carry, such as `z.date()`, or a response with a transform;
 - a recursive schema with no name;
