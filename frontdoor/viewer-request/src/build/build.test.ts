@@ -61,6 +61,29 @@ describe("buildViewerRequestFunction", () => {
     );
   });
 
+  it("keeps a sealed value, and refuses one that isn't five parts", async () => {
+    const handler = await load(buildViewerRequestFunction(CONFIG));
+    const event = (sealed: string) =>
+      viewerRequestEvent({
+        headers: {
+          authorization: `Bearer ${liveToken()}`,
+          "x-flex-sealed": sealed,
+          "x-flex-unsealed": "forged",
+        },
+      });
+
+    const passed = event("aGVhZGVy.a2V5.aXY.dGV4dA.dGFn");
+    expect(handler(passed)).toBe(passed.request);
+    expect(Object.keys(passed.request.headers).sort()).toEqual([
+      "authorization",
+      "x-correlation-id",
+      "x-flex-sealed",
+    ]);
+    expect(handler(event("aGVhZGVy.a2V5.aXY.dGV4dA"))).toMatchObject({
+      statusCode: 400,
+    });
+  });
+
   it("bakes in the issuers it was built with", async () => {
     const config: ViewerRequestConfig = {
       ...CONFIG,
