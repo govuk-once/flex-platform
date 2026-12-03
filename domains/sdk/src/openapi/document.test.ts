@@ -161,6 +161,26 @@ describe("buildOpenApiDocument", () => {
     ]);
   });
 
+  // The value is sealed for the domain, so its shape is left out: the app sends it unread.
+  it("describes a sealed value as a header, and not what it holds", async () => {
+    const built = buildWithListRoute({
+      sealed: { json: z.object({ linkId: z.string() }) },
+    });
+
+    expect(operationOf(built, "/v1/todos", "get").parameters).toEqual([
+      {
+        name: "x-flex-sealed",
+        in: "header",
+        description:
+          "A value an external system sealed for this domain, which the Frontdoor unseals",
+        required: true,
+        schema: { type: "string", maxLength: 4096 },
+      },
+    ]);
+    expect(JSON.stringify(built)).not.toContain("linkId");
+    await expectValid(built);
+  });
+
   it("describes the parameters of a named params or query object", async () => {
     const built = buildOpenApiDocument(
       {

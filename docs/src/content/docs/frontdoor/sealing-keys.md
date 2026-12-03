@@ -11,8 +11,6 @@ public key at [`/.well-known/jwks.json`](#the-jwks-endpoint), on the Frontdoor's
 - [Sealing a value](#sealing-a-value) is what a system that seals follows.
 - [Unsealing](#unsealing) is what the edge does with a sealed value, and what a domain receives.
 
-The domain SDK giving a handler the value is planned.
-
 ## Sealing a value
 
 A sealed value is a JWE ([RFC 7516](https://www.rfc-editor.org/rfc/rfc7516)) in its compact
@@ -91,6 +89,9 @@ for it.
   [request's signature](/flex-platform/frontdoor/lambda-edge/#signing) covers the header.
 - A domain never receives `x-flex-sealed`. Lambda@Edge removes it from every request it forwards.
 - [The value is unproven input](#what-sealing-doesnt-prove), which the domain validates.
+- The domain SDK reads it on a route that
+  [declares a sealed value](/flex-platform/domains/configuration/#sealed-values), and refuses it on
+  any other.
 
 ### When a value is refused
 

@@ -59,7 +59,8 @@ const UNDECLARED_RESPONSES: ReadonlyMap<number, UndeclaredResponse> = new Map([
   [
     400,
     {
-      description: "A query, path parameter or body the route refuses",
+      description:
+        "A query, path parameter, body or sealed value the route refuses",
       onlyWithRequestBody: false,
     },
   ],

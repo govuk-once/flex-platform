@@ -5,6 +5,7 @@
 import type { ZodType } from "zod";
 
 import { checkDomain, DomainConfigError } from "../check-domain.ts";
+import { SEALED_HEADER, SEALED_VALUE_MAX_LENGTH } from "../http.ts";
 import type { DomainConfig } from "../types.ts";
 import {
   jsonContent,
@@ -29,6 +30,17 @@ import type {
 
 const OPENAPI_VERSION = "3.1.0";
 
+// A route that takes a sealed value takes it in this header. The value is sealed for the domain, so
+// what it holds is the domain's and the external system's, and the document leaves it out.
+const SEALED_PARAMETER: OpenApiParameter = {
+  name: SEALED_HEADER,
+  in: "header",
+  description:
+    "A value an external system sealed for this domain, which the Frontdoor unseals",
+  required: true,
+  schema: { type: "string", maxLength: SEALED_VALUE_MAX_LENGTH },
+};
+
 const RESERVED_NAMES: ReadonlyMap<string, string> = new Map([
   [PLATFORM_ERROR, "the platform's failure body"],
 ]);
@@ -41,6 +53,7 @@ interface DescribedRoute {
   readonly params: DescribedSchema | undefined;
   readonly query: DescribedSchema | undefined;
   readonly body: DescribedSchema | undefined;
+  readonly sealed: boolean;
   readonly responses: ReadonlyMap<number, DescribedSchema | null>;
 }
 
@@ -121,8 +134,15 @@ export function buildOpenApiDocument(
 
       const at = `routes[${JSON.stringify(key)}]`;
 
-      const { operationId, description, params, query, body, responses } =
-        route;
+      const {
+        operationId,
+        description,
+        params,
+        query,
+        body,
+        sealed,
+        responses,
+      } = route;
 
       return {
         method: key.slice(0, space).toLowerCase(),
@@ -132,6 +152,7 @@ export function buildOpenApiDocument(
         params: describe(params, "input", `${at}.params`),
         query: describe(query, "input", `${at}.query`),
         body: describe(body, "input", `${at}.body`),
+        sealed: sealed !== undefined,
         responses: new Map(
           Object.entries(responses).map(([status, schema]) => [
             Number(status),
@@ -160,6 +181,7 @@ export function buildOpenApiDocument(
     const parameters = [
       ...parametersOf(route.params, "path", components),
       ...parametersOf(route.query, "query", components),
+      ...(route.sealed ? [SEALED_PARAMETER] : []),
     ];
 
     const responses = new Map(
