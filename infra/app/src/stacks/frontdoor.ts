@@ -1,13 +1,18 @@
 import { domainHost } from "@repo/domain-infra";
 import {
+  DISTRIBUTION_ID_PARAMETER,
+  distributionIdWriterLogGroupName,
   Edge,
   JWKS_ORIGIN_HOST_PARAMETER,
   OriginRequestFunction,
   viewerRequestFunctionName,
 } from "@repo/frontdoor-infra";
-import type { TrustedIssuer } from "@repo/frontdoor-shared";
+import { SIGNING_KEY_REGION, type TrustedIssuer } from "@repo/frontdoor-shared";
 import { buildViewerRequestFunction } from "@repo/frontdoor-viewer-request/build";
-import { PlatformCloudFrontFunction } from "@repo/infra-constructs";
+import {
+  CrossRegionParameters,
+  PlatformCloudFrontFunction,
+} from "@repo/infra-constructs";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 import { CfnOutput, Stack } from "aws-cdk-lib";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
@@ -28,6 +33,10 @@ export function frontdoorStackName(environment: EnvironmentConfig): string {
  * It reads the host of the JWKS function's URL from the parameter the sealing keys' stack writes
  * in this region. Nothing it creates is exposed: another stack that reached in would take a
  * dependency on this one.
+ *
+ * AWS generates the distribution's ID, and the JWKS invalidation function is in the sealing keys'
+ * stack, which this one deploys after. So this stack writes the ID to a parameter in that
+ * function's region, which the function reads each time it runs.
  */
 export class FrontdoorStack extends Stack {
   constructor(
@@ -73,6 +82,17 @@ export class FrontdoorStack extends Stack {
         JWKS_ORIGIN_HOST_PARAMETER,
       ),
     });
+
+    // Written once the function's role may invalidate, so the function never finds a distribution
+    // it is refused.
+    new CrossRegionParameters(this, "CrossRegion", {
+      logGroupName: distributionIdWriterLogGroupName(environment.name),
+      parameters: {
+        [SIGNING_KEY_REGION]: {
+          [DISTRIBUTION_ID_PARAMETER]: edge.distribution.distributionId,
+        },
+      },
+    }).node.addDependency(edge.jwksInvalidationPolicy);
 
     // The one value nothing can derive: CloudFront names the distribution.
     new CfnOutput(this, "DistributionDomainName", {

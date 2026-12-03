@@ -278,6 +278,21 @@ describe("KeyRotation", () => {
     template.resourceCountIs("AWS::DynamoDB::Table", 2);
   });
 
+  it("gives the public keys a stream of key IDs alone when asked, and the private keys none", () => {
+    const template = Template.fromStack(
+      build("eu-west-2", false, { ...PROPS, publicKeysStream: true }).stack,
+    );
+
+    template.hasResourceProperties("AWS::DynamoDB::Table", {
+      TableName: "frontdoor-sandbox-caller-token-public-keys",
+      StreamSpecification: { StreamViewType: "KEYS_ONLY" },
+    });
+    template.hasResourceProperties("AWS::DynamoDB::Table", {
+      TableName: "frontdoor-sandbox-caller-token-private-keys",
+      StreamSpecification: Match.absent(),
+    });
+  });
+
   it("reads and changes only its tables", () => {
     Template.fromStack(build().stack).hasResourceProperties("AWS::IAM::Role", {
       Policies: [

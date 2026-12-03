@@ -114,8 +114,8 @@ Each environment has these stacks:
 |---|---|---|---|---|
 | `frontdoor-<environment>-edge-logs-eu-west-2` | Frontdoor | eu-west-2 | Environment | Lambda@Edge's log group, and the policy that lets its role write to it |
 | `frontdoor-<environment>-caller-token-keys` | Frontdoor | eu-west-2 | Environment | The caller token's signing key, the push ID's secret, and key rotation and the tables it keeps the keys in, which the edge and every gateway read. See [the caller token](/flex-platform/frontdoor/caller-token/#stacks) |
-| `frontdoor-<environment>-sealing-keys` | Frontdoor | eu-west-2 | Environment | The sealing keys' KMS key, key rotation and the tables it keeps the keys in, the JWKS function that publishes the public keys, its URL, and the writer of the URL's host to us-east-1. See [sealing keys](/flex-platform/frontdoor/sealing-keys/#stacks) |
-| `frontdoor-<environment>` | Frontdoor | us-east-1 | Environment | The certificate and DNS records, the distribution, the web ACL, the CloudFront Function, the Lambda@Edge function and its role, and their other log groups |
+| `frontdoor-<environment>-sealing-keys` | Frontdoor | eu-west-2 | Environment | The sealing keys' KMS key, key rotation and the tables it keeps the keys in, the JWKS function that publishes the public keys, its URL, the JWKS invalidation function, and the writer of the URL's host to us-east-1. See [sealing keys](/flex-platform/frontdoor/sealing-keys/#stacks) |
+| `frontdoor-<environment>` | Frontdoor | us-east-1 | Environment | The certificate and DNS records, the distribution, the web ACL, the CloudFront Function, the Lambda@Edge function and its role, their other log groups, and the writer of the distribution's ID to eu-west-2 |
 | `network-<environment>-<account>` | Domain | eu-west-2 | Domain account | The VPC, its subnets, NAT gateways, interface endpoints, security groups, network ACLs, DNS Firewall, and its flow and query logs. See [Network](/flex-platform/infrastructure/network/) |
 | `domainaccount-<environment>-<account>` | Domain | eu-west-2 | Domain account | What the account's domains share. See [what a domain account provides](/flex-platform/domains/hosting/#what-a-domain-account-provides) |
 | `domain-<environment>-<domain>` | Domain | eu-west-2 | Domain | The domain's API and host, and its function's log group and roles. See [what a domain provides](/flex-platform/domains/hosting/#what-a-domain-provides) |
@@ -140,7 +140,9 @@ made and kept, and where the gateways read them. See
 The sealing keys' stack is in eu-west-2 too. It is a stack of its own, because the two kinds of key
 share nothing. AWS generates the host of its JWKS function's URL there. So the stack
 [writes the host](#rules-for-stacks-and-constructs) to a parameter in us-east-1, as
-`shared-release` does.
+`shared-release` does. `frontdoor-<environment>` writes its distribution's ID back to eu-west-2,
+for the [JWKS invalidation function](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change),
+which reads it each time it runs.
 
 Lambda@Edge's log group is in a stack of its own, in the one region where its logs are kept. See
 [the Frontdoor's logs](/flex-platform/frontdoor/overview/#logs). The region is in the stack's

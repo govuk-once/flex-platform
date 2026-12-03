@@ -1,6 +1,7 @@
 import {
   JWKS_ORIGIN_HOST_PARAMETER,
   JwksFunction,
+  JwksInvalidation,
   jwksOriginHostWriterLogGroupName,
   jwksRoleName,
   KeyRotation,
@@ -37,6 +38,10 @@ export function frontdoorSealingKeysStackName(
  * AWS generates the host of the function's URL here, and the distribution is in us-east-1, so the
  * stack writes the host to a parameter there for the frontdoor's stack to read.
  *
+ * CloudFront keeps the key set, so the stack also holds the JWKS invalidation function, which the
+ * public keys table's stream invokes when the keys change. The frontdoor's stack tells it which
+ * distribution to invalidate, and lets its role do it.
+ *
  * Protected from deletion, and the key and the tables are retained: without them, nothing sealed
  * to a key they hold could ever be opened.
  */
@@ -64,16 +69,22 @@ export class FrontdoorSealingKeysStack extends Stack {
         keyRotationRoleName(environment.name, SEALING_KIND),
       ),
     });
-    new KeyRotation(this, "KeyRotation", {
+    const rotation = new KeyRotation(this, "KeyRotation", {
       environment: environment.name,
       kind: SEALING_KIND,
       keyAlias: wrappingKeyAliasName(environment.name, SEALING_KIND),
       privateKeyReaderRoleArns: [],
       publicKeyReaderRoleArns: [roleArn(jwksRoleName(environment.name))],
+      publicKeysStream: true,
     });
     const jwks = new JwksFunction(this, "Jwks", {
       environment: environment.name,
       publicKeysTableName: publicKeysTableName(environment.name, SEALING_KIND),
+    });
+
+    new JwksInvalidation(this, "JwksInvalidation", {
+      environment: environment.name,
+      publicKeys: rotation.publicKeys,
     });
 
     new CrossRegionParameters(this, "CrossRegion", {

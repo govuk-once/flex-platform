@@ -341,6 +341,41 @@ describe("Edge", () => {
     });
   });
 
+  it("lets the JWKS invalidation function's role, by its name, invalidate on this distribution alone", () => {
+    const { stack, edge } = buildEdge();
+    const template = Template.fromStack(stack);
+    const [distributionId] = Object.keys(
+      template.findResources("AWS::CloudFront::Distribution"),
+    );
+
+    template.resourceCountIs("AWS::IAM::Policy", 1);
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyName: "frontdoor-sandbox-jwks-invalidation",
+      Roles: ["frontdoor-sandbox-jwks-invalidation"],
+      PolicyDocument: {
+        Statement: [
+          {
+            Effect: "Allow",
+            Action: "cloudfront:CreateInvalidation",
+            Resource: {
+              "Fn::Join": [
+                "",
+                [
+                  "arn:aws:cloudfront::123456789012:distribution/",
+                  { Ref: distributionId },
+                ],
+              ],
+            },
+          },
+        ],
+        Version: "2012-10-17",
+      },
+    });
+    expect(stack.resolve(edge.jwksInvalidationPolicy.policyName)).toBe(
+      "frontdoor-sandbox-jwks-invalidation",
+    );
+  });
+
   it("forwards five headers and every query string to the origin, and no cookies", () => {
     const { stack } = buildEdge();
     const template = Template.fromStack(stack);

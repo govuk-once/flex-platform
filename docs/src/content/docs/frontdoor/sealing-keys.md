@@ -1,6 +1,6 @@
 ---
 title: Sealing keys
-description: The keys an external system encrypts a value to, so the value passes through the app unread. How key rotation makes and removes them, and the JWKS endpoint that publishes the public key.
+description: The keys an external system encrypts a value to, so the value passes through the app unread. How key rotation makes and removes them, the JWKS endpoint that publishes the public key, and how CloudFront's copy is dropped when the keys change.
 ---
 
 An external system seals a value by encrypting it to a public key the platform publishes. The
@@ -46,6 +46,9 @@ Each table's policy is [a key table's](/flex-platform/frontdoor/caller-token/#th
 - The private keys have no reader. Only key rotation's role reads or writes them.
 - The public keys have one reader, the JWKS function's role, `frontdoor-<environment>-jwks`. The
   policy names it exactly.
+
+The public keys table has a stream. It carries the key ID of each item that changes, and nothing
+else of the item. It invokes the [JWKS invalidation function](#when-the-keys-change).
 
 ## Rotation
 
@@ -98,17 +101,16 @@ To revoke a sealing key, invoke `frontdoor-<environment>-sealing-key-rotation` w
 `{ "revoke": "<kid>" }`. The key leaves both tables, so nothing sealed to it can be opened again.
 If it was the key in use, the run that follows makes another, which starts at once.
 
-The JWKS function leaves the key out from its next read. But a copy of the key set that holds the
-key can still be served:
+The JWKS function leaves the key out from its next read. The change to the table also has
+CloudFront [drop its copies](#when-the-keys-change) of the key set, so CloudFront asks the function
+again. But a copy that holds the key can still be used:
 
 | Who holds a copy | For how long | What ends it sooner |
 |---|---|---|
-| CloudFront | Up to an hour | An invalidation of `/.well-known/jwks.json` on the environment's distribution. CloudFront then asks the function again |
-| Whoever fetched the set before that | Up to an hour more | Nothing the platform does |
+| Whoever fetched the set before the revocation | Up to an hour | Nothing the platform does |
+| CloudFront, if the [invalidation fails](#when-an-invalidation-fails) | Up to an hour, and whoever fetches it then, an hour more | An invalidation created by hand |
 
-So after revoking a key, create that invalidation. A value can then be sealed to the revoked key
-for up to an hour after the invalidation. Without the invalidation, it can be for up to two hours
-after the revocation.
+So a value can be sealed to a revoked key for up to an hour after the revocation.
 
 ## The JWKS endpoint
 
@@ -208,7 +210,8 @@ one path, `/.well-known/jwks.json`. Nothing else matches it:
 - **CloudFront caches the answer for an hour, by the path alone.** No header, cookie or query
   string is in the cache key, and none reaches the function. So every caller is served the one
   copy, whatever they send. The function's `max-age` says how long to keep it, and the cache policy
-  keeps nothing longer than an hour.
+  keeps nothing longer than an hour. A [change to the keys](#when-the-keys-change) removes the copy
+  sooner.
 - **The security headers are set, as on [every response](/flex-platform/frontdoor/overview/#response-headers),**
   except `Cache-Control`, which is the function's own. `x-amzn-trace-id` is removed.
 
@@ -227,7 +230,65 @@ CloudFront treats an error differently from a good answer:
 | Who is served that 503 | Every caller at that edge location, until CloudFront asks again |
 | The function fails when CloudFront holds an expired copy of the key set | CloudFront serves that copy, and asks again 10 seconds later |
 
-An [invalidation](#after-revoking-a-key) removes the copy.
+An [invalidation](#when-the-keys-change) removes the copy.
+
+### When the keys change
+
+CloudFront keeps the key set for an hour. So when the public keys table changes, the JWKS
+invalidation function, `frontdoor-<environment>-jwks-invalidation`, has CloudFront drop its
+copies. Its code is in `frontdoor/jwks-invalidation`.
+
+- **The table's stream invokes the function for every change.** That is a key made, replaced,
+  removed or revoked. The function reads nothing of the change.
+- **The function creates one invalidation,** of `/.well-known/jwks.json` alone, on the
+  environment's distribution.
+- **CloudFront then asks the JWKS function again,** on the next request for the key set.
+
+Only some changes alter the key set. A key made ahead of its start isn't published yet, and a key
+removed had already stopped. The function invalidates for those too. CloudFront asks again and gets
+the same set, and no rule says which changes matter.
+
+The distribution is in `frontdoor-<environment>`, which deploys after the sealing keys' stack. So
+that stack gives the function what it needs:
+
+| What | How |
+|---|---|
+| Which distribution | `frontdoor-<environment>` writes the distribution's ID to `/flex/cross-region/frontdoor/distribution-id` in eu-west-2. The function reads it each time it runs |
+| Leave to invalidate | `frontdoor-<environment>` attaches a policy to the function's role, which allows `cloudfront:CreateInvalidation` on that one distribution. It writes the ID only once the policy is attached |
+
+Until `frontdoor-<environment>` first deploys, the parameter isn't there. The function then does
+nothing, and doesn't fail: no distribution holds a copy.
+
+The function's role, `frontdoor-<environment>-jwks-invalidation`, may:
+
+- read the stream;
+- read that one parameter;
+- create invalidations on the distribution. IAM holds an invalidation to a distribution, not to a
+  path, so the function names the path;
+- write to its own log group, `/flex/frontdoor/<environment>/jwks-invalidation`.
+
+The function logs one line each time it runs:
+
+| Event | Level | Means |
+|---|---|---|
+| `jwks_invalidated` | Info | CloudFront took the invalidation. `invalidation` is its ID |
+| `jwks_invalidation_skipped` | Info | There is no distribution yet. `reason` is `no_distribution` |
+| `jwks_invalidation_failed` | Error | Reading the parameter or creating the invalidation failed. `reason` is AWS's name for the error, such as `AccessDenied`, or `unnamed_error` |
+
+A `jwks_invalidation_failed` line also holds the error's source locations. No line holds an
+error's message.
+
+### When an invalidation fails
+
+Lambda gives the function the same change again until it succeeds, for up to an hour. By then
+every copy CloudFront held when the keys changed has expired. Later changes wait behind a failing
+one, and one success invalidates for them all.
+
+The alarm `frontdoor-<environment>-jwks-invalidation-failed` goes off when the function fails in
+two of the last three five-minute periods. The function's log group says why.
+
+To drop the copies by hand, create an invalidation of `/.well-known/jwks.json` on the
+environment's distribution.
 
 ## Stacks
 
@@ -236,8 +297,12 @@ One stack, `frontdoor-<environment>-sealing-keys`, in the frontdoor account in e
 - the KMS key and its alias;
 - key rotation's tables, function, roles, log group, schedule and alarm;
 - the JWKS function, its URL, role and log group;
-- the writer of the URL's host to us-east-1.
+- the writer of the URL's host to us-east-1;
+- the JWKS invalidation function, its role, log group and alarm, and the mapping from the public
+  keys table's stream to it.
 
 The stack is protected from deletion, and the key and the tables are retained.
 
-`frontdoor-<environment>` reads that host, so it depends on this stack and deploys after it.
+`frontdoor-<environment>` reads that host, so it depends on this stack and deploys after it. It
+holds the policy that lets the JWKS invalidation function invalidate, and the writer of the
+distribution's ID to eu-west-2.

@@ -26,6 +26,11 @@ host.
 `frontdoor-<environment>` reads the host of the
 [JWKS function's](/flex-platform/frontdoor/sealing-keys/#behind-cloudfront) URL the same way.
 
+A reader whose stack deploys before the writer's can't resolve the parameter at deploy. It reads
+the parameter each time it runs instead, and neither stack depends on the other for it.
+`frontdoor-<environment>` writes its distribution's ID to eu-west-2 this way, for the
+[JWKS invalidation function](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change).
+
 CloudFormation holds the custom resource, not the parameter. So these parameters are the one
 thing the stacks create that the [inventory](/flex-platform/infrastructure/checks-and-tests/#tests) doesn't list. Each is under
 `/flex/cross-region/`, named by `crossRegionParameterName`, which is how to tell one from a

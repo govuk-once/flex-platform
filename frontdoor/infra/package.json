@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@repo/frontdoor-jwks": "workspace:*",
+    "@repo/frontdoor-jwks-invalidation": "workspace:*",
     "@repo/frontdoor-key-rotation": "workspace:*",
     "@repo/frontdoor-origin-request": "workspace:*",
     "@repo/frontdoor-shared": "workspace:*",

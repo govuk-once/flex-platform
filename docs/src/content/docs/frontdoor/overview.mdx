@@ -133,6 +133,7 @@ its stack is deleted.
 | `/aws/cloudfront/function/frontdoor-<environment>-viewer-request` | us-east-1 | The CloudFront Function, from every edge |
 | `/flex/frontdoor/<environment>/origin-request` | eu-west-2 | Lambda@Edge |
 | `/flex/frontdoor/<environment>/jwks` | eu-west-2 | The [JWKS function](/flex-platform/frontdoor/sealing-keys/#the-function) |
+| `/flex/frontdoor/<environment>/jwks-invalidation` | eu-west-2 | The [JWKS invalidation function](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) |
 
 Each copy of Lambda@Edge writes in the region it ran in, to the group the function names. That
 group exists only in eu-west-2, in a stack of its own,

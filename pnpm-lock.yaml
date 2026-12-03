@@ -342,6 +342,9 @@ importers:
       '@repo/frontdoor-jwks':
         specifier: workspace:*
         version: link:../jwks
+      '@repo/frontdoor-jwks-invalidation':
+        specifier: workspace:*
+        version: link:../jwks-invalidation
       '@repo/frontdoor-key-rotation':
         specifier: workspace:*
         version: link:../key-rotation

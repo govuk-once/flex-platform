@@ -187,3 +187,44 @@ export const JWKS_ORIGIN_HOST_PARAMETER = crossRegionParameterName(
 export function jwksOriginHostWriterLogGroupName(environment: string): string {
   return `/flex/frontdoor/${environment}/jwks-origin-host-writer`;
 }
+
+/** The function that has CloudFront drop its copies of the key set when the sealing keys change. */
+export function jwksInvalidationFunctionName(environment: string): string {
+  return `frontdoor-${environment}-jwks-invalidation`;
+}
+
+/** The JWKS invalidation function's role, which the distribution's stack lets invalidate. */
+export function jwksInvalidationRoleName(environment: string): string {
+  return `frontdoor-${environment}-jwks-invalidation`;
+}
+
+export function jwksInvalidationLogGroupName(environment: string): string {
+  return `/flex/frontdoor/${environment}/jwks-invalidation`;
+}
+
+/** The alarm on the JWKS invalidation function's failures. */
+export function jwksInvalidationAlarmName(environment: string): string {
+  return `frontdoor-${environment}-jwks-invalidation-failed`;
+}
+
+/**
+ * The policy the distribution's stack attaches to the JWKS invalidation function's role, which
+ * names the distribution.
+ */
+export function jwksInvalidationPolicyName(environment: string): string {
+  return `frontdoor-${environment}-jwks-invalidation`;
+}
+
+/**
+ * Where the JWKS invalidation function reads the distribution's ID, which AWS generates, in the
+ * function's region. It holds no environment: a frontdoor account is one environment's.
+ */
+export const DISTRIBUTION_ID_PARAMETER = crossRegionParameterName(
+  "frontdoor",
+  "distribution-id",
+);
+
+/** The log group of the function that writes the parameter above. */
+export function distributionIdWriterLogGroupName(environment: string): string {
+  return `/flex/frontdoor/${environment}/distribution-id-writer`;
+}
