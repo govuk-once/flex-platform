@@ -1,4 +1,5 @@
 import {
+  edgeRoleName,
   JWKS_ORIGIN_HOST_PARAMETER,
   JwksFunction,
   JwksInvalidation,
@@ -32,8 +33,8 @@ export function frontdoorSealingKeysStackName(
  * under it and keeps them in its two tables, and the JWKS function, which publishes the public
  * keys. One stack, in the frontdoor account, in the region the platform's keys are kept in.
  *
- * Nothing decrypts with the keys yet: no role may decrypt with the KMS key, and no role reads the
- * private keys. The public keys' one reader is the JWKS function's role.
+ * The edge unseals with the keys: its role is the private keys' one reader, and the one role that
+ * decrypts with the KMS key. The public keys' one reader is the JWKS function's role.
  *
  * AWS generates the host of the function's URL here, and the distribution is in us-east-1, so the
  * stack writes the host to a parameter there for the frontdoor's stack to read.
@@ -57,14 +58,16 @@ export class FrontdoorSealingKeysStack extends Stack {
     });
 
     const { account } = environment.frontdoor;
-    // By the names the roles are created with, both below: a policy names a role, never refers
-    // to it.
+    // By the names the roles are created with: a policy names a role, never refers to it. The
+    // edge's stack deploys after this one, and the other roles are made below.
     const roleArn = (name: string) => `arn:aws:iam::${account}:role/${name}`;
+    // The edge's role, which reads the private keys and decrypts them to unseal.
+    const edgeRoleArn = roleArn(edgeRoleName(environment.name));
 
     new WrappingKey(this, "SealingKey", {
       environment: environment.name,
       kind: SEALING_KIND,
-      decryptRoleArns: [],
+      decryptRoleArns: [edgeRoleArn],
       rotationRoleArn: roleArn(
         keyRotationRoleName(environment.name, SEALING_KIND),
       ),
@@ -73,7 +76,7 @@ export class FrontdoorSealingKeysStack extends Stack {
       environment: environment.name,
       kind: SEALING_KIND,
       keyAlias: wrappingKeyAliasName(environment.name, SEALING_KIND),
-      privateKeyReaderRoleArns: [],
+      privateKeyReaderRoleArns: [edgeRoleArn],
       publicKeyReaderRoleArns: [roleArn(jwksRoleName(environment.name))],
       publicKeysStream: true,
     });

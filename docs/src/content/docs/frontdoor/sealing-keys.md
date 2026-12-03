@@ -8,8 +8,8 @@ value then passes through the app unread. The platform makes those keys, rotates
 publishes the public key at [`/.well-known/jwks.json`](#the-jwks-endpoint), on the Frontdoor's own
 name.
 
-Unsealing, which decrypts a sealed value, is planned. Nothing decrypts with these keys yet, and
-no role may.
+Unsealing, which decrypts a sealed value at the edge, is planned. The edge's role is the one role
+that may read the private keys and decrypt them.
 
 ## Keys
 
@@ -24,28 +24,26 @@ in two tables, whose items have the same shape as the caller token's.
 | What | Where | Holds |
 |---|---|---|
 | `alias/frontdoor-<environment>-sealing` | KMS, frontdoor account, eu-west-2 | The key that wraps the private keys. Retained, with rotation of its own key material on |
-| `frontdoor-<environment>-sealing-private-keys` | DynamoDB, frontdoor account, eu-west-2 | An item for each key rotation holds, with the private key as KMS encrypted it. Nothing reads it but key rotation |
+| `frontdoor-<environment>-sealing-private-keys` | DynamoDB, frontdoor account, eu-west-2 | An item for each key rotation holds, with the private key as KMS encrypted it. The edge's role alone may read it |
 | `frontdoor-<environment>-sealing-public-keys` | DynamoDB, frontdoor account, eu-west-2 | An item for each key rotation holds, with the public key as KMS returned it, in DER. In a revoked key's place, for a day, its record. And the item `#version`. The [JWKS function](#the-function) reads it |
 
 Each private key is encrypted with the encryption context `{ purpose: "flex-sealing", kid }`. The
-purpose is the sealing keys' own. So a role given decryption for the caller token's purpose
-decrypts none of these keys, and a role given decryption for this purpose decrypts none of the
-caller token's.
+purpose is the sealing keys' own. So a grant to decrypt for the caller token's purpose decrypts
+none of these keys, and a grant for this purpose decrypts none of the caller token's. The edge's
+role has one grant for each, under each kind's own KMS key.
 
 The KMS key's policy is
-[the signing key's](/flex-platform/frontdoor/caller-token/#the-signing-keys-policy), with two
-differences:
+[the signing key's](/flex-platform/frontdoor/caller-token/#the-signing-keys-policy):
 
+- the one role that decrypts is the edge's role, `frontdoor-<environment>-edge`;
 - the one role that encrypts is key rotation's role,
-  `frontdoor-<environment>-sealing-key-rotation`;
-- it names no role that decrypts. So it denies `kms:Decrypt` to everyone, whatever a principal's
-  own policy allows.
+  `frontdoor-<environment>-sealing-key-rotation`.
 
-Each table's policy is [a key table's](/flex-platform/frontdoor/caller-token/#the-tables):
+Each table's policy is [a key table's](/flex-platform/frontdoor/caller-token/#the-tables), and
+names its one reader exactly:
 
-- The private keys have no reader. Only key rotation's role reads or writes them.
-- The public keys have one reader, the JWKS function's role, `frontdoor-<environment>-jwks`. The
-  policy names it exactly.
+- The private keys' reader is the edge's role, `frontdoor-<environment>-edge`.
+- The public keys' reader is the JWKS function's role, `frontdoor-<environment>-jwks`.
 
 The public keys table has a stream. It carries the key ID of each item that changes, and nothing
 else of the item. It invokes the [JWKS invalidation function](#when-the-keys-change).

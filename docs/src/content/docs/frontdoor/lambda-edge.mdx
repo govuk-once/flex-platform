@@ -165,6 +165,9 @@ The function runs as `frontdoor-<environment>-edge`. Everything it may do is in 
 - **Read its signing keys.** It may scan the caller token's private keys table, and decrypt with
   the signing key, found by its alias, only with the caller token's encryption context. See
   [the caller token](/flex-platform/frontdoor/caller-token/#signing).
+- **Read the sealing keys.** It may scan the sealing private keys table, and decrypt with the
+  sealing keys' KMS key, found by its alias, only with the sealing keys' encryption context. See
+  [the sealing keys](/flex-platform/frontdoor/sealing-keys/#keys).
 - **Read the [push ID's secret](/flex-platform/frontdoor/caller-token/#the-push-id).**
 
 ## Routing
