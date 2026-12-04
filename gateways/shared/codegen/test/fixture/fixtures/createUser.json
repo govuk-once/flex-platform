@@ -1,0 +1,19 @@
+{
+  "default": {
+    "outcome": "created",
+    "data": { "id": { "$caller": "pairwiseId" } },
+    "meta": { "requestId": "mock-request-0001" }
+  },
+  "cases": [
+    {
+      "when": { "payload": { "email": "taken@example.test" } },
+      "error": "UPSTREAM_REJECTED",
+      "meta": { "requestId": "mock-request-0002" }
+    },
+    {
+      "when": { "payload": { "email": "alice@example.test" } },
+      "outcome": "created",
+      "data": { "id": "mock-alice" }
+    }
+  ]
+}

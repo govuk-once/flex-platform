@@ -39,6 +39,7 @@ import { stub } from "../test/fixture/driver.ts";
 import { GatewayCheckError } from "./check-gateway.ts";
 import { SchemaCompatibilityError } from "./compare-schemas.ts";
 import { clientPackageName } from "./emit-client.ts";
+import { FixturesError } from "./fixtures.ts";
 import { generate } from "./generate.ts";
 import {
   BUNDLE_MODULE,
@@ -46,7 +47,11 @@ import {
   CLIENT_ENTRY_MODULE,
   CONTRACT_MODULE,
   ENTRY_MODULE,
+  FIXTURES_DIR,
+  FIXTURES_MODULE,
   GENERATED_DIR,
+  MOCK_CONFIG_MODULE,
+  MOCK_DIR,
   PACKAGE_DIR,
   RUNTIME_DIR,
   SCHEMAS_DIR,
@@ -198,6 +203,9 @@ const RENAMED_SCHEMAS = {
 
 const FIRST_VERSION = path.join(SCHEMAS_DIR, "0001.json");
 
+// Every case's gateway has the one operation, whose outcome takes any object.
+const CREATE_USER_FIXTURE = path.join(FIXTURES_DIR, "createUser.json");
+
 async function writeGateway(
   dir: string,
   config: string,
@@ -206,6 +214,11 @@ async function writeGateway(
   await writeFile(path.join(dir, "gateway.config.ts"), config);
   await mkdir(path.join(dir, SCHEMAS_DIR), { recursive: true });
   await writeFile(path.join(dir, FIRST_VERSION), schemas);
+  await mkdir(path.join(dir, FIXTURES_DIR), { recursive: true });
+  await writeFile(
+    path.join(dir, CREATE_USER_FIXTURE),
+    JSON.stringify({ default: { outcome: "created", data: {} } }),
+  );
 }
 
 describe("generate", () => {
@@ -274,6 +287,30 @@ describe("generate", () => {
     );
 
     await expect(generate(tmp)).rejects.toThrow(/the driver disagrees/);
+    await expect(readdir(generated())).rejects.toThrow();
+  });
+
+  it("emits nothing when an operation has no fixture, or one its schemas refuse", async () => {
+    await writeGateway(
+      tmp,
+      gatewayModule("{ createUser: {} }"),
+      schemasVersion(CREATE_USER_SCHEMAS),
+    );
+    await rm(path.join(tmp, CREATE_USER_FIXTURE));
+
+    await expect(generate(tmp)).rejects.toThrow(FixturesError);
+    await expect(generate(tmp)).rejects.toThrow(
+      /fixtures\/createUser\.json is missing/,
+    );
+
+    await writeFile(
+      path.join(tmp, CREATE_USER_FIXTURE),
+      JSON.stringify({ default: { outcome: "created", data: "a string" } }),
+    );
+
+    await expect(generate(tmp)).rejects.toThrow(
+      /default\.data is not what outcome "created" may hold/,
+    );
     await expect(readdir(generated())).rejects.toThrow();
   });
 
@@ -448,9 +485,19 @@ describe("the generated gateway", () => {
     const listing = async (...segments: string[]) =>
       (await readdir(path.join(outDir, ...segments))).toSorted();
 
-    expect(await listing()).toEqual([CLIENT_DIR, RUNTIME_DIR].toSorted());
+    expect(await listing()).toEqual(
+      [CLIENT_DIR, MOCK_DIR, RUNTIME_DIR].toSorted(),
+    );
     expect(await listing(RUNTIME_DIR)).toEqual(
       [ENTRY_MODULE, BUNDLE_MODULE, VALIDATORS_DIR].toSorted(),
+    );
+    expect(await listing(MOCK_DIR)).toEqual(
+      [
+        MOCK_CONFIG_MODULE,
+        FIXTURES_MODULE,
+        ENTRY_MODULE,
+        BUNDLE_MODULE,
+      ].toSorted(),
     );
     expect(await listing(RUNTIME_DIR, VALIDATORS_DIR)).toEqual([
       "index.js",
@@ -659,6 +706,108 @@ describe("the generated gateway", () => {
         getRemainingTimeInMillis: () => 0,
       }),
     ).resolves.toEqual({ ok: false, error: { code: "UPSTREAM_TIMEOUT" } });
+  });
+
+  describe("its mock", () => {
+    const mockDir = path.join(outDir, MOCK_DIR);
+    let mock: typeof handler;
+    let mockBundle: string;
+
+    // Built rather than written, as the entry point's specifier is above.
+    const generatedModule = async (file: string) =>
+      (await import(
+        ["../test/fixture", GENERATED_DIR, MOCK_DIR, file].join("/")
+      )) as Record<string, unknown>;
+
+    beforeAll(async () => {
+      const entry = await generatedModule(ENTRY_MODULE);
+      assert.isFunction(entry.handler);
+      mock = entry.handler as typeof handler;
+      mockBundle = await readFile(path.join(mockDir, BUNDLE_MODULE), "utf-8");
+      // The driver never answers for the mock. If it did, these tests would see its answers.
+      stub.execute = () => Promise.reject(new Error("the driver must not run"));
+    });
+
+    it("answers with the fixture's default, as the caller, and reports its meta", async () => {
+      await expect(
+        mock(call("createUser", { payload: { email: "a@b.test" } }), context),
+      ).resolves.toEqual({
+        ok: true,
+        outcome: "created",
+        // The fixture refers to the caller token's pairwiseId.
+        data: { id: "pairwise-id" },
+        meta: { requestId: "mock-request-0001" },
+      });
+    });
+
+    it("answers with the first case the input matches", async () => {
+      await expect(
+        mock(
+          call("createUser", { payload: { email: "alice@example.test" } }),
+          context,
+        ),
+      ).resolves.toEqual({
+        ok: true,
+        outcome: "created",
+        data: { id: "mock-alice" },
+      });
+      await expect(
+        mock(
+          call("createUser", { payload: { email: "taken@example.test" } }),
+          context,
+        ),
+      ).resolves.toEqual({
+        ok: false,
+        error: { code: "UPSTREAM_REJECTED" },
+        meta: { requestId: "mock-request-0002" },
+      });
+    });
+
+    it("refuses what the gateway refuses, before any fixture is read", async () => {
+      await expect(
+        mock(call("createUser", { payload: {} }), context),
+      ).resolves.toEqual({ ok: false, error: { code: "INVALID_INPUT" } });
+      await expect(mock(call("deleteUser", {}), context)).resolves.toEqual({
+        ok: false,
+        error: { code: "OPERATION_NOT_FOUND" },
+      });
+      await expect(
+        mock(
+          {
+            operation: "createUser",
+            input: { payload: { email: "a@b.test" } },
+          },
+          context,
+        ),
+      ).resolves.toEqual({ ok: false, error: { code: "UNAUTHENTICATED" } });
+    });
+
+    it("holds what the runtime reads from the configuration, and nothing else", async () => {
+      const config = await loadConfig(fixtureDir);
+
+      expect((await generatedModule(MOCK_CONFIG_MODULE)).default).toEqual({
+        id: "fixture",
+        policy: config.policy,
+        operations: { createUser: { log: { input: ["payload.email"] } } },
+      });
+    });
+
+    it("bundles neither the configuration nor its driver", () => {
+      const imported = [
+        ...mockBundle.matchAll(
+          /^\s*(?:import|export)\b[^;]*?from\s+"([^"]+)"/gm,
+        ),
+      ]
+        .map((match) => match[1] ?? "")
+        .filter((specifier) => !specifier.startsWith("node:"));
+
+      expect(imported).toEqual([]);
+      expect(mockBundle).toMatch(/export\s*\{[^}]*\bhandler\b/);
+      // Both appear in the stub driver and the configuration, and nowhere in the runtime.
+      expect(mockBundle).not.toContain("deriveSchemasModule");
+      expect(mockBundle).not.toContain("defineGateway");
+      expect(bundle).toContain("deriveSchemasModule");
+    });
   });
 
   describe("its client package", () => {

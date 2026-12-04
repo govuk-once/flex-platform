@@ -81,6 +81,7 @@ export default defineConfig({
                 "gateways/schemas",
                 "gateways/compatibility",
                 "gateways/responses",
+                "gateways/fixtures",
                 "gateways/creating-a-gateway",
               ],
             },

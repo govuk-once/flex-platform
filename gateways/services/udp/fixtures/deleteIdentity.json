@@ -1,0 +1,8 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "message": "Successfully Deleted Identity"
+    }
+  }
+}

@@ -18,6 +18,8 @@ reports what that stage found. So fixing one stage's problems can uncover the ne
 4. It checks the configuration against the latest schemas: the generic checks, then the
    [driver's](#driver-checks).
 5. It compares the latest version with [what the driver derives](#what-the-driver-derives).
+6. It checks the fixtures against the latest schemas. See
+   [what codegen checks](/flex-platform/gateways/fixtures/#what-codegen-checks) in the fixtures.
 
 Codegen deletes `.gen/` and writes it again only once every stage has passed. A failure while
 writing, such as [two types that need one name](#while-writing), fails the command. It leaves an

@@ -10,6 +10,7 @@
   "scripts": {
     "codegen": "turbo run codegen",
     "schemas": "turbo run schemas --continue",
+    "fixtures": "turbo run fixtures",
     "release": "release",
     "test": "turbo run test",
     "lint": "turbo run lint",
