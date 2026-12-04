@@ -25,11 +25,11 @@ export class SharedIdentityStack extends Stack {
     const testUsers = new TestUserPool(this, "TestUsers");
 
     new CfnOutput(this, "TestUsersIssuer", {
-      description: "The issuer a Frontdoor's testUserIssuer takes",
+      description: "The issuer an environment's testing.userIssuer takes",
       value: testUsers.userPool.userPoolProviderUrl,
     });
     new CfnOutput(this, "TestUsersClientId", {
-      description: "The client ID a Frontdoor's testUserIssuer takes",
+      description: "The client ID an environment's testing.userIssuer takes",
       value: testUsers.client.userPoolClientId,
     });
   }

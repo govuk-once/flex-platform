@@ -12,7 +12,7 @@ import { AwsSolutionsChecks } from "cdk-nag";
 import type { StageConfig } from "./config/types.ts";
 import type { Target } from "./config/utils/select-target.ts";
 import { trustedIssuers } from "./config/utils/trusted-issuers.ts";
-import { gatewayBundle } from "./gateway-bundle.ts";
+import { gatewayBundles } from "./gateway-bundle.ts";
 import { DomainStack } from "./stacks/domain.ts";
 import { DomainAccountStack } from "./stacks/domain-account.ts";
 import { FrontdoorStack } from "./stacks/frontdoor.ts";
@@ -87,7 +87,7 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
           environment,
           domainAccount,
           gateway,
-          bundle: gatewayBundle(gateway.id),
+          bundles: gatewayBundles(gateway.id),
         });
 
         gatewayStack.addStackDependency(

@@ -27,6 +27,7 @@ export {
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayFunctionPrefix,
+  gatewayMockFunctionName,
 } from "./names.ts";
 export type {
   GatewaySchemas,

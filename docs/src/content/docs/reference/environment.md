@@ -114,6 +114,35 @@ A failure during initialisation happens outside the handler, so it returns no ga
 envelope. A secret that turns out invalid on a read after startup fails the affected call as
 `INTERNAL` instead.
 
+## The mock
+
+Each gateway's stack also holds the gateway's
+[mock](/flex-platform/gateways/fixtures/): the gateway's own runtime, answering from its fixtures.
+Its log group and its role are in the stack in every environment. Its function and its `live`
+alias are only in an environment whose config has `testing`, which has test users. So turning
+test users off and on again deletes and creates only the function, and never meets a log group
+that was kept.
+
+| Setting | Value |
+|---|---|
+| Name | `gateway-<environment>-<id>-mock`, invoked through its alias, `live` |
+| Code | `.gen/mock/bundle.mjs`, alone |
+| Logs | `/flex/gateway/<environment>/<id>/mock`, a `PlatformLogGroup` in the stack |
+| Subnets and security group | The `isolated` placement's, whatever the gateway's own |
+| Variables | `FLEX_CALLER_TOKEN_KEYS_TABLE`, `FLEX_CALLER_TOKEN_KEYS_ENDPOINT`, `FLEX_CALLER_TOKEN_AUDIENCE` |
+
+Everything else is as for [the gateway's function](#the-lambda-function). The mock reads no secret
+and reaches no upstream, so it is given neither a secret nor a target, and it runs isolated. It
+verifies the caller token as the gateway does.
+
+Its role, `gateway-<environment>-<id>-mock-execution`, may write to its own log group, create and
+remove the function's network interfaces as the gateway's role does, and scan the edge's public
+keys. Nothing else. The role's name has the pattern the public keys table's policy names, so the
+table lets it read.
+
+Its name has the prefix every domain in the environment may invoke, through a `live` alias, so a
+domain invokes it with no grant of its own.
+
 ## A domain's function
 
 The platform sets one variable on a domain's function. Lambda sets the other that the platform's code

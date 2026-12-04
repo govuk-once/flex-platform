@@ -16,6 +16,7 @@ import {
 const SECRET = `arn:aws:secretsmanager:eu-west-2:${ACCOUNT}:secret:gateway-sandbox-udp-??????`;
 
 const PROPS: GatewayFunctionProps = {
+  createFunction: true,
   functionName: "gateway-sandbox-udp",
   roleName: "gateway-sandbox-udp-execution",
   logGroupName: "/flex/gateway/sandbox/udp/function",
@@ -220,5 +221,37 @@ describe("GatewayFunction", () => {
 
   it("has no unacknowledged cdk-nag finding", () => {
     expect(() => Template.fromStack(build(PROPS, true).scope)).not.toThrow();
+  });
+
+  describe("without its function", () => {
+    // No bundle either: one that isn't deployed is never looked for.
+    const WITHOUT: GatewayFunctionProps = {
+      ...PROPS,
+      createFunction: false,
+      bundle: "/nowhere/bundle.mjs",
+    };
+
+    it("keeps its log group and role, so the function can come back to them", () => {
+      const { scope, gateway } = build(WITHOUT);
+      const template = Template.fromStack(scope);
+
+      template.resourceCountIs("AWS::Lambda::Function", 0);
+      template.resourceCountIs("AWS::Lambda::Version", 0);
+      template.resourceCountIs("AWS::Lambda::Alias", 0);
+      template.hasResourceProperties("AWS::Logs::LogGroup", {
+        LogGroupName: "/flex/gateway/sandbox/udp/function",
+      });
+      template.hasResourceProperties("AWS::IAM::Role", {
+        RoleName: "gateway-sandbox-udp-execution",
+      });
+      expect(gateway.function).toBeUndefined();
+      expect(gateway.alias).toBeUndefined();
+    });
+
+    it("has no unacknowledged cdk-nag finding", () => {
+      expect(() =>
+        Template.fromStack(build(WITHOUT, true).scope),
+      ).not.toThrow();
+    });
   });
 });

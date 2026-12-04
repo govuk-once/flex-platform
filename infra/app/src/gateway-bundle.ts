@@ -3,12 +3,18 @@ import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
 
+/** The bundles codegen writes for a gateway: its own, and its mock's. */
+export interface GatewayBundles {
+  readonly gateway: string;
+  readonly mock: string;
+}
+
 /**
- * The bundle codegen writes for a gateway, in its package, `@repo/gateway-service-<id>`. The app
+ * The bundles codegen writes for a gateway, in its package, `@repo/gateway-service-<id>`. The app
  * depends on every gateway package config may deploy, which is how the synth waits on their
  * codegen. A gateway it doesn't depend on can't be found.
  */
-export function gatewayBundle(gatewayId: string): string {
+export function gatewayBundles(gatewayId: string): GatewayBundles {
   const name = `@repo/gateway-service-${gatewayId}`;
   let manifest: string;
   try {
@@ -19,5 +25,9 @@ export function gatewayBundle(gatewayId: string): string {
       { cause: error },
     );
   }
-  return join(dirname(manifest), ".gen", "runtime", "bundle.mjs");
+  const generated = join(dirname(manifest), ".gen");
+  return {
+    gateway: join(generated, "runtime", "bundle.mjs"),
+    mock: join(generated, "mock", "bundle.mjs"),
+  };
 }
