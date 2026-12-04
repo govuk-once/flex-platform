@@ -78,6 +78,7 @@ export default defineConfig({
               items: [
                 "gateways/overview",
                 "gateways/configuration",
+                "gateways/schedules",
                 "gateways/schemas",
                 "gateways/compatibility",
                 "gateways/responses",
