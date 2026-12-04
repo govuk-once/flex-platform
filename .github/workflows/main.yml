@@ -1,7 +1,7 @@
 name: Continuous Deployment
 
 # Runs the shared quality checks on the main branch, then publishes what releases.json records
-# that the registry does not have yet, and deploys platform-dev.
+# that the registry does not have yet, and deploys platform-dev, then platform-staging.
 
 on:
   push:
@@ -37,6 +37,43 @@ jobs:
     uses: ./.github/workflows/_deploy.yml
     with:
       stage: platform-dev
+
+  # Only what platform-dev deployed in full goes on: if any of its jobs fails, this one is skipped.
+  # The job waits for a reviewer of its environment, and does nothing else. The approval has an
+  # environment of its own because the stage's can't hold it: every account's job runs in the
+  # stage's environment, so each would wait for a review, and GitHub would record this job as a
+  # deployment of the stage, which the stage check would read as a commit the stage has.
+  approveStaging:
+    name: Approve platform-staging
+    if: github.ref == 'refs/heads/main'
+    needs: deployDev
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: platform-staging-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        run: echo "Approved for platform-staging."
+
+  # The approval comes before the plan, so the stage is synthesized once it is approved. An
+  # approval may wait longer than the cloud assembly is kept.
+  deployStaging:
+    name: Deploy platform-staging
+    if: github.ref == 'refs/heads/main'
+    needs: approveStaging
+    # A group of its own, so a deploy waiting here never holds up platform-dev's. The approval is
+    # outside it, so a commit waiting for approval holds up nothing either.
+    concurrency:
+      group: deploy-platform-staging
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      deployments: read # to find the commit the stage has
+      id-token: write # OIDC, to assume each account's deploy role
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      stage: platform-staging
 
   publish:
     name: Publish
