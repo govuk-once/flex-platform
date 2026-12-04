@@ -46,9 +46,10 @@ const released = (state: Response): Answer[] => [
   state,
 ];
 
+// What `flex build` leaves in the workspace.
 const FILES = {
-  "/work/package.json": JSON.stringify({ name: "a-domain", version: VERSION }),
   "/work/dist/bundle.zip": BUNDLE,
+  "/work/dist/version": `${VERSION}\n`,
 };
 
 // A job as the runner starts the action in one, with `action.yml`'s defaults filled in.
@@ -80,7 +81,6 @@ function job(
         INPUT_DOMAIN: "example",
         INPUT_API: API,
         INPUT_BUNDLE: "dist/bundle.zip",
-        INPUT_VERSION: "",
         "INPUT_WAIT-MINUTES": "17",
         ...env,
       },
@@ -103,7 +103,7 @@ function job(
 }
 
 describe("run", () => {
-  it("uploads the bundle as package.json's version, releases it and waits for it to be live", async () => {
+  it("uploads the bundle as the version beside it, releases it and waits for it to be live", async () => {
     const { io, sent, printed, written } = job(
       released(STATE("released", { functionVersion: "3", moved: true })),
     );
@@ -166,10 +166,15 @@ describe("run", () => {
     );
   });
 
-  it("uploads as the version the workflow names, and reads no package.json", async () => {
+  it("reads the version from beside the bundle, wherever the workflow says the bundle is", async () => {
     const { io, sent } = job(released(STATE("released", { moved: true })), {
-      env: { INPUT_VERSION: VERSION, INPUT_BUNDLE: "out/code.zip" },
-      files: { "/work/out/code.zip": BUNDLE },
+      env: { INPUT_BUNDLE: "out/code.zip" },
+      files: {
+        ...FILES,
+        "/work/dist/version": "9.9.9\n",
+        "/work/out/code.zip": BUNDLE,
+        "/work/out/version": `${VERSION}\n`,
+      },
     });
 
     expect(await run(io)).toBe(0);
@@ -285,16 +290,20 @@ describe("run", () => {
   it("fails before it asks for anything when the workspace has no bundle or no version", async () => {
     const missing = [
       [
-        { "/work/package.json": FILES["/work/package.json"] },
+        { "/work/dist/version": FILES["/work/dist/version"] },
         "::error::The workspace has no bundle at the path `bundle` names. Build it before this step, with `flex build`",
       ],
       [
-        { "/work/dist/bundle.zip": BUNDLE },
-        "::error::The workspace has no package.json to read the version from. Check the repository out before this step, or name the version with `version`",
+        // A package.json is no place the version is read from.
+        {
+          "/work/dist/bundle.zip": BUNDLE,
+          "/work/package.json": '{ "version": "1.4.2" }',
+        },
+        "::error::The bundle has no `version` file beside it. Build both before this step, with `flex build`",
       ],
       [
-        { ...FILES, "/work/package.json": '{ "version": "1.4.2-rc.1" }' },
-        "::error::package.json's version must be MAJOR.MINOR.PATCH, such as 1.4.2, and nothing more",
+        { ...FILES, "/work/dist/version": "1.4.2-rc.1\n" },
+        "::error::The version beside the bundle must be MAJOR.MINOR.PATCH, such as 1.4.2, and nothing more. `flex build` writes it",
       ],
     ] as const;
     for (const [files, message] of missing) {

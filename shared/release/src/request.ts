@@ -9,8 +9,8 @@
 
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
+import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
-import { isBundleVersion } from "./bundle-version.ts";
 import { isReleaseId } from "./release-id.ts";
 
 export interface ReleaseRequest {

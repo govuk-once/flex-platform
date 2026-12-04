@@ -1,8 +1,6 @@
 import { isPlatformName as platformsName } from "@repo/cloudfront-js-utils/is-platform-name";
-import {
-  isBundleVersion as platformsVersion,
-  isReleaseId as platformsReleaseId,
-} from "@repo/shared-release";
+import { isReleaseId as platformsReleaseId } from "@repo/shared-release";
+import { isBundleVersion as platformsVersion } from "@repo/utils/is-bundle-version";
 import { describe, expect, it } from "vitest";
 
 import { isBundleVersion, isPlatformName, isReleaseId } from "../src/rules.js";

@@ -63,8 +63,8 @@ The job gives the action three things:
   releases to the platform's environment of that name. It takes no input for one, so it can't ask
   for an environment the token doesn't name.
 - **The permission `id-token: write`,** to ask GitHub for the token.
-- **The bundle,** in the workspace. The action builds nothing.
-  [`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) writes the bundle.
+- **The bundle and its version,** in the workspace. The action builds nothing.
+  [`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) writes both.
 
 The runner runs the action on a Node of its own, so the job sets none up for it.
 
@@ -73,8 +73,12 @@ The runner runs the action on a Node of its own, so the job sets none up for it.
 | `domain` | Required | The domain, as config names it |
 | `api` | `https://production.flex-shared.once.service.gov.uk/ci` | The pipeline API's address, which is also the token's audience. The default is platform-prod's. A domain another stage hosts names that stage's |
 | `bundle` | `dist/bundle.zip` | The bundle's path in the workspace. The default is where `flex build` writes it |
-| `version` | The `version` in the workspace's `package.json` | The [version](#versions) to upload the bundle as |
 | `wait-minutes` | `17` | How long to wait for the release to be live, from 1 to 99 minutes |
+
+The action takes no input for the [version](#versions). It uploads the bundle as the version in
+the `version` file beside it, which
+[the build chose](/flex-platform/domains/lambda-handler/#the-builds-version). It reads no
+`package.json`.
 
 | Output | Holds |
 |---|---|
@@ -143,9 +147,10 @@ semantic versioning writes one, and nothing more:
 - There is no pre-release, such as `-rc.1`, and no build metadata, such as `+abc`.
 
 Versions compare part by part, as numbers, so `1.10.0` comes after `1.9.0`. The check and the
-comparison are in `bundle-version.ts` in `shared/release`.
+comparison are `isBundleVersion` and `compareBundleVersions` in `@repo/utils`.
 
-The domain chooses the version, and the platform holds the domain to it. A version names one
+The domain chooses the version [as it builds](/flex-platform/domains/lambda-handler/#the-builds-version),
+and the platform holds the domain to it. A version names one
 bundle, so a build that makes different bytes can't re-run a version.
 [`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) gives the same zip for
 the same sources and installed packages. A version belongs to

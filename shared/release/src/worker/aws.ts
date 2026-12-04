@@ -23,8 +23,8 @@ import {
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
+import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
-import { isBundleVersion } from "../bundle-version.ts";
 import { isReleaseId } from "../release-id.ts";
 import {
   type AliasState,

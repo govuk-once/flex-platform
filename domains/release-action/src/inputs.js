@@ -2,7 +2,7 @@
 // runner passes each one as an environment variable, `INPUT_<NAME>`, with the default filled in.
 // So no default is written here.
 
-import { isBundleVersion, isPlatformName } from "./rules.js";
+import { isPlatformName } from "./rules.js";
 
 /** @typedef {Readonly<Record<string, string | undefined>>} Env */
 
@@ -11,7 +11,6 @@ import { isBundleVersion, isPlatformName } from "./rules.js";
  * @property {string} domain
  * @property {string} api
  * @property {string} bundle The bundle's path, from the workspace.
- * @property {string} [version] The version the workflow named, if it named one.
  * @property {number} waitMs
  */
 
@@ -20,7 +19,6 @@ export const INPUTS = /** @type {const} */ ([
   "domain",
   "api",
   "bundle",
-  "version",
   "wait-minutes",
 ]);
 
@@ -52,12 +50,6 @@ export function readInputs(env) {
       "`bundle` must be the bundle's path, such as dist/bundle.zip",
     );
   }
-  const version = input(env, "version");
-  if (version !== "" && !isBundleVersion(version)) {
-    throw new Error(
-      "`version` must be MAJOR.MINOR.PATCH, such as 1.4.2, and nothing more",
-    );
-  }
   const wait = input(env, "wait-minutes");
   if (!/^[1-9]\d?$/.test(wait)) {
     throw new Error(
@@ -68,7 +60,6 @@ export function readInputs(env) {
     domain,
     api,
     bundle,
-    ...(version !== "" && { version }),
     waitMs: Number(wait) * 60_000,
   };
 }
