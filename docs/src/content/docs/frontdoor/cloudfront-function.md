@@ -1,6 +1,6 @@
 ---
 title: CloudFront Function
-description: The Frontdoor's first check on each request, of its method, token, path and content type, before Lambda@Edge is paid to look at it.
+description: The Frontdoor's first check on each request, of its method, token, path, content type and any sealed value, before Lambda@Edge is paid to look at it.
 ---
 
 A **CloudFront Function**, `frontdoor-<environment>-viewer-request`, runs on each request as it
@@ -21,7 +21,10 @@ The function runs these steps in order:
    `x-correlation-id`. A caller who chose the trace could tie requests together, or force every
    one to be sampled. The edge records no X-Ray span, and the X-Ray trace starts at API Gateway
    ([why](/flex-platform/frontdoor/lambda-edge/#signing)).
-2. **Removes every `x-flex-` header** the caller sent. Only the platform sets those.
+2. **Removes every `x-flex-` header** the caller sent but `x-flex-sealed`. Only the platform sets
+   the others. `x-flex-sealed` holds a [sealed value](/flex-platform/frontdoor/sealing-keys/),
+   which the app sends on and step 7 checks. Unsealing is planned, and until then the header goes
+   no further than this function.
 3. **Checks the method.** `GET`, `POST`, `PUT`, `PATCH` and `DELETE` pass. The function answers
    anything else, `HEAD` and `OPTIONS` included, with a 405 and an `Allow` header. This check
    comes first because its answer says nothing about the caller or the paths.
@@ -51,6 +54,10 @@ The function runs these steps in order:
    counts on its own because HTTP/2 and HTTP/3 can send a body without either header. The
    function answers anything else with a 415. It also answers with a 415 if any of those three
    headers appears more than once.
+7. **Checks a sealed value's form,** if the request has an `x-flex-sealed` header. The header
+   must appear once, and hold at most 4,096 characters in five base64url parts with dots between,
+   each written as an encoder writes it, with no padding. The function answers anything else with
+   a 400. It checks nothing else about the value.
 
 The function can't see a body, only the headers that announce one.
 [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#checking-the-request) can see the body. It
@@ -82,6 +89,7 @@ Each rejection has the body `{"message": "...", "type": "..."}`, with
 
 | Status | `message` |
 |---|---|
+| 400 | `Bad request` |
 | 401 | `Unauthorized` |
 | 404 | `Not found` |
 | 405 | `Method not allowed` |
@@ -123,7 +131,8 @@ The function's code comes from three packages:
 - `@repo/cloudfront-js-utils` holds the generic functions it uses: the trace ID, the encoding
   check, the decoding of a token's segments, the shape of an RS256 token, the check of a path,
   the rule a name follows, and what counts as a JSON content type.
-- `@repo/frontdoor-shared` holds the reading of `Authorization`, the methods and the path rule.
+- `@repo/frontdoor-shared` holds the reading of `Authorization`, the methods, the path rule and
+  the form of a sealed value.
 
 Lambda@Edge uses the trace ID, the encoding check, the JSON content type, and everything in
 `@repo/frontdoor-shared` too, so the two functions can't disagree on any of them. The function
