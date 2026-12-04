@@ -32,27 +32,32 @@ export interface DriverLogSink {
 
 const SILENT: DriverLogSink = { info: () => undefined, warn: () => undefined };
 
-// Scalars only, whatever a JavaScript driver passes, and under a key of their own, so a field
-// cannot stand in for the runtime's `operation` or `msg`.
-function driverFields(fields: DriverLogFields | undefined): object {
+// Scalars only, whatever JavaScript code passes, and under a key of their own, so a field cannot
+// stand in for the runtime's own, such as `operation` or `msg`.
+function fieldsUnder(key: string, fields: DriverLogFields | undefined): object {
   if (fields === undefined) return {};
   const kept = Object.fromEntries(
     Object.entries(fields).filter(
       ([, value]) => value === null || isScalar(value),
     ),
   );
-  return Object.keys(kept).length === 0 ? {} : { driver: kept };
+  return Object.keys(kept).length === 0 ? {} : { [key]: kept };
+}
+
+// A logger for code the runtime calls, which keeps that code's fields under `key`.
+export function loggerUnder(key: string, sink: DriverLogSink): DriverLogger {
+  return {
+    info: (message, fields) => {
+      sink.info(fieldsUnder(key, fields), message);
+    },
+    warn: (message, fields) => {
+      sink.warn(fieldsUnder(key, fields), message);
+    },
+  };
 }
 
 export function driverLogger(sink: DriverLogSink): DriverLogger {
-  return {
-    info: (message, fields) => {
-      sink.info(driverFields(fields), message);
-    },
-    warn: (message, fields) => {
-      sink.warn(driverFields(fields), message);
-    },
-  };
+  return loggerUnder("driver", sink);
 }
 
 export function createDriverContext(

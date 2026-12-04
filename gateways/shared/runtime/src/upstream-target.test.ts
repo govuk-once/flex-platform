@@ -115,8 +115,6 @@ describe("readUpstreamOptions", () => {
   it("refuses a secret outside the gateway's region as it starts", () => {
     expect(() =>
       readUpstreamOptions({ ...env, [GATEWAY_REGION_ENV]: "eu-west-1" }),
-    ).toThrow(
-      /needs a secret in the gateway's region, eu-west-1, not eu-west-2/,
-    );
+    ).toThrow(/needs to be in the gateway's region, eu-west-1, not eu-west-2/);
   });
 });
