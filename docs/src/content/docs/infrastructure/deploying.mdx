@@ -5,8 +5,10 @@ description: How a merge to main deploys a stage, one account at a time in waves
 
 import StackWavesDiagram from "../../../components/StackWavesDiagram.astro";
 
-A merge to `main` deploys platform-dev through GitHub Actions, once the quality checks pass. No
-person deploys from their own machine. platform-staging and platform-prod have no deploy yet.
+A merge to `main` deploys platform-dev through GitHub Actions, once the quality checks pass. If
+every one of platform-dev's jobs succeeded, the same commit then waits for approval, and deploys
+to platform-staging once a reviewer approves it. No person deploys from their own machine.
+platform-prod has no deploy yet.
 
 Each account is bootstrapped for CDK in each region it deploys to:
 
@@ -20,6 +22,17 @@ Each stage has a GitHub environment of the same name, which only `main` may depl
 each account's role as a variable named `DEPLOY_ROLE_<account ID>`, such as
 `DEPLOY_ROLE_553915472156`. If a deploy finds no variable for an account, it stops before it
 deploys anything into that account.
+
+platform-staging's approval is a GitHub environment of its own, `platform-staging-approval`, with
+required reviewers. One job runs in it, before the stage is synthesized, and does nothing but wait
+for the review. The stage's own environment can't hold the reviewers:
+
+- Every account's job runs in the stage's environment, so each would wait for a review of its own.
+- GitHub records a job that runs in an environment as a deployment of it. An approval there would
+  count as a commit the stage has, to the check that stops a deploy going back, described below.
+
+A commit that waits for approval holds up no other deploy. If it is approved after a newer commit
+has deployed to the stage, that check refuses it.
 
 A deploy (`.github/workflows/_deploy.yml`) synthesizes the stage once. It then deploys that cloud
 assembly in waves. A stack goes in the wave after the last stack it depends on, so the order comes
