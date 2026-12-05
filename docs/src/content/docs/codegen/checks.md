@@ -57,7 +57,7 @@ to a validator that answered with a promise.
 
 ### Schedules
 
-A gateway that declares [schedules](/flex-platform/gateways/configuration/#schedules) is held to
+A gateway that declares [schedules](/flex-platform/gateways/schedules/) is held to
 these too, and they are reported with the rest:
 
 - A schedule's name must be letters and digits, starting with a lowercase letter, and 24
@@ -66,7 +66,7 @@ these too, and they are reported with the rest:
 - `description` must be a string of 1 to 512 characters. That is EventBridge Scheduler's limit on a
   schedule's description.
 - `schedule` must be a cron expression in the
-  [accepted subset](/flex-platform/gateways/configuration/#when-a-schedule-runs), with every
+  [accepted subset](/flex-platform/gateways/schedules/#when-a-schedule-runs), with every
   number in its field's range.
 - `timeout`, if given, must be a duration of a whole number of seconds, from 1 second to 15
   minutes. That is the longest a Lambda function runs.
