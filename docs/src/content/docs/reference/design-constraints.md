@@ -191,7 +191,7 @@ for an integration does not mean that integration is implemented.
     runtime or the generator. Parsing and `GatewayError` belong in the runtime.
     - Import a shared type from the package that declares it. No package re-exports another's
       types, and every package that uses one declares the dependency itself.
-    - Keep literal operation names in `defineGateway` types.
+    - Keep literal operation and schedule names in `defineGateway` types.
     - A driver that needs a check relating one operation field to another registers it by
       augmenting `OperationRefinements`, keyed by its literal `type`. The config package holds only
       that slot and no driver vocabulary.

@@ -157,6 +157,11 @@ Two things in these docs:
 - **Releasing packages** publishes the packages domains install, such as the gateway client. See
   [Releasing packages](/flex-platform/start/releasing/).
 
+## Schedule
+
+A script a gateway's configuration declares to run at set times, with the access to the gateway's
+secret its entry grants. See [Schedules](/flex-platform/gateways/configuration/#schedules).
+
 ## Schema version
 
 One numbered JSON file in a gateway's `schemas/` directory. A merged version never changes. Each

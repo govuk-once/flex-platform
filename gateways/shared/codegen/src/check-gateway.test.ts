@@ -220,6 +220,27 @@ describe("checkGateway", () => {
     ]);
   });
 
+  it("reports a schedule's problems beside every other", () => {
+    const config = {
+      ...gateway({ ping: {} }),
+      schedules: {
+        tidy: {
+          description: "Tidies up",
+          schedule: "rate(1 day)",
+          run: () => Promise.resolve(),
+        },
+      },
+    } as unknown as AnyGatewayConfig;
+
+    expect(
+      problemsOf(() => checkGateway(config, schemas({ pong: opSchemas }))),
+    ).toEqual([
+      'operation "ping" has no schemas',
+      'schemas declare operation "pong", which the configuration does not',
+      'schedule "tidy" runs at "rate(1 day)", which is not accepted: it must be cron(minutes hours day-of-month month day-of-week year): rate(...) and at(...) are not accepted',
+    ]);
+  });
+
   it("puts the gateway id and every problem in the message", () => {
     expect(() => checkGateway(gateway({}), schemas({}))).toThrow(
       /Gateway "test" configuration and schemas do not agree:\n {2}- the configuration declares no operations/,

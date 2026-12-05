@@ -29,6 +29,14 @@ export {
   gatewayFunctionPrefix,
 } from "./names.ts";
 export type {
+  ScheduleAccess,
+  ScheduleContext,
+  ScheduleScript,
+  SecretChanges,
+  SecretReader,
+  SecretWriter,
+} from "./schedule.ts";
+export type {
   GatewaySchemas,
   JSONSchema,
   OperationSchemas,
