@@ -18,7 +18,10 @@ import {
   FrontdoorStack,
   frontdoorStackName,
 } from "./frontdoor.ts";
-import { frontdoorSealingKeysStackName } from "./frontdoor-sealing-keys.ts";
+import {
+  FrontdoorSealingKeysStack,
+  frontdoorSealingKeysStackName,
+} from "./frontdoor-sealing-keys.ts";
 
 const PROD = FIXTURE_STAGES[2];
 const [DEV] = PROD.environments;
@@ -105,6 +108,76 @@ describe("FrontdoorStack", () => {
       ),
     ).toEqual(["SsmParameterValue", "BootstrapVersion"]);
     expect(Object.keys(Outputs ?? {})).toEqual(["DistributionDomainName"]);
+  });
+
+  // The two stacks share nothing but names each derives from config. So the role the edge runs
+  // as must be the one the sealing keys' stack admits, and what it is granted must be what that
+  // stack creates.
+  it("lets the edge unseal: its role reads the table and decrypts with the KMS key the sealing keys' stack makes, which admit that role", () => {
+    const frontdoor = Template.fromStack(
+      new FrontdoorStack(cdkApp(), DEV, DEV.frontdoor.issuers),
+    );
+    const sealingKeys = Template.fromStack(
+      new FrontdoorSealingKeysStack(cdkApp(), DEV),
+    );
+    const { account } = DEV.frontdoor;
+    const edgeRole = `arn:aws:iam::${account}:role/frontdoor-${DEV.name}-edge`;
+    const table = `frontdoor-${DEV.name}-sealing-private-keys`;
+    const alias = `alias/frontdoor-${DEV.name}-sealing`;
+
+    frontdoor.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: `frontdoor-${DEV.name}-edge`,
+      Policies: [
+        {
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              {
+                Action: "dynamodb:Scan",
+                Effect: "Allow",
+                Resource: Match.arrayWith([
+                  `arn:aws:dynamodb:eu-west-2:${account}:table/${table}`,
+                ]),
+              },
+              {
+                Action: "kms:Decrypt",
+                Effect: "Allow",
+                Resource: `arn:aws:kms:eu-west-2:${account}:key/*`,
+                Condition: {
+                  "ForAnyValue:StringEquals": { "kms:ResourceAliases": alias },
+                  StringEquals: {
+                    "kms:EncryptionContext:purpose": "flex-sealing",
+                  },
+                },
+              },
+            ]),
+          },
+        },
+      ],
+    });
+    sealingKeys.hasResourceProperties("AWS::KMS::Alias", { AliasName: alias });
+    sealingKeys.hasResourceProperties("AWS::KMS::Key", {
+      KeyPolicy: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: "DenyDecryptToAllButItsReaders",
+            Condition: { ArnNotLike: { "aws:PrincipalArn": [edgeRole] } },
+          }),
+        ]),
+      },
+    });
+    sealingKeys.hasResourceProperties("AWS::DynamoDB::Table", {
+      TableName: table,
+      ResourcePolicy: {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid: "AllowItsReadersToScan",
+              Condition: { ArnLike: { "aws:PrincipalArn": [edgeRole] } },
+            }),
+          ]),
+        },
+      },
+    });
   });
 
   // No cross-stack reference: the sealing keys' stack is in another region, and an export would
