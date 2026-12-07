@@ -1,5 +1,9 @@
 // What the frontdoor's functions and its infra share. The CloudFront Function bundles this
 // package, so all of it runs in that runtime.
+//
+// A sealed value's form is `./sealed-value`, an entry of its own: a bundler keeps a trace of every
+// module an entry names, so here it would change the bundle of each function that reads no sealed
+// value.
 export { ALLOWED_METHODS } from "./allowed-methods.ts";
 export type { BearerTokenRejection } from "./bearer-token.ts";
 export { bearerToken } from "./bearer-token.ts";
