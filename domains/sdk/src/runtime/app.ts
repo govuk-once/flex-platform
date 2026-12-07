@@ -25,7 +25,11 @@ import type { ZodType } from "zod";
 
 import { checkDomain } from "../check-domain.ts";
 import type { ServerErrorStatusCode } from "../http.ts";
-import { CALLER_TOKEN_HEADER, CORRELATION_ID_HEADER } from "../http.ts";
+import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  UNSEALED_HEADER,
+} from "../http.ts";
 import type { DomainConfig } from "../types.ts";
 import { readCallerToken } from "./caller-token.ts";
 import type { CompiledRoute } from "./compile-route.ts";
@@ -45,6 +49,7 @@ import type { PlatformErrorStatus } from "./responses.ts";
 import { refusalResponse } from "./responses.ts";
 import { responseFor } from "./result.ts";
 import { runSchema } from "./run-schema.ts";
+import { unsealedText } from "./unsealed.ts";
 
 /** A request, as whatever received it hands it on. */
 export interface AppRequest {
@@ -108,7 +113,7 @@ type ReadPart =
   | { readonly ok: true; readonly input: HandlerInput }
   | { readonly ok: false; readonly outcome: Outcome };
 
-type RequestPart = "query" | "params" | "body";
+type RequestPart = "query" | "params" | "body" | "unsealed";
 
 const NOTHING_READ: ReadPart = { ok: true, input: {} };
 
@@ -238,6 +243,46 @@ async function readBody(
   return validatedPart("body", body, json.value);
 }
 
+// An unsealed value on a route without one is refused, as a body is. The value is read as the
+// route declares, and its schema validates it.
+async function readUnsealed(
+  route: CompiledRoute,
+  { headers }: AppRequest,
+): Promise<ReadPart> {
+  const { sealed } = route;
+
+  const sent = headers.get(UNSEALED_HEADER);
+
+  if (sealed === undefined) {
+    return sent === undefined
+      ? NOTHING_READ
+      : refusedPart("unsealed", "not declared by the route");
+  }
+
+  if (sent === undefined) return refusedPart("unsealed", "missing");
+
+  const read = unsealedText(sent);
+
+  if (!read.ok) {
+    return read.reason === "unreadable"
+      ? {
+          ok: false,
+          outcome: refusal(500, "unsealed: failed to read its header"),
+        }
+      : refusedPart("unsealed", "not UTF-8 text");
+  }
+
+  if (sealed.form === "text") {
+    return validatedPart("unsealed", sealed.schema, read.text);
+  }
+
+  const json = parseJson(read.text);
+
+  if (!json.ok) return refusedPart("unsealed", json.reason);
+
+  return validatedPart("unsealed", sealed.schema, json.value);
+}
+
 async function readInput(
   route: CompiledRoute,
   request: AppRequest,
@@ -255,9 +300,18 @@ async function readInput(
 
   if (!body.ok) return body;
 
+  const unsealed = await readUnsealed(route, request);
+
+  if (!unsealed.ok) return unsealed;
+
   return {
     ok: true,
-    input: { ...query.input, ...params.input, ...body.input },
+    input: {
+      ...query.input,
+      ...params.input,
+      ...body.input,
+      ...unsealed.input,
+    },
   };
 }
 

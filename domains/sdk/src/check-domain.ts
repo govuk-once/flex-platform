@@ -3,7 +3,8 @@
 // repeats what the types hold, for a configuration that bypassed them, and adds what the types
 // cannot see: the domain's name, the key grammar in full, two keys that are one route, an input
 // object that takes fields it does not name, a parameter that cannot be read from text, an
-// operationId a client generator cannot use or that two routes share. Every problem is collected
+// operationId a client generator cannot use or that two routes share. A sealed value's schema is
+// held only to not converting its input: see input-rules.ts. Every problem is collected
 // before anything is thrown, so one run reports them all.
 //
 // A handler is checked only to be a function. The route it was typed for exists only in the
@@ -18,6 +19,7 @@ import { NULL_BODY_STATUS_CODES, RESPONSE_STATUS_CODES } from "./http.ts";
 import type { ParameterLocation } from "./input-rules.ts";
 import {
   acceptsUndeclaredFields,
+  convertedInputProblems,
   NOT_STRICT_PROBLEM,
   parameterTypes,
   strictInputProblems,
@@ -38,8 +40,11 @@ const ROUTE_CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "params",
   "query",
   "body",
+  "sealed",
   "responses",
 ]);
+
+const SEALED_FORMS = ["json", "text"];
 
 const RESPONSE_STATUSES: ReadonlySet<string> = new Set(
   RESPONSE_STATUS_CODES.map(String),
@@ -204,6 +209,36 @@ function responsesProblems(at: string, responses: unknown): string[] {
   ]);
 }
 
+// One way to read the value, and a schema for it.
+function sealedProblems(at: string, sealed: unknown): string[] {
+  const forms = `must be an object with one of: ${SEALED_FORMS.join(", ")}`;
+
+  // A schema on its own is an object too, and says nothing of how to read the value.
+  if (!isRecord(sealed) || sealed instanceof ZodType) {
+    return [`${at}: invalid type, ${forms}`];
+  }
+
+  const fields = Object.keys(sealed);
+
+  const [form] = fields;
+
+  if (
+    fields.length !== 1 ||
+    form === undefined ||
+    !SEALED_FORMS.includes(form)
+  ) {
+    return [`${at}: invalid fields, ${forms}`];
+  }
+
+  const schema = sealed[form];
+
+  if (!(schema instanceof ZodType)) {
+    return [`${at}.${form}: invalid type, must be a schema`];
+  }
+
+  return convertedInputProblems(schema, `${at}.${form}`);
+}
+
 function routeProblems(
   key: string,
   route: unknown,
@@ -219,8 +254,16 @@ function routeProblems(
     (field) => `${at}.${field}`,
   );
 
-  const { handler, operationId, description, params, query, body, responses } =
-    route;
+  const {
+    handler,
+    operationId,
+    description,
+    params,
+    query,
+    body,
+    sealed,
+    responses,
+  } = route;
 
   if (typeof handler !== "function") {
     problems.push(`${at}.handler: invalid type, must be a function`);
@@ -265,6 +308,10 @@ function routeProblems(
     } else {
       problems.push(...strictInputProblems(body, `${at}.body`));
     }
+  }
+
+  if (sealed !== undefined) {
+    problems.push(...sealedProblems(`${at}.sealed`, sealed));
   }
 
   problems.push(...responsesProblems(`${at}.responses`, responses));

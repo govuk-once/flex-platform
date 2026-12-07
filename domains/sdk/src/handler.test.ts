@@ -47,6 +47,32 @@ describe("Handler", () => {
     }>();
   });
 
+  it("gives a handler the unsealed value its route declares, as its schema outputs it", () => {
+    // Read as JSON, then transformed, as a body may be.
+    type JsonSchema = z.ZodPipe<
+      z.ZodObject<{ linkId: z.ZodString }>,
+      z.ZodTransform<{ id: string }, { linkId: string }>
+    >;
+
+    interface JsonRoute {
+      readonly sealed: { readonly json: JsonSchema };
+    }
+
+    interface TextRoute {
+      readonly sealed: { readonly text: z.ZodString };
+    }
+
+    expectTypeOf<RouteContextOf<JsonRoute>["unsealed"]>().toEqualTypeOf<{
+      id: string;
+    }>();
+    expectTypeOf<
+      RouteContextOf<TextRoute>["unsealed"]
+    >().toEqualTypeOf<string>();
+    expectTypeOf<RouteContext<"GET /v1/todos">>().not.toHaveProperty(
+      "unsealed",
+    );
+  });
+
   it("gives every handler a log instance and the deadline's signal, and nothing of the caller", () => {
     expectTypeOf<keyof RequestContext>().toEqualTypeOf<"log" | "signal">();
     expectTypeOf<RouteContext<"GET /v1/todos">>().toExtend<RequestContext>();

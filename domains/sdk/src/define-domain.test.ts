@@ -67,6 +67,11 @@ const refusedByTypes = {
     },
     at: ["handler"],
   },
+  "a sealed value read as text by a schema that takes no string": {
+    key: "GET /v1/todos",
+    route: { ...LIST_ROUTE, sealed: { text: z.number() } },
+    at: ["sealed"],
+  },
 } as const;
 
 // What the types refuse and the check refuses too, so a configuration that bypassed the types is
@@ -122,6 +127,19 @@ const refusedByBoth = {
     key: "GET /v1/todos",
     route: { ...LIST_ROUTE, body: CreateTodoSchema },
     at: ["body"],
+  },
+  "a sealed value read as text by a schema that converts it": {
+    key: "GET /v1/todos",
+    route: { ...LIST_ROUTE, sealed: { text: z.coerce.string() } },
+    at: ["sealed"],
+  },
+  "a sealed value read as both JSON and text": {
+    key: "GET /v1/todos",
+    route: {
+      ...LIST_ROUTE,
+      sealed: { json: z.object({}), text: z.string() },
+    },
+    at: ["RouteConfig"],
   },
   "a status the app reads as an expired token": {
     key: "GET /v1/todos",
@@ -214,6 +232,24 @@ describe("defineDomain", () => {
       RefusedAt<"GET /v1/todos/{id}", typeof route>
     >().toEqualTypeOf<never>();
     expect(check("GET /v1/todos/{id}", route)).not.toThrow();
+  });
+
+  it("accepts a sealed value read as JSON, its objects open, or as text", () => {
+    const json = {
+      ...LIST_ROUTE,
+      sealed: { json: z.object({ linkId: z.uuid() }) },
+    };
+
+    const text = { ...LIST_ROUTE, sealed: { text: z.enum(["a", "b"]) } };
+
+    expectTypeOf<
+      RefusedAt<"GET /v1/todos", typeof json>
+    >().toEqualTypeOf<never>();
+    expectTypeOf<
+      RefusedAt<"GET /v1/todos", typeof text>
+    >().toEqualTypeOf<never>();
+    expect(check("GET /v1/todos", json)).not.toThrow();
+    expect(check("GET /v1/todos", text)).not.toThrow();
   });
 
   it("explains each refused status, naming the accepted ones from their constant", () => {
