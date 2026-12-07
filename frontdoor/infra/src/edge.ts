@@ -1,5 +1,9 @@
 import { JWKS_MAX_AGE_SECONDS, JWKS_PATH } from "@repo/frontdoor-jwks";
 import {
+  SEALED_HEADER,
+  UNSEALED_HEADER,
+} from "@repo/frontdoor-shared/sealed-value";
+import {
   apexAliases,
   apexCertificate,
   ApiResponseHeadersPolicy,
@@ -53,8 +57,16 @@ export const RATE_LIMIT_PER_TOKEN = 1000;
 /** Requests one address may make in five minutes, above the per-token limit for shared networks. */
 export const RATE_LIMIT_PER_IP = 5000;
 
-/** Substituted in sampled requests and redacted in logs, so a credential reaches neither. */
-export const REDACTED_HEADERS: readonly string[] = ["authorization", "cookie"];
+/**
+ * Substituted in sampled requests and redacted in logs, so neither holds a credential or a sealed
+ * value. The unsealed value's header is one only the edge sets, and a caller could still send it.
+ */
+export const REDACTED_HEADERS: readonly string[] = [
+  "authorization",
+  "cookie",
+  SEALED_HEADER,
+  UNSEALED_HEADER,
+];
 
 /**
  * Headers API Gateway adds that name its internals: `x-amzn-remapped-*` is the documented set,

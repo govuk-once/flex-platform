@@ -113,8 +113,13 @@ The 413 and the 429 have JSON bodies in the
 `{"message":"Too many requests","type":"client_error"}`. A managed rule blocks with WAF's own 403.
 
 WAF logs every request to `aws-waf-logs-frontdoor-<environment>-web-acl`, in us-east-1. It redacts
-`authorization` and `cookie` from the logs, and replaces them in sampled requests, so no credential
-reaches either. Each rule publishes metrics under its own name.
+four headers from the logs, and replaces them in sampled requests:
+
+- `authorization` and `cookie`, so no credential reaches either;
+- `x-flex-sealed`, so no [sealed value](/flex-platform/frontdoor/sealing-keys/) does;
+- `x-flex-unsealed`, the header planned for an unsealed value, which a caller could send today.
+
+Each rule publishes metrics under its own name.
 
 The platform doesn't use AWS's IP reputation list. That list blocks addresses that AWS's threat
 intelligence flags. GitHub's hosted runners are among them, so the list would block the platform's
