@@ -92,6 +92,11 @@ of these hold:
   - a CloudFormation stack name must start with a letter;
   - a limit of 32 keeps names built from several of them within AWS limits, such as 64 characters
     for an IAM role.
+- No environment is named `shared`, which is a [target](/flex-platform/infrastructure/overview/),
+  or `schedule`, or starts `schedule-`. A gateway's schedule is named
+  `gateway-schedule-<environment>-…`, so such an environment's gateways' names,
+  `gateway-<environment>-…`, would hold every schedule's. See
+  [the endpoints](/flex-platform/infrastructure/network/#endpoints).
 - Every account ID is 12 digits. Each account is used in exactly one place in exactly one stage. A
   stage trusts only its own accounts, so an account shared between stages would let a change to
   one stage reach the other.

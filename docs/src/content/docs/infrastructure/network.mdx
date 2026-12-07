@@ -102,7 +102,7 @@ nothing to name refuses everything, since an endpoint with no policy would allow
 | Endpoint | Allows |
 |---|---|
 | `lambda` | `lambda:InvokeFunction` on `gateway-<environment>-*:live`, a gateway's alias and nothing else of it |
-| `secretsmanager` | `secretsmanager:GetSecretValue` on the account's gateways' secrets, by a gateway's role alone |
+| `secretsmanager` | `secretsmanager:GetSecretValue` on the account's gateways' secrets, by a gateway's role or a gateway schedule's. `secretsmanager:PutSecretValue` on the secrets the account's gateways' stacks create, by a gateway schedule's role alone |
 | `sts` | `sts:AssumeRole` on each role the account's gateways sign as, by a gateway's role alone |
 | `dynamodb` | `dynamodb:Scan` on the caller token's public keys table alone, in the frontdoor account, by a gateway's role alone |
 | `execute-api` | `execute-api:Invoke` on each private API a gateway names, by a principal of the account of a role a gateway signs as |
@@ -120,10 +120,15 @@ have their own secret, which matters because an endpoint's policy is limited to 
 It names only this account, so it reaches no other account's secrets. Only gateways' stacks create
 secrets with that prefix.
 
-Only a gateway's role may call the `secretsmanager` and `sts` endpoints. That role is
-`gateway-<environment>-*-execution` in the domain account, from `gatewayRolePattern`. So a
-domain's role can't read a gateway's secret or assume its upstream's role, even if it were granted
-them. Each gateway's own role decides which secret that gateway may read and which role it may
+Only a gateway's role may call the `sts` and `dynamodb` endpoints, and only it and a gateway
+schedule's role may call `secretsmanager`. A gateway's role is `gateway-<environment>-*-execution`
+in the domain account, from `gatewayRolePattern`. A [schedule's](/flex-platform/gateways/schedules/)
+is `gateway-schedule-<environment>-*-execution`, from `scheduleRolePattern`. So a domain's role
+can't read a gateway's secret or assume its upstream's role, even if it were granted them, and a
+schedule's role can't assume a role or read the caller token's keys.
+
+Only a schedule's role may write a secret through the endpoint, and only one a gateway's stack
+creates, by the same pattern as above. An upstream's secret is never written. Each gateway's own role decides which secret that gateway may read and which role it may
 assume. So does the resource policy of a secret the gateway's stack creates. See
 [the gateway's function](/flex-platform/reference/environment/#the-lambda-function).
 

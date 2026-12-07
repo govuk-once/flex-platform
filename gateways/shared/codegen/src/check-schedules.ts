@@ -1,15 +1,10 @@
+import { SCHEDULE_NAME, SCHEDULE_NAME_LENGTH } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
 import { parseDuration } from "@repo/utils/parse-duration";
 import { sortedNames } from "@repo/utils/sorted-names";
 
 import type { AnyGatewayConfig } from "./load-config.ts";
 import { expressionProblems } from "./schedule-expression.ts";
-
-// A schedule's name is the last part of its function's and its roles' names, after the gateway's
-// id. An id may hold hyphens, so a name holds none, and the two split one way. The length leaves
-// room for the rest of a role's name in IAM's 64 characters.
-const NAME = /^[a-z][A-Za-z\d]*$/;
-const NAME_LENGTH = 24;
 
 // EventBridge Scheduler's limit on a schedule's description.
 const DESCRIPTION_LENGTH = 512;
@@ -24,14 +19,14 @@ const ACCESS: ReadonlySet<unknown> = new Set(["read", "read-write"]);
 function nameProblems(name: string): string[] {
   const called = `schedule ${JSON.stringify(name)}`;
   const problems: string[] = [];
-  if (!NAME.test(name)) {
+  if (!SCHEDULE_NAME.test(name)) {
     problems.push(
       `${called} must be named in letters and digits, starting with a lowercase letter`,
     );
   }
-  if (name.length > NAME_LENGTH) {
+  if (name.length > SCHEDULE_NAME_LENGTH) {
     problems.push(
-      `${called} has a name longer than ${String(NAME_LENGTH)} characters`,
+      `${called} has a name longer than ${String(SCHEDULE_NAME_LENGTH)} characters`,
     );
   }
   return problems;

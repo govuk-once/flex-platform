@@ -24,9 +24,12 @@ export type { ErrorCode, ErrorRuling, SignalRuling } from "./errors.ts";
 export { ERROR_CODES } from "./errors.ts";
 export {
   assertGatewayId,
+  assertScheduleName,
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayFunctionPrefix,
+  SCHEDULE_NAME,
+  SCHEDULE_NAME_LENGTH,
 } from "./names.ts";
 export type {
   ScheduleAccess,

@@ -14,8 +14,24 @@
 // role named `gateway-{environment}-*-execution` through, to any secret named
 // `gateway-{environment}-*` in the account, and the caller token's public keys bucket lets any role
 // named that way in a domain account read them. So no other role or secret may have those names.
+//
+// A gateway's schedule runs in a function of its own, outside the prefix, so no domain may invoke
+// it and no endpoint lets its role through as a gateway's:
+//
+//   gateway-schedule-{environment}-{id}-{name}             the function, and its schedule
+//   gateway-schedule-{environment}-{id}-{name}-execution   the role its function runs as
+//   gateway-schedule-{environment}-{id}-{name}-scheduler   the role its schedule invokes it as
+//   gateway-schedule-{environment}-{id}-{name}-failed      the alarm on a failed run
+//   gateway-schedule-{environment}-{id}-{name}-missed      the alarm on a run that didn't happen
+//   /flex/gateway/{environment}/{id}/schedule/{name}       its log group
+//
+// The network's `secretsmanager` endpoint lets any role named
+// `gateway-schedule-{environment}-*-execution` read what a gateway's role may, and write the
+// secrets a gateway's stack creates. An environment named `schedule`, or starting `schedule-`,
+// would hold these names inside its own gateways' prefix, so config refuses one.
 
 import {
+  assertScheduleName,
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayFunctionPrefix,
@@ -23,6 +39,17 @@ import {
 
 // IAM's limit on a role's name.
 const ROLE_NAME_LENGTH = 64;
+// The same limit, Lambda's on a function's name and EventBridge Scheduler's on a schedule's.
+const NAME_LENGTH = 64;
+
+function fitting(kind: string, name: string): string {
+  if (name.length > NAME_LENGTH) {
+    throw new Error(
+      `The ${kind} name ${name} is longer than AWS's ${NAME_LENGTH} characters.`,
+    );
+  }
+  return name;
+}
 
 /** Every gateway's function in the environment, and each one's versions and aliases. */
 export function gatewayFunctionPattern(environment: string): string {
@@ -83,4 +110,95 @@ export function gatewaySecretName(
   gatewayId: string,
 ): string {
   return gatewayFunctionName(environment, gatewayId);
+}
+
+/** The start of every schedule's function name in an environment, outside the gateways' prefix. */
+function scheduleFunctionPrefix(environment: string): string {
+  // Holds the environment's name to the same rule as a gateway's.
+  gatewayFunctionPrefix(environment);
+  return `gateway-schedule-${environment}-`;
+}
+
+/**
+ * Whether an environment's gateways' prefix would hold another environment's schedule names, as
+ * `schedule` or `schedule-dev` would.
+ */
+export function holdsScheduleNames(environment: string): boolean {
+  return environment === "schedule" || environment.startsWith("schedule-");
+}
+
+/** A gateway's schedule's function, which its schedule is named for too. */
+export function scheduleFunctionName(
+  environment: string,
+  gatewayId: string,
+  name: string,
+): string {
+  gatewayFunctionName(environment, gatewayId);
+  assertScheduleName(name);
+  return fitting(
+    "function",
+    `${scheduleFunctionPrefix(environment)}${gatewayId}-${name}`,
+  );
+}
+
+/** The role a schedule's function runs as. */
+export function scheduleRoleName(
+  environment: string,
+  gatewayId: string,
+  name: string,
+): string {
+  return fitting(
+    "role",
+    `${scheduleFunctionName(environment, gatewayId, name)}-execution`,
+  );
+}
+
+/** The role EventBridge Scheduler invokes a schedule's function as. */
+export function schedulerRoleName(
+  environment: string,
+  gatewayId: string,
+  name: string,
+): string {
+  return fitting(
+    "role",
+    `${scheduleFunctionName(environment, gatewayId, name)}-scheduler`,
+  );
+}
+
+/** The alarm on a schedule's run that failed. */
+export function scheduleFailedAlarmName(
+  environment: string,
+  gatewayId: string,
+  name: string,
+): string {
+  return `${scheduleFunctionName(environment, gatewayId, name)}-failed`;
+}
+
+/** The alarm on a schedule's run that didn't happen. */
+export function scheduleMissedAlarmName(
+  environment: string,
+  gatewayId: string,
+  name: string,
+): string {
+  return `${scheduleFunctionName(environment, gatewayId, name)}-missed`;
+}
+
+/** The log group a schedule's function writes to. */
+export function scheduleLogGroupName(
+  environment: string,
+  gatewayId: string,
+  name: string,
+): string {
+  scheduleFunctionName(environment, gatewayId, name);
+  return `/flex/gateway/${environment}/${gatewayId}/schedule/${name}`;
+}
+
+/** Every schedule's function in the environment. */
+export function scheduleFunctionPattern(environment: string): string {
+  return `${scheduleFunctionPrefix(environment)}*`;
+}
+
+/** The role every schedule's function in the environment runs as. */
+export function scheduleRolePattern(environment: string): string {
+  return `${scheduleFunctionPrefix(environment)}*-execution`;
 }

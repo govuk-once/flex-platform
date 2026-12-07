@@ -8,5 +8,14 @@ export {
   gatewayRolePattern,
   gatewaySecretName,
   gatewaySecretPattern,
+  holdsScheduleNames,
+  scheduleFailedAlarmName,
+  scheduleFunctionName,
+  scheduleFunctionPattern,
+  scheduleLogGroupName,
+  scheduleMissedAlarmName,
+  scheduleRoleName,
+  scheduleRolePattern,
+  schedulerRoleName,
 } from "./names.ts";
 export { upstreamAccess } from "./upstream-access.ts";
