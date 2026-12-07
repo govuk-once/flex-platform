@@ -26,7 +26,8 @@ EnvironmentConfig   { name, release: "publish" | { promoteFrom },
 DomainAccountConfig { name, account, domains: [DomainConfig & { disabled?: true }], zone,
                       network: { availabilityZones }, gateways }
 DomainConfig        { name, repository: { name, id, ownerId } | null }
-GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privateApiArns }
+GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privateApiArns,
+                      schedules?: { [name]: { target } } }
 ```
 
 - A domain account's `name` goes into its stacks' and resources' names. Every stage names its
@@ -71,6 +72,11 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
   - `roleArns`, the roles it assumes to sign as, such as an upstream's role for `sigV4`.
   - `privateApiArns`, the private APIs in API Gateway that it calls, each by ARN with no stage or
     path, or none. See [private APIs](/flex-platform/infrastructure/network/#private-apis).
+  - `schedules`, an entry for each [schedule](/flex-platform/gateways/schedules/) the gateway's
+    configuration declares, by its name, giving its `target`. That becomes the schedule's
+    `FLEX_SCHEDULE_TARGET`: an https URL whose host is in `hostnames`. It may be the same address
+    as `target`, written again. Synth refuses a schedule with no entry, and an entry for a schedule
+    the configuration doesn't declare.
 
   The secrets, roles and private APIs feed the
   [endpoints' policies](/flex-platform/infrastructure/network/#endpoints) exactly. The secrets and

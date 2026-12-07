@@ -1,7 +1,7 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { executionRoleName, ROLE_NAME_LENGTH } from "@repo/domain-infra";
 import type { TrustedIssuer } from "@repo/frontdoor-shared";
-import { gatewayFunctionName } from "@repo/gateway-core";
+import { assertScheduleName, gatewayFunctionName } from "@repo/gateway-core";
 import { gatewayRoleName, holdsScheduleNames } from "@repo/gateway-infra";
 import {
   dnsAllowlist,
@@ -366,6 +366,7 @@ function checkGateways(
     }
     checkUpstreamAccess(`${at} ${id} gateway`, gateway);
     checkPrivateApis(`${at} ${id} gateway`, gateway);
+    checkSchedules(`${at} ${id} gateway`, gateway);
   }
 }
 
@@ -392,6 +393,42 @@ function checkUpstreamAccess(
   }
   if (new Set(roleArns).size !== roleArns.length) {
     throw new Error(`${at}: a role ARN is listed more than once`);
+  }
+}
+
+// A schedule's function is held by DNS Firewall to the names its gateway's are, so a target with
+// any other host would be refused as the script calls it, with nothing to say why. Which schedules
+// there are is the gateway's configuration's to say, which the stack compares with this.
+function checkSchedules(
+  at: string,
+  { hostnames, schedules = {} }: GatewayConfig,
+): void {
+  const names = dnsAllowlist(hostnames);
+  for (const [name, { target }] of Object.entries(schedules)) {
+    const where = `${at} ${name} schedule`;
+    try {
+      assertScheduleName(name);
+    } catch (error) {
+      throw new Error(`${where}: ${(error as Error).message}`, {
+        cause: error,
+      });
+    }
+    let url: URL;
+    try {
+      url = new URL(target);
+    } catch {
+      throw new Error(
+        `${where}: its target, ${JSON.stringify(target)}, is not a URL`,
+      );
+    }
+    if (url.protocol !== "https:") {
+      throw new Error(`${where}: its target, ${target}, is not https`);
+    }
+    if (!names.includes(url.hostname)) {
+      throw new Error(
+        `${where}: its target's host, ${url.hostname}, is not in the gateway's hostnames`,
+      );
+    }
   }
 }
 

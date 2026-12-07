@@ -36,35 +36,12 @@ export function upstreamAccess(props: UpstreamAccessProps): RoleStatements {
     }),
   ];
 
-  // An upstream's secret is encrypted with a key of its own, which Secrets Manager uses as the
-  // caller. Secrets Manager names the secret it decrypts in the encryption context, so the grant
-  // covers this secret alone, whichever of the upstream's keys encrypts it, and keeps working if
-  // the upstream changes the key. A secret of the gateway's own uses the account's key for
-  // Secrets Manager.
   const acknowledgements: Acknowledgment[] = [];
   if (props.upstreamSecret) {
-    const [region, account] = regionAndAccountOf(props.secretArn);
-    const anyUpstreamKey = `arn:aws:kms:${region}:${account}:key/*`;
-    statements.push(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ["kms:Decrypt"],
-        resources: [anyUpstreamKey],
-        conditions: {
-          StringEquals: {
-            "kms:ViaService": `secretsmanager.${region}.amazonaws.com`,
-            "kms:EncryptionContext:SecretARN": props.secretArn,
-          },
-        },
-      }),
-    );
-    acknowledgements.push({
-      id: `AwsSolutions-IAM5[Resource::${anyUpstreamKey}]`,
-      reason:
-        "The upstream chooses the key and may change it, so the grant names its secret by encryption context, which holds it to decrypting that one secret through Secrets Manager.",
-    });
+    const decrypt = upstreamKeyDecrypt(props.secretArn);
+    statements.push(...decrypt.statements);
+    acknowledgements.push(...decrypt.acknowledgements);
   }
-
   if (props.roleArns.length > 0) {
     statements.push(
       new PolicyStatement({
@@ -76,6 +53,38 @@ export function upstreamAccess(props: UpstreamAccessProps): RoleStatements {
   }
 
   return { statements, acknowledgements };
+}
+
+// An upstream's secret is encrypted with a key of its own, which Secrets Manager uses as the
+// caller. Secrets Manager names the secret it decrypts in the encryption context, so the grant
+// covers this secret alone, whichever of the upstream's keys encrypts it, and keeps working if the
+// upstream changes the key. A secret of the gateway's own uses the account's key for Secrets
+// Manager.
+export function upstreamKeyDecrypt(secretArn: string): RoleStatements {
+  const [region, account] = regionAndAccountOf(secretArn);
+  const anyUpstreamKey = `arn:aws:kms:${region}:${account}:key/*`;
+  return {
+    statements: [
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ["kms:Decrypt"],
+        resources: [anyUpstreamKey],
+        conditions: {
+          StringEquals: {
+            "kms:ViaService": `secretsmanager.${region}.amazonaws.com`,
+            "kms:EncryptionContext:SecretARN": secretArn,
+          },
+        },
+      }),
+    ],
+    acknowledgements: [
+      {
+        id: `AwsSolutions-IAM5[Resource::${anyUpstreamKey}]`,
+        reason:
+          "The upstream chooses the key and may change it, so the grant names its secret by encryption context, which holds it to decrypting that one secret through Secrets Manager.",
+      },
+    ],
+  };
 }
 
 // A secret's ARN names its region, which is the gateway's: Secrets Manager has no cross-region

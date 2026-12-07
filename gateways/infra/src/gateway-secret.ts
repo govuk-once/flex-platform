@@ -5,17 +5,20 @@ import { Construct } from "constructs";
 
 export interface GatewaySecretProps {
   readonly secretName: string;
-  /** The role of the gateway that reads it. */
-  readonly readerArn: string;
+  /** The roles that read it: the gateway's, and each of its schedules' that has access. */
+  readonly readerArns: readonly string[];
   /** The network's `secretsmanager` endpoint, by ID. */
   readonly endpointId: string;
 }
 
 /**
  * A gateway's own secret, for an upstream that doesn't hold one. It is created empty, and a person
- * puts its value: a gateway whose secret has none fails as it starts. Only the gateway's role may
- * read it, and only through the network's endpoint, whatever any other policy allows. It is
- * retained, since it holds what a person put.
+ * puts its value: a gateway whose secret has none fails as it starts. Only the gateway's role, and
+ * its schedules' roles that have access, may read it, and only through the network's endpoint,
+ * whatever any other policy allows. It is retained, since it holds what a person put.
+ *
+ * Its policy says nothing of a write: a person puts the first value, and a schedule's role is held
+ * to writing through the endpoint by its own policy and the endpoint's.
  */
 export class GatewaySecret extends Construct {
   public readonly secret: Secret;
@@ -41,7 +44,7 @@ export class GatewaySecret extends Construct {
         actions: ["secretsmanager:GetSecretValue"],
         resources: ["*"],
         conditions: {
-          StringNotEquals: { "aws:PrincipalArn": props.readerArn },
+          StringNotEquals: { "aws:PrincipalArn": [...props.readerArns] },
         },
       }),
     );
@@ -64,7 +67,7 @@ export class GatewaySecret extends Construct {
     Validations.of(this.secret).acknowledge({
       id: "AwsSolutions-SMG4",
       reason:
-        "Rotation depends on the upstream, and is the gateway's own sidecar's to do, not a rotation Secrets Manager can schedule alone.",
+        "Rotation depends on the upstream, and is a gateway schedule's to do, not a rotation Secrets Manager can schedule alone.",
     });
   }
 }
