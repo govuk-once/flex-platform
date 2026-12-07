@@ -1,6 +1,6 @@
 ---
 title: Logging
-description: The line the domain SDK writes for each request, the lines a handler and console write, what is redacted from them, and the IDs that join them to the rest of the platform's.
+description: The line the domain SDK writes for each request and its telemetry event, the lines a handler and console write, what is redacted from them, and the IDs that join them to the rest of the platform's.
 ---
 
 import DomainLoggingDiagram from "../../../components/DomainLoggingDiagram.astro";
@@ -21,12 +21,15 @@ The SDK writes exactly one line for every request, as it answers. The line holds
 | Field | What it is |
 |---|---|
 | `msg` | `<subject>: <what happened>` |
-| `status` | The status answered with |
-| `durationMs` | The time it took |
-| `route` | The key of the route that took the request, once one did |
+| `functionVersion` | The function's version, from `AWS_LAMBDA_FUNCTION_VERSION`, if Lambda sets it |
 | `traceId` | The request's trace ID, if it [sent one](/flex-platform/domains/requests/#the-sdks-own-answers) |
+| `frontdoorRequestId` | CloudFront's ID for the request, the caller token's `jti`, if it has that form |
 | `lambdaRequestId` | The invocation's request ID |
 | `xrayTraceId` | The invocation's X-Ray trace ID, if Lambda gives one |
+| `route` | The key of the route that took the request, once one did |
+| `telemetry` | The request's [outcome](#telemetry) |
+
+`functionVersion` is on every line the function writes, inside a request or not.
 
 The line's level says whose the outcome is:
 
@@ -34,83 +37,117 @@ The line's level says whose the outcome is:
 - `warn` for the request's mistake, or a failure the SDK understands;
 - `error` when the domain's code is wrong, or the SDK itself fails.
 
-If code threw, the line carries `frames`: where the error was thrown, as file, line and column. A
-gateway call's failure that the handler didn't catch carries `reason` instead.
-
 The SDK's line holds only fixed text and values that the configuration or the platform set. It
-never holds a value from a request or a response, other than the trace ID, whose format holds no text
-of a caller's. Nor does it hold an error's message, name or stack text, because those can hold
-request or response values.
+never holds a value from a request or a response, other than the IDs, whose formats hold no text of
+a caller's. Nor does it hold an error's message, name or stack text, because those can hold request
+or response values.
 
-A new version of the SDK only adds fields to this line, so a filter or alarm built on these keeps
-working.
+### Telemetry
+
+`telemetry` has the shape the Frontdoor's functions, the pipeline API and the release workers write
+under that name: a fixed `event` naming the outcome, and its `details`. A metric filter or a query
+finds an outcome by `telemetry.event`, whichever of them wrote it.
+
+Every event's `details` hold:
+
+| Detail | What it is |
+|---|---|
+| `status` | The status answered with |
+| `durationMs` | The time it took |
+| `coldStart` | Whether the request was the first the function's process answered |
+
+Some events hold more, as [Messages](#messages) lists:
+
+| Detail | What it is |
+|---|---|
+| `part` | The part of the request refused, or whose schema threw: `query`, `params`, `body`, `unsealed`, or `response` for the response's schema |
+| `reason` | Why a part was refused, or why a gateway call failed |
+| `step` | Where the deadline passed: `before_handler`, `handler` or `response` |
+| `problem` | The field of the handler's result, and the rule it broke |
+| `frames` | Where code threw, as file, line and column |
+
+A refused part's `reason` names the fault, never the part, so one reason counts the same fault in
+every part. A `problem` reads like `status: 401 not declared, must be one of: 200, 500, 502, 503, 504`. It names
+no value from the result except its status.
+
+A new version of the SDK only adds fields, events and details to this line, and never renames or
+removes one, so a filter or alarm built on them keeps working.
 
 ### Messages
 
-| Message | Status | Level |
-|---|---|---|
-| `request: answered by its route` | Declared | `info` |
-| `caller: failed to read caller token` | 500 | `warn` |
-| `request: refused, its path is not plain` | 400 | `warn` |
-| `route: none matches the path` | 404 | `warn` |
-| `route: none for the method on this path` | 405 | `warn` |
-| `query: refused, not declared by the route` | 400 | `warn` |
-| `query: refused, rejected by its schema` | 400 | `warn` |
-| `params: refused, does not decode to one segment` | 400 | `warn` |
-| `params: refused, rejected by its schema` | 400 | `warn` |
-| `body: refused, not declared by the route` | 400 | `warn` |
-| `body: refused, missing` | 400 | `warn` |
-| `body: refused, content type is not JSON` | 415 | `warn` |
-| `body: refused, malformed JSON` | 400 | `warn` |
-| `body: refused, nested too deeply` | 400 | `warn` |
-| `body: refused, holds a __proto__ key` | 400 | `warn` |
-| `body: refused, rejected by its schema` | 400 | `warn` |
-| `query: failed, its schema threw`, and the same for `params` and `body` | 500 | `error` |
-| `request: passed its deadline before its handler ran` | 504 | `warn` |
-| `handler: passed the request's deadline` | 504 | `warn` |
-| `handler: returned a server error` | 500, 502, 503 or 504 | `warn` |
-| `handler: returned a result its route does not allow`, with `problem` | 500 | `error` |
-| `handler: threw an unexpected error` | 500 | `error` |
-| `gateway: call failed, uncaught by the handler`, with `reason` | 500, 502 or 504 | `warn` |
-| `response: failed, its schema threw` | 500 | `error` |
-| `response: passed the request's deadline` | 504 | `warn` |
-| `sdk: failed while answering the request` | 500 | `error` |
-
-A `problem` names the field and the rule it broke, such as
-`status: 401 not declared, must be one of: 200, 500, 502, 503, 504`. It names no value from the
-result except its status.
+| Message | Event | Its own details | Status | Level |
+|---|---|---|---|---|
+| `request: answered by its route` | `domain_request_answered` | — | Declared | `info` |
+| `caller: failed to read caller token` | `domain_caller_token_unreadable` | — | 500 | `warn` |
+| `request: refused, its path is not plain` | `domain_path_rejected` | — | 400 | `warn` |
+| `route: none matches the path` | `domain_route_unknown` | — | 404 | `warn` |
+| `route: none for the method on this path` | `domain_method_rejected` | — | 405 | `warn` |
+| `query: refused, not declared by the route` | `domain_input_rejected` | `part`, `reason`: `undeclared` | 400 | `warn` |
+| `query: refused, rejected by its schema` | `domain_input_rejected` | `part`, `reason`: `invalid` | 400 | `warn` |
+| `params: refused, does not decode to one segment` | `domain_input_rejected` | `part`, `reason`: `not_one_segment` | 400 | `warn` |
+| `params: refused, rejected by its schema` | `domain_input_rejected` | `part`, `reason`: `invalid` | 400 | `warn` |
+| `body: refused, not declared by the route` | `domain_input_rejected` | `part`, `reason`: `undeclared` | 400 | `warn` |
+| `body: refused, missing` | `domain_input_rejected` | `part`, `reason`: `missing` | 400 | `warn` |
+| `body: refused, content type is not JSON` | `domain_input_rejected` | `part`, `reason`: `content_type` | 415 | `warn` |
+| `body: refused, malformed JSON` | `domain_input_rejected` | `part`, `reason`: `malformed` | 400 | `warn` |
+| `body: refused, nested too deeply` | `domain_input_rejected` | `part`, `reason`: `too_deep` | 400 | `warn` |
+| `body: refused, holds a __proto__ key` | `domain_input_rejected` | `part`, `reason`: `proto_key` | 400 | `warn` |
+| `body: refused, rejected by its schema` | `domain_input_rejected` | `part`, `reason`: `invalid` | 400 | `warn` |
+| `unsealed: refused, not declared by the route` | `domain_input_rejected` | `part`, `reason`: `undeclared` | 400 | `warn` |
+| `unsealed: refused, missing` | `domain_input_rejected` | `part`, `reason`: `missing` | 400 | `warn` |
+| `unsealed: refused, not UTF-8 text` | `domain_input_rejected` | `part`, `reason`: `not_text` | 400 | `warn` |
+| `unsealed: refused, malformed JSON`, `nested too deeply` or `holds a __proto__ key` | `domain_input_rejected` | `part`, `reason`: `malformed`, `too_deep` or `proto_key` | 400 | `warn` |
+| `unsealed: refused, rejected by its schema` | `domain_input_rejected` | `part`, `reason`: `invalid` | 400 | `warn` |
+| `unsealed: failed to read its header` | `domain_unsealed_unreadable` | — | 500 | `warn` |
+| `query: failed, its schema threw`, and the same for `params`, `body` and `unsealed` | `domain_schema_failed` | `part`, `frames` | 500 | `error` |
+| `request: passed its deadline before its handler ran` | `domain_deadline_passed` | `step`: `before_handler` | 504 | `warn` |
+| `handler: passed the request's deadline` | `domain_deadline_passed` | `step`: `handler` | 504 | `warn` |
+| `handler: returned a server error` | `domain_request_server_error` | — | 500, 502, 503 or 504 | `warn` |
+| `handler: returned a result its route does not allow` | `domain_result_invalid` | `problem` | 500 | `error` |
+| `handler: threw an unexpected error` | `domain_handler_failed` | `frames` | 500 | `error` |
+| `gateway: call failed, uncaught by the handler` | `domain_gateway_call_uncaught` | `reason`: the [call's failure](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer) | 500, 502 or 504 | `warn` |
+| `response: failed, its schema threw` | `domain_schema_failed` | `part`: `response`, `frames` | 500 | `error` |
+| `response: passed the request's deadline` | `domain_deadline_passed` | `step`: `response` | 504 | `warn` |
+| `sdk: failed while answering the request` | `domain_failed` | `frames` | 500 | `error` |
 
 ## Following a request
 
-Each part of the platform logs the IDs it has. A domain's lines hold two that other parts also log,
-so they join the Frontdoor's lines to the domain API's:
+Each part of the platform logs the IDs it has. A domain's lines hold three that other parts also
+log, so they join the Frontdoor's lines, the domain API's and the gateways':
 
 | Logged by | Trace ID | CloudFront's request ID | X-Ray trace ID | Lambda's request ID |
 |---|---|---|---|---|
 | [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#logs) | Yes | Yes | No | No |
 | [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#logs) | Yes | Yes | No | No |
 | The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | No | No | `xrayTraceId` | No |
-| The domain SDK, and a handler's `log` | `traceId` | No | `xrayTraceId` | `lambdaRequestId` |
+| The domain SDK, and a handler's `log` | `traceId` | `frontdoorRequestId` | `xrayTraceId` | `lambdaRequestId` |
 | A [gateway](/flex-platform/frontdoor/caller-token/#verifying), for a call it verified | No | `frontdoorRequestId` | No | No |
 
-`lambdaRequestId` is the ID Lambda's own lines for the domain's function hold. The access log's
-`requestId` is API Gateway's own, and CloudFront's lines hold a `requestId` of CloudFront's.
+A gateway logs `frontdoorRequestId` for each call made with the request's caller token, so it joins
+a domain's request to every gateway call the request made. `lambdaRequestId` is the ID Lambda's own
+lines for the domain's function hold. The access log's `requestId` is API Gateway's own, and
+CloudFront's lines hold a `requestId` of CloudFront's.
+
+`functionVersion` joins a line to the
+[release](/flex-platform/domains/release-pipeline/#what-a-release-does) that deployed it. The release
+worker logs the same version, and the release table holds it.
 
 ## A handler's own lines
 
-A handler's `log` is a child of the SDK's logger, so each line it writes carries the request's
-`traceId`, `lambdaRequestId`, `xrayTraceId` and `route`. A handler logs what it chooses, at any
-level, with two exceptions. The [caller's values are redacted](#redaction), and those four fields
-are always the request's.
+A handler's `log` is a child of the SDK's logger, so each line it writes carries `functionVersion`,
+and the request's `traceId`, `frontdoorRequestId`, `lambdaRequestId`, `xrayTraceId` and `route`. A
+handler logs what it chooses, at any level, with two exceptions. The
+[caller's values are redacted](#redaction), and those six fields and `telemetry` are the SDK's.
 
 ```ts
 log.info({ id: params.id }, "todo not found");
 ```
 
-The SDK drops any value a handler writes under one of the four, in a line's fields or with
-`setBindings`. A child the handler creates with one of them in its bindings writes that value too.
-The request's value follows it, and a JSON reader keeps the later one. A child created with its own
-`log` formatter replaces the formatter that writes them.
+The SDK drops any value a handler writes under one of the seven, in a line's fields or with
+`setBindings`, so only the SDK's line carries `telemetry`. A child the handler creates with one of
+them in its bindings writes that value too. For the request's IDs and `route`, the request's value
+follows it, and a JSON reader keeps the later one. For `functionVersion` and `telemetry`, nothing
+follows it. A child created with its own `log` formatter replaces the formatter that writes them.
 
 `log` is a Pino `Logger`, so a handler has the whole of Pino's
 [logger API](https://getpino.io/#/docs/api?id=logger).

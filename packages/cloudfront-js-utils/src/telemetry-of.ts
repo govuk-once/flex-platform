@@ -4,8 +4,8 @@ export interface Telemetry<Event extends string = string> {
   readonly details: object;
 }
 
-// Every function the platform runs writes this shape, whatever writes the rest of its line, so a
-// metric filter or a query reads each event the same way.
+// Every function that writes telemetry writes this shape, whatever writes the rest of its line, so
+// a metric filter or a query reads each event the same way.
 export function telemetryOf<Event extends string>(
   event: Event,
   details: object,

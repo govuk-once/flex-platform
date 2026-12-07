@@ -88,7 +88,8 @@ The function does what is the same for every request once, as it loads:
 1. **It checks the configuration.** The SDK makes every
    [check](/flex-platform/domains/configuration/#errors) again, so a configuration that got past
    the build stops the function from starting.
-2. **It creates the logger.** See [Logging](/flex-platform/domains/logging/).
+2. **It creates the logger,** with the function's version from `AWS_LAMBDA_FUNCTION_VERSION`. See
+   [Logging](/flex-platform/domains/logging/).
 3. **It compiles each route:** its key, its schemas, and how to read its parameters from text.
 4. **It replaces `console`,** so that what the domain's code and its libraries print is
    [logged](/flex-platform/domains/logging/#console-output) as everything else is.
@@ -127,6 +128,7 @@ logged.
 | When the API received the request | The event's `requestContext.requestTimeEpoch` | The deadline |
 | Lambda's request ID | `awsRequestId` on Lambda's context | `lambdaRequestId` on each [log line](/flex-platform/domains/logging/) |
 | The X-Ray trace ID | The `Root` of `_X_AMZN_TRACE_ID`, which Lambda sets for each invocation | `xrayTraceId` on each log line |
+| The function's version | `AWS_LAMBDA_FUNCTION_VERSION`, which Lambda sets, read once as the function loads | `functionVersion` on every log line |
 
 ## The deadline
 

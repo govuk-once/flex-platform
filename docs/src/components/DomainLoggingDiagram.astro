@@ -14,8 +14,9 @@ import Diagram from "./Diagram.astro";
     <title id="domain-logging-title">How a line reaches a domain's log</title>
     <desc id="domain-logging-desc">
       In the domain's function, three things write lines through the SDK's Pino logger: the SDK's own
-      line for each request, a handler's log, and console. A handler's log adds the request's
-      traceId, lambdaRequestId, xrayTraceId and route to each line. Inside a request, console writes
+      line for each request, with its telemetry, a handler's log, and console. A handler's log adds
+      the request's traceId, frontdoorRequestId, lambdaRequestId, xrayTraceId and route to each
+      line. The SDK's logger adds functionVersion to every line. Inside a request, console writes
       through the handler's log. Outside one, it writes through the SDK's logger. Inside a request,
       the caller token, pairwiseId and pushId on each finished line become [redacted]. Each line then
       goes to standard output, and to the log group /flex/domain/environment/domain/function. A
@@ -42,7 +43,7 @@ import Diagram from "./Diagram.astro";
 
     <rect class="box" x="40" y="66" width="220" height="56" rx="6"></rect>
     <text class="label" x="150" y="90">The SDK's own line</text>
-    <text class="sub" x="150" y="110">one for each request</text>
+    <text class="sub" x="150" y="110">one for each request, with telemetry</text>
 
     <rect class="box" x="300" y="66" width="220" height="56" rx="6"></rect>
     <text class="label" x="410" y="90">A handler's <tspan class="mono">log</tspan></text>
@@ -52,14 +53,18 @@ import Diagram from "./Diagram.astro";
     <text class="label mono" x="750" y="90">console</text>
     <text class="sub" x="750" y="110">the domain's and its libraries'</text>
 
-    <rect class="box" x="280" y="166" width="260" height="74" rx="6"></rect>
-    <text class="label" x="410" y="190">The request's fields</text>
-    <text class="sub mono" x="410" y="210">traceId · route</text>
-    <text class="sub mono" x="410" y="228">lambdaRequestId · xrayTraceId</text>
+    <rect class="box" x="280" y="160" width="260" height="88" rx="6"></rect>
+    <text class="label" x="410" y="182">The request's fields</text>
+    <text class="sub mono" x="410" y="202">traceId · frontdoorRequestId</text>
+    <text class="sub mono" x="410" y="220">lambdaRequestId · xrayTraceId</text>
+    <text class="sub mono" x="410" y="238">route</text>
 
     <rect class="box" x="40" y="284" width="560" height="56" rx="6"></rect>
     <text class="label" x="320" y="308">The SDK's logger</text>
-    <text class="sub" x="320" y="328">one JSON line, written before the call returns</text>
+    <text class="sub" x="320" y="328"
+      >one JSON line with <tspan class="mono">functionVersion</tspan>, written before the call
+      returns</text
+    >
 
     <rect class="box accent" x="40" y="384" width="560" height="56" rx="6"></rect>
     <text class="label" x="320" y="408">Redaction, inside a request</text>
@@ -76,8 +81,8 @@ import Diagram from "./Diagram.astro";
 
     <!-- Lines -->
     <line class="flow" x1="150" y1="122" x2="150" y2="282"></line>
-    <line class="flow" x1="410" y1="122" x2="410" y2="164"></line>
-    <line class="flow" x1="410" y1="240" x2="410" y2="282"></line>
+    <line class="flow" x1="410" y1="122" x2="410" y2="158"></line>
+    <line class="flow" x1="410" y1="248" x2="410" y2="282"></line>
     <line class="flow" x1="640" y1="94" x2="522" y2="94"></line>
     <text class="note" x="580" y="84" text-anchor="middle">in a request</text>
     <polyline class="flow" points="750,122 750,312 602,312"></polyline>

@@ -126,12 +126,13 @@ Lambda sets. See [a run](/flex-platform/gateways/schedules/#a-run).
 
 ## A domain's function
 
-The platform sets one variable on a domain's function. Lambda sets the other that the platform's code
-there reads:
+The platform sets one variable on a domain's function. Lambda sets the others that the platform's
+code there reads:
 
 | Variable | Set by | Read by | Purpose |
 |---|---|---|---|
 | `FLEX_ENVIRONMENT` | A [release](/flex-platform/domains/release-pipeline/#what-a-release-does) | The [gateway client](/flex-platform/domains/calling-gateways/) | The environment's name, which each gateway's function name is built from |
 | `_X_AMZN_TRACE_ID` | Lambda, for each invocation | The domain SDK's [Lambda handler](/flex-platform/domains/lambda-handler/#what-it-reads-from-the-invocation) | The X-Ray trace, logged as `xrayTraceId` |
+| `AWS_LAMBDA_FUNCTION_VERSION` | Lambda | The domain SDK's Lambda handler, as the function loads | The function's version, logged as `functionVersion` |
 
 The AWS SDK in the gateway client also takes the region and credentials that Lambda sets.
