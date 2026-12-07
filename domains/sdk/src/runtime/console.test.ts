@@ -21,7 +21,7 @@ const ROUTE = "GET /v1/todos";
 function replacedConsole() {
   const { lines, destination } = captureLogs();
 
-  const logger = createLogger("domain-a", destination);
+  const logger = createLogger("domain-a", { destination });
 
   // Pino's default level, info, leaves out debug: so does `log.debug`.
   logger.level = "debug";

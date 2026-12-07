@@ -31,9 +31,11 @@ export function pathParameters(
   return decoded;
 }
 
+export type JsonRefusal = "malformed" | "too_deep" | "proto_key";
+
 export type ParsedJson =
   | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: JsonRefusal };
 
 // Deep enough for any body a route declares. A recursive schema walks a value as deep as it is
 // nested, and one nested far enough throws, which would be answered as the schema's failure rather
@@ -72,7 +74,7 @@ function withinDepth(text: string): boolean {
 // any depth: a schema can pass one on inside a field it does not inspect, and code that copies it
 // onto an ordinary object sets that object's prototype.
 export function parseJson(text: string): ParsedJson {
-  if (!withinDepth(text)) return { ok: false, reason: "nested too deeply" };
+  if (!withinDepth(text)) return { ok: false, reason: "too_deep" };
 
   let holdsProto = false;
 
@@ -91,10 +93,10 @@ export function parseJson(text: string): ParsedJson {
       return copy;
     });
   } catch {
-    return { ok: false, reason: "malformed JSON" };
+    return { ok: false, reason: "malformed" };
   }
 
-  if (holdsProto) return { ok: false, reason: "holds a __proto__ key" };
+  if (holdsProto) return { ok: false, reason: "proto_key" };
 
   return { ok: true, value };
 }

@@ -35,7 +35,8 @@ vi.mock("../runtime/logging.ts", async (importOriginal) => {
 
   return {
     ...actual,
-    createLogger: (name: string) => actual.createLogger(name, destination),
+    createLogger: (name: string, options: logging.LoggerOptions = {}) =>
+      actual.createLogger(name, { ...options, destination }),
   };
 });
 
@@ -165,7 +166,33 @@ describe("createLambdaHandler", () => {
     expect(lines).toEqual([
       expect.objectContaining({
         msg: "route: none matches the path",
-        status: 404,
+        telemetry: {
+          event: "domain_route_unknown",
+          details: expect.objectContaining({ status: 404 }) as object,
+        },
+      }),
+    ]);
+  });
+
+  it("writes the function's version, as Lambda sets it, on every line", async () => {
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_VERSION", "14");
+
+    const listTodos: Handler<"GET /v1/todos"> = () => {
+      console.log("listing");
+
+      return { status: 200, body: { items: [] } };
+    };
+
+    await createLambdaHandler(listDomain(listTodos))(
+      eventFor("GET", "/v1/todos"),
+      LAMBDA_CONTEXT,
+    );
+
+    expect(lines).toEqual([
+      expect.objectContaining({ functionVersion: "14", msg: "listing" }),
+      expect.objectContaining({
+        functionVersion: "14",
+        msg: "request: answered by its route",
       }),
     ]);
   });
@@ -229,9 +256,11 @@ describe("createLambdaHandler", () => {
         expect.objectContaining({
           level: 40,
           msg,
-          status,
           traceId,
           lambdaRequestId: LAMBDA_CONTEXT.awsRequestId,
+          telemetry: expect.objectContaining({
+            details: expect.objectContaining({ status }) as object,
+          }) as object,
         }),
       ]);
       expect(JSON.stringify(lines)).not.toContain("..");
@@ -273,11 +302,16 @@ describe("createLambdaHandler", () => {
         expect.objectContaining({
           level: 50,
           msg: "sdk: failed while answering the request",
-          status: 500,
           lambdaRequestId: LAMBDA_CONTEXT.awsRequestId,
-          frames: expect.arrayContaining([
-            expect.stringContaining("event.ts"),
-          ]) as string[],
+          telemetry: {
+            event: "domain_failed",
+            details: expect.objectContaining({
+              status: 500,
+              frames: expect.arrayContaining([
+                expect.stringContaining("event.ts"),
+              ]) as string[],
+            }) as object,
+          },
         }),
       ]);
       expect(JSON.stringify([lines, result])).not.toContain("123456789");

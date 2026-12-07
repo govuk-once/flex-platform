@@ -21,6 +21,28 @@ describe("readCallerToken", () => {
     });
   });
 
+  it("reads the token's jti as the Frontdoor request ID", () => {
+    expect(
+      readCallerToken(
+        tokenWith({ ...CLAIMS, jti: "Gx3kq8VbN2mZpQ7rT1sYwA==" }),
+      ),
+    ).toMatchObject({ frontdoorRequestId: "Gx3kq8VbN2mZpQ7rT1sYwA==" });
+  });
+
+  it.each([
+    ["no jti", CLAIMS],
+    ["a jti of another form", { ...CLAIMS, jti: "a b" }],
+    ["a jti that is not text", { ...CLAIMS, jti: 7 }],
+  ])(
+    "reads the caller from a token with %s, and no Frontdoor request ID",
+    (_case, claims) => {
+      const read = readCallerToken(tokenWith(claims));
+
+      expect(read).toMatchObject(CLAIMS);
+      expect(read).not.toHaveProperty("frontdoorRequestId");
+    },
+  );
+
   it.each<[string, string | null | undefined]>([
     ["no token", undefined],
     ["a missing header", null],

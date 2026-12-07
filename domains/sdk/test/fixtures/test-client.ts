@@ -46,7 +46,7 @@ const encodeSegment = (value: object) =>
 
 /** A caller token for `caller`, in the form the Frontdoor sends, and unsigned. */
 export function unsignedCallerToken(
-  caller: TestCaller = DEFAULT_CALLER,
+  caller: TestCaller & { readonly jti?: unknown } = DEFAULT_CALLER,
 ): string {
   return [
     encodeSegment({ alg: "none" }),

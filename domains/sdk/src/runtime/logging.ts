@@ -11,12 +11,16 @@ export type LineFields = Readonly<Record<string, unknown>>;
 
 export const REDACTED = "[redacted]";
 
-// What a handler cannot write on its own lines, since the SDK does.
+// What a handler cannot write on its own lines, since the SDK does. Only the SDK's line holds
+// `telemetry`, so no handler's line counts as a request's outcome.
 const RESERVED_FIELDS: ReadonlySet<string> = new Set([
+  "functionVersion",
   "traceId",
+  "frontdoorRequestId",
   "lambdaRequestId",
   "xrayTraceId",
   "route",
+  "telemetry",
 ]);
 
 // The request being answered, from its route being found, in its schemas, its handler and anything
@@ -132,27 +136,39 @@ function standardOutput(): DestinationStream {
   return pino.destination({ dest: 1, sync: true });
 }
 
+export interface LoggerOptions {
+  readonly destination?: DestinationStream | undefined;
+  readonly functionVersion?: string | undefined;
+}
+
 /**
- * Writes lines under the domain's name, to standard output unless given a destination. A line
- * holding a value of the current request's caller has it replaced.
+ * Writes lines under the domain's name. A line holding a value of the current request's caller has
+ * it replaced.
  */
 export function createLogger(
   domainName: string,
-  destination: DestinationStream = standardOutput(),
+  { destination = standardOutput(), functionVersion }: LoggerOptions = {},
 ): Logger {
+  const bindings = {
+    ...(functionVersion !== undefined && { functionVersion }),
+  };
+
   return pino(
     { name: domainName, hooks: { streamWrite: redactLine } },
     destination,
-  );
+  ).child(bindings);
 }
 
 /**
  * What ties a request's lines to the rest of the platform's. `traceId` is the Frontdoor's, sent as
- * `x-correlation-id`. `lambdaRequestId` is on Lambda's own lines. `xrayTraceId` is on API Gateway's
- * access log, whose own `requestId` is a different ID, as CloudFront's is.
+ * `x-correlation-id`. `frontdoorRequestId` is CloudFront's ID for the request, which a gateway logs
+ * for each call made with the request's caller token. `lambdaRequestId` is on Lambda's own lines.
+ * `xrayTraceId` is on API Gateway's access log, whose own `requestId` is a different ID, as
+ * CloudFront's is.
  */
 export interface RequestIds {
   readonly traceId?: string | undefined;
+  readonly frontdoorRequestId?: string | undefined;
   readonly lambdaRequestId?: string | undefined;
   readonly xrayTraceId?: string | undefined;
 }

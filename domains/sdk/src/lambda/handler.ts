@@ -1,7 +1,7 @@
 // A domain's function, as the entry point `flex build` writes exports it. Everything that does
 // not change between invocations is done as the function loads: the configuration checked and its
-// routes compiled, and `console` replaced. Each invocation is translated for the app, which answers
-// it and logs it.
+// routes compiled, the function's version read, and `console` replaced. Each invocation is
+// translated for the app, which answers it and logs it.
 
 import { createApp } from "../runtime/app.ts";
 import { replaceConsole } from "../runtime/console.ts";
@@ -18,7 +18,9 @@ export type LambdaHandler = (
 
 /** The domain's function handler, answering every route the domain declares. */
 export function createLambdaHandler(domain: DomainConfig): LambdaHandler {
-  const app = createApp(domain);
+  const app = createApp(domain, {
+    functionVersion: process.env.AWS_LAMBDA_FUNCTION_VERSION,
+  });
 
   replaceConsole(app.logger);
 

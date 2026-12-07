@@ -18,16 +18,20 @@ const TRACE_ID = "1-5759e988-bd862e3fe1be46a994272793";
 
 const IDS: RequestIds = {
   traceId: TRACE_ID,
+  frontdoorRequestId: "Gx3kq8VbN2mZpQ7rT1sYwA==",
   lambdaRequestId: "c6af9ac6-7b61-11e6-9a41-93e812345678",
   xrayTraceId: "1-6759e988-bd862e3fe1be46a994272794",
 };
 
 const ROUTE = "GET /v1/todos";
 
-function capturedLogger() {
+function capturedLogger(functionVersion?: string) {
   const { lines, destination } = captureLogs();
 
-  return { lines, logger: createLogger("domain-a", destination) };
+  return {
+    lines,
+    logger: createLogger("domain-a", { destination, functionVersion }),
+  };
 }
 
 afterEach(() => {
@@ -64,6 +68,24 @@ describe("createLogger", () => {
       status: 400,
       msg: "request refused",
     });
+  });
+
+  it("writes the function's version on every line, a request's included, when it has one", () => {
+    const { lines, logger } = capturedLogger("14");
+
+    const unversioned = capturedLogger();
+
+    logger.info("loaded");
+
+    createRequestLogger(logger, { route: ROUTE }).info("handler line");
+
+    unversioned.logger.info("unversioned");
+
+    expect(lines).toEqual([
+      expect.objectContaining({ functionVersion: "14", msg: "loaded" }),
+      expect.objectContaining({ functionVersion: "14", msg: "handler line" }),
+    ]);
+    expect(unversioned.lines[0]).not.toHaveProperty("functionVersion");
   });
 });
 
@@ -137,23 +159,38 @@ describe("createRequestLogger", () => {
   });
 
   it("drops the request's fields a handler writes, in a line or its bindings", () => {
-    const { lines, logger } = capturedLogger();
+    const { lines, logger } = capturedLogger("14");
 
     const log = createRequestLogger(logger, { route: ROUTE });
 
     const written = {
       traceId: "other",
+      frontdoorRequestId: "other",
       lambdaRequestId: "other",
       xrayTraceId: "other",
+      telemetry: { event: "domain_request_answered", details: {} },
     };
 
-    log.info({ ...written, route: "other", attempt: 2 }, "retrying");
-    log.setBindings({ ...written, region: "a" });
+    log.info(
+      { ...written, functionVersion: "1", route: "other", attempt: 2 },
+      "retrying",
+    );
+    log.setBindings({ ...written, functionVersion: "1", region: "a" });
     log.info("bound");
 
     expect(lines).toEqual([
-      expect.objectContaining({ route: ROUTE, attempt: 2, msg: "retrying" }),
-      expect.objectContaining({ route: ROUTE, region: "a", msg: "bound" }),
+      expect.objectContaining({
+        functionVersion: "14",
+        route: ROUTE,
+        attempt: 2,
+        msg: "retrying",
+      }),
+      expect.objectContaining({
+        functionVersion: "14",
+        route: ROUTE,
+        region: "a",
+        msg: "bound",
+      }),
     ]);
 
     for (const line of lines) {
@@ -167,7 +204,7 @@ describe("createRequestLogger", () => {
     const written: string[] = [];
 
     const logger = createLogger("domain-a", {
-      write: (line: string) => written.push(line),
+      destination: { write: (line: string) => written.push(line) },
     });
 
     createRequestLogger(logger, { ...IDS, route: ROUTE })
@@ -214,7 +251,7 @@ describe("withRequest", () => {
     const written: string[] = [];
 
     const logger = createLogger("domain-a", {
-      write: (line: string) => written.push(line),
+      destination: { write: (line: string) => written.push(line) },
     });
 
     // Pino writes `"msg":undefined` for a message serialized to nothing.
@@ -242,7 +279,7 @@ describe("withRequest", () => {
     const written: string[] = [];
 
     const logger = createLogger("domain-a", {
-      write: (line: string) => written.push(line),
+      destination: { write: (line: string) => written.push(line) },
     });
 
     const log = logger.child({}, { serializers: { msg: () => undefined } });

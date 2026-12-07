@@ -25,6 +25,11 @@ import type { DomainConfig, RouteConfig } from "../types.ts";
 import type { AppRequest } from "./app.ts";
 import { createApp } from "./app.ts";
 import { REDACTED } from "./logging.ts";
+import type {
+  DomainEvent,
+  DomainEventName,
+  InputRefusal,
+} from "./telemetry.ts";
 
 type CallerModule = typeof callerModule;
 
@@ -81,6 +86,18 @@ function expectNotLogged(lines: readonly LogLine[], value: string): void {
   expect(JSON.stringify(lines)).not.toContain(value);
 }
 
+function telemetry(
+  event: DomainEventName,
+  details: object = {},
+): { telemetry: object } {
+  return {
+    telemetry: {
+      event,
+      details: expect.objectContaining(details) as object,
+    },
+  };
+}
+
 // For a test that calls the app itself, with a context or a request the client cannot give it.
 function signedRequest(path: string): Promise<AppRequest> {
   return toAppRequest(
@@ -127,11 +144,81 @@ describe("createApp", () => {
         name: "domain-a",
         msg: "request: answered by its route",
         route: TEST_ROUTE,
-        status: 200,
-        durationMs: expect.any(Number) as number,
+        telemetry: {
+          event: "domain_request_answered",
+          details: {
+            status: 200,
+            durationMs: expect.any(Number) as number,
+            coldStart: true,
+          },
+        },
       }),
     ]);
     expectNotLogged(client.lines, SECRET);
+  });
+
+  it("writes the outcome only under telemetry, and a cold start only on the first request", async () => {
+    const client = createTestClient(domain);
+
+    await client.get("/v1/todos");
+    await client.get("/v1/nothing");
+
+    expect(client.lines).toEqual([
+      expect.objectContaining(
+        telemetry("domain_request_answered", { coldStart: true }),
+      ),
+      expect.objectContaining(
+        telemetry("domain_route_unknown", { coldStart: false }),
+      ),
+    ]);
+
+    for (const line of client.lines) {
+      for (const field of ["status", "durationMs", "coldStart"]) {
+        expect(line).not.toHaveProperty(field);
+      }
+    }
+  });
+
+  it("writes the caller token's Frontdoor request ID on every line, before routing too", async () => {
+    const frontdoorRequestId = "Gx3kq8VbN2mZpQ7rT1sYwA==";
+
+    const client = createTestClient(
+      domainWithHandler(
+        ({ log }: { log: Logger }) => {
+          log.info("handler line");
+
+          return { status: 204 };
+        },
+        { 204: null },
+      ),
+    );
+
+    const headers = {
+      [CALLER_TOKEN_HEADER]: unsignedCallerToken({
+        pairwiseId: "user-a",
+        pushId: "push-a",
+        jti: frontdoorRequestId,
+      }),
+    };
+
+    await client.fetch(
+      new Request("https://domain.example/v1/test", { headers }),
+    );
+    await client.fetch(
+      new Request("https://domain.example/v1/nothing", { headers }),
+    );
+
+    expect(client.lines).toEqual([
+      expect.objectContaining({ frontdoorRequestId, msg: "handler line" }),
+      expect.objectContaining({
+        frontdoorRequestId,
+        msg: "request: answered by its route",
+      }),
+      expect.objectContaining({
+        frontdoorRequestId,
+        msg: "route: none matches the path",
+      }),
+    ]);
   });
 
   it("answers a null body status with no body", async () => {
@@ -215,6 +302,10 @@ describe("createApp", () => {
       expect.objectContaining({
         level: 40,
         msg: "params: refused, rejected by its schema",
+        ...telemetry("domain_input_rejected", {
+          part: "params",
+          reason: "invalid",
+        }),
       }),
     ]);
   });
@@ -280,41 +371,54 @@ describe("createApp", () => {
     describe("refuses", () => {
       const json = { sealed: { json: z.strictObject({ linkId: z.string() }) } };
 
-      it.each<[string, Partial<RouteConfig>, string | undefined, string]>([
+      it.each<
+        [string, Partial<RouteConfig>, string | undefined, string, InputRefusal]
+      >([
         [
           "one on a route without one",
           {},
           unsealed(SECRET),
           "unsealed: refused, not declared by the route",
+          "undeclared",
         ],
-        ["a missing one", json, undefined, "unsealed: refused, missing"],
+        [
+          "a missing one",
+          json,
+          undefined,
+          "unsealed: refused, missing",
+          "missing",
+        ],
         [
           "one that is not UTF-8",
           { sealed: { text: z.string() } },
           unsealed(new Uint8Array([0xff, 0xfe, 0x41])),
           "unsealed: refused, not UTF-8 text",
+          "not_text",
         ],
         [
           "one that is not JSON, on a route that reads JSON",
           json,
           unsealed(SECRET),
           "unsealed: refused, malformed JSON",
+          "malformed",
         ],
         [
           "one holding a __proto__ key",
           json,
           unsealed(`{"linkId":"a","__proto__":{"secret":"${SECRET}"}}`),
           "unsealed: refused, holds a __proto__ key",
+          "proto_key",
         ],
         [
           "one its schema refuses",
           json,
           unsealed(JSON.stringify({ linkId: "a", secret: SECRET })),
           "unsealed: refused, rejected by its schema",
+          "invalid",
         ],
       ])(
         "%s with a 400, and no handler runs",
-        async (_case, route, header, msg) => {
+        async (_case, route, header, msg, reason) => {
           const handler = vi.fn(() => ({ status: 204 }));
 
           const client = createTestClient(
@@ -330,7 +434,15 @@ describe("createApp", () => {
           expect(handler).not.toHaveBeenCalled();
           expect(response.status).toBe(400);
           expect(client.lines).toEqual([
-            expect.objectContaining({ level: 40, status: 400, msg }),
+            expect.objectContaining({
+              level: 40,
+              msg,
+              ...telemetry("domain_input_rejected", {
+                status: 400,
+                part: "unsealed",
+                reason,
+              }),
+            }),
           ]);
           expectNotLogged(client.lines, SECRET);
         },
@@ -358,8 +470,8 @@ describe("createApp", () => {
       expect(client.lines).toEqual([
         expect.objectContaining({
           level: 40,
-          status: 500,
           msg: "unsealed: failed to read its header",
+          ...telemetry("domain_unsealed_unreadable", { status: 500 }),
         }),
       ]);
       expectNotLogged(client.lines, SECRET);
@@ -391,42 +503,57 @@ describe("createApp", () => {
   describe("refuses", () => {
     const JSON_HEADERS = { "content-type": "application/json" };
 
-    it.each<[string, Request, number, string]>([
+    it.each<[string, Request, number, string, DomainEvent]>([
       [
         "an unknown path",
         new Request("https://domain.example/v1/nothing"),
         404,
         "route: none matches the path",
+        { event: "domain_route_unknown", details: {} },
       ],
       [
         "a method the path does not take",
         new Request("https://domain.example/v1/todos", { method: "PUT" }),
         405,
         "route: none for the method on this path",
+        { event: "domain_method_rejected", details: {} },
       ],
       [
         "an invalid query",
         new Request("https://domain.example/v1/todos?done=maybe"),
         400,
         "query: refused, rejected by its schema",
+        {
+          event: "domain_input_rejected",
+          details: { part: "query", reason: "invalid" },
+        },
       ],
       [
         "a query on a route without one",
         new Request("https://domain.example/v1/todos/1?done=true"),
         400,
         "query: refused, not declared by the route",
+        {
+          event: "domain_input_rejected",
+          details: { part: "query", reason: "undeclared" },
+        },
       ],
       [
         "a path that is not plain",
         new Request("https://domain.example/v1/todos/a%2Fb"),
         400,
         "request: refused, its path is not plain",
+        { event: "domain_path_rejected", details: {} },
       ],
       [
         "a path parameter that does not decode",
         new Request("https://domain.example/v1/todos/%E0%A4%A"),
         400,
         "params: refused, does not decode to one segment",
+        {
+          event: "domain_input_rejected",
+          details: { part: "params", reason: "not_one_segment" },
+        },
       ],
       [
         "a body on a route without one",
@@ -436,12 +563,20 @@ describe("createApp", () => {
         }),
         400,
         "body: refused, not declared by the route",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "undeclared" },
+        },
       ],
       [
         "a missing body",
         new Request("https://domain.example/v1/todos", { method: "POST" }),
         400,
         "body: refused, missing",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "missing" },
+        },
       ],
       [
         "a body without a content type",
@@ -451,6 +586,10 @@ describe("createApp", () => {
         }),
         415,
         "body: refused, content type is not JSON",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "content_type" },
+        },
       ],
       [
         "a body that does not parse",
@@ -461,6 +600,10 @@ describe("createApp", () => {
         }),
         400,
         "body: refused, malformed JSON",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "malformed" },
+        },
       ],
       [
         "a body nested too deeply",
@@ -471,6 +614,10 @@ describe("createApp", () => {
         }),
         400,
         "body: refused, nested too deeply",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "too_deep" },
+        },
       ],
       [
         "a body holding a __proto__ key",
@@ -481,6 +628,10 @@ describe("createApp", () => {
         }),
         400,
         "body: refused, holds a __proto__ key",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "proto_key" },
+        },
       ],
       [
         "a body its schema refuses",
@@ -491,10 +642,14 @@ describe("createApp", () => {
         }),
         400,
         "body: refused, rejected by its schema",
+        {
+          event: "domain_input_rejected",
+          details: { part: "body", reason: "invalid" },
+        },
       ],
     ])(
       "%s, in the platform's body, and logs it at warn",
-      async (_case, request, status, msg) => {
+      async (_case, request, status, msg, { event, details }) => {
         const client = createTestClient(domain);
 
         const response = await client.fetch(request);
@@ -507,7 +662,11 @@ describe("createApp", () => {
           type: "client_error",
         });
         expect(client.lines).toEqual([
-          expect.objectContaining({ level: 40, status, msg }),
+          expect.objectContaining({
+            level: 40,
+            msg,
+            ...telemetry(event, { ...details, status }),
+          }),
         ]);
         expectNotLogged(client.lines, SECRET);
       },
@@ -613,8 +772,8 @@ describe("createApp", () => {
 
       const line: unknown = expect.objectContaining({
         level: 40,
-        status: 500,
         msg: "caller: failed to read caller token",
+        ...telemetry("domain_caller_token_unreadable", { status: 500 }),
       });
 
       expect(client.lines).toEqual([line, line]);
@@ -639,8 +798,8 @@ describe("createApp", () => {
       expect(client.lines).toEqual([
         expect.objectContaining({
           level: 40,
-          status: 503,
           msg: "handler: returned a server error",
+          ...telemetry("domain_request_server_error", { status: 503 }),
         }),
       ]);
     });
@@ -676,9 +835,8 @@ describe("createApp", () => {
         expect(client.lines).toEqual([
           expect.objectContaining({
             level: 50,
-            status: 500,
             msg: "handler: returned a result its route does not allow",
-            problem,
+            ...telemetry("domain_result_invalid", { status: 500, problem }),
           }),
         ]);
         expectNotLogged(client.lines, SECRET);
@@ -701,11 +859,13 @@ describe("createApp", () => {
       expect(client.lines).toEqual([
         expect.objectContaining({
           level: 50,
-          status: 500,
           msg: "handler: threw an unexpected error",
-          frames: expect.arrayContaining([
-            expect.stringContaining("app.test.ts"),
-          ]) as string[],
+          ...telemetry("domain_handler_failed", {
+            status: 500,
+            frames: expect.arrayContaining([
+              expect.stringContaining("app.test.ts"),
+            ]) as string[],
+          }),
         }),
       ]);
       expectNotLogged(client.lines, SECRET);
@@ -739,9 +899,8 @@ describe("createApp", () => {
         expect(client.lines).toEqual([
           expect.objectContaining({
             level: 40,
-            status,
             msg: "gateway: call failed, uncaught by the handler",
-            reason,
+            ...telemetry("domain_gateway_call_uncaught", { status, reason }),
           }),
         ]);
       },
@@ -771,8 +930,8 @@ describe("createApp", () => {
         expect(client.lines).toEqual([
           expect.objectContaining({
             level: 50,
-            status: 500,
             msg: "handler: threw an unexpected error",
+            ...telemetry("domain_handler_failed", { status: 500 }),
           }),
         ]);
         expectNotLogged(client.lines, reason);
@@ -807,8 +966,11 @@ describe("createApp", () => {
       expect(client.lines).toEqual([
         expect.objectContaining({
           level: 40,
-          status: 504,
           msg: "handler: passed the request's deadline",
+          ...telemetry("domain_deadline_passed", {
+            status: 504,
+            step: "handler",
+          }),
         }),
       ]);
     });
@@ -860,8 +1022,11 @@ describe("createApp", () => {
       expect(lines).toEqual([
         expect.objectContaining({
           level: 40,
-          status: 504,
           msg: "request: passed its deadline before its handler ran",
+          ...telemetry("domain_deadline_passed", {
+            status: 504,
+            step: "before_handler",
+          }),
         }),
       ]);
     }
@@ -932,8 +1097,11 @@ describe("createApp", () => {
     expect(client.lines).toEqual([
       expect.objectContaining({
         level: 40,
-        status: 504,
         msg: "response: passed the request's deadline",
+        ...telemetry("domain_deadline_passed", {
+          status: 504,
+          step: "response",
+        }),
       }),
     ]);
   });
@@ -988,12 +1156,15 @@ describe("createApp", () => {
         expect(client.lines).toEqual([
           expect.objectContaining({
             level: 50,
-            status: 500,
             msg: `${part}: failed, its schema threw`,
             route: route.key,
-            frames: expect.arrayContaining([
-              expect.stringContaining("app.test.ts"),
-            ]) as string[],
+            ...telemetry("domain_schema_failed", {
+              status: 500,
+              part,
+              frames: expect.arrayContaining([
+                expect.stringContaining("app.test.ts"),
+              ]) as string[],
+            }),
           }),
         ]);
         expectNotLogged(client.lines, SECRET);
@@ -1013,9 +1184,12 @@ describe("createApp", () => {
       expect(client.lines).toEqual([
         expect.objectContaining({
           level: 50,
-          status: 500,
           msg: "response: failed, its schema threw",
           route: TEST_ROUTE,
+          ...telemetry("domain_schema_failed", {
+            status: 500,
+            part: "response",
+          }),
         }),
       ]);
       expectNotLogged(client.lines, SECRET);
@@ -1111,7 +1285,7 @@ describe("createApp", () => {
         }),
         expect.objectContaining({
           msg: "request: answered by its route",
-          status: 204,
+          ...telemetry("domain_request_answered", { status: 204 }),
         }),
       ]);
     });
@@ -1219,9 +1393,9 @@ describe("createApp", () => {
       expect(lines).toEqual([
         expect.objectContaining({
           level: 50,
-          status: 500,
           msg: "sdk: failed while answering the request",
           route: "GET /v1/todos/{id}",
+          ...telemetry("domain_failed", { status: 500 }),
         }),
       ]);
       expectNotLogged(lines, SECRET);
