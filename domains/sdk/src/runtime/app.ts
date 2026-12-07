@@ -24,7 +24,6 @@ import type { DestinationStream, Logger } from "pino";
 import type { ZodType } from "zod";
 
 import { checkDomain } from "../check-domain.ts";
-import type { Caller } from "../handler.ts";
 import type { ServerErrorStatusCode } from "../http.ts";
 import { CALLER_TOKEN_HEADER, CORRELATION_ID_HEADER } from "../http.ts";
 import type { DomainConfig } from "../types.ts";
@@ -263,7 +262,6 @@ async function readInput(
 }
 
 interface HandlerContext {
-  readonly caller: Caller;
   readonly token: string;
   readonly deadline: number;
   readonly log: Logger;
@@ -274,14 +272,14 @@ interface HandlerContext {
 async function runHandler(
   route: CompiledRoute,
   input: HandlerInput,
-  { caller, token, deadline, log }: HandlerContext,
+  { token, deadline, log }: HandlerContext,
 ): Promise<Outcome> {
   let settled: DeadlineOutcome<unknown>;
 
   try {
     settled = await runBeforeDeadline(deadline, (signal) =>
       withCallerContext({ deadline, secure: { token } }, () =>
-        route.handler({ ...input, caller, signal, log }),
+        route.handler({ ...input, signal, log }),
       ),
     );
   } catch (error: unknown) {
@@ -427,7 +425,7 @@ export function createApp(
       return { outcome: refusal(500, "caller: failed to read caller token") };
     }
 
-    const { caller, token } = callerToken;
+    const { token, pairwiseId, pushId } = callerToken;
 
     // Checked before routing, as the Frontdoor checks it, so a path that could be read as another
     // reaches no handler.
@@ -476,7 +474,7 @@ export function createApp(
       // The input can be read in time with none left, and a handler is never called after it.
       if (Date.now() >= deadline) return passedBeforeHandler();
 
-      return runHandler(route, read.input, { caller, token, deadline, log });
+      return runHandler(route, read.input, { token, deadline, log });
     }
 
     // Caught here as well as in `handle`, so a failure once a route is found keeps the route on its
@@ -485,7 +483,7 @@ export function createApp(
     try {
       const outcome = await withRequest(
         log,
-        [token, caller.pairwiseId, caller.pushId],
+        [token, pairwiseId, pushId],
         answer,
       );
 

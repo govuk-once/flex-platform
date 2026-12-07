@@ -2,9 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import type { Todo, TodoError } from "../test/fixtures/schemas.ts";
-import type { PairwiseId, PushId } from "./caller.ts";
 import type {
-  Caller,
   Handler,
   RequestContext,
   RouteContext,
@@ -49,18 +47,9 @@ describe("Handler", () => {
     }>();
   });
 
-  it("gives every handler the caller, a log instance, and the deadline's signal", () => {
-    expectTypeOf<keyof RequestContext>().toEqualTypeOf<
-      "caller" | "log" | "signal"
-    >();
-    expectTypeOf<Caller>().toEqualTypeOf<{
-      readonly pairwiseId: PairwiseId;
-      readonly pushId: PushId;
-    }>();
+  it("gives every handler a log instance and the deadline's signal, and nothing of the caller", () => {
+    expectTypeOf<keyof RequestContext>().toEqualTypeOf<"log" | "signal">();
     expectTypeOf<RouteContext<"GET /v1/todos">>().toExtend<RequestContext>();
-    expectTypeOf<PairwiseId>().not.toExtend<PushId>();
-    expectTypeOf<PushId>().not.toExtend<PairwiseId>();
-    expectTypeOf<PairwiseId>().toExtend<string>();
   });
 
   it("lets any handler answer with a server error, which no route declares", () => {

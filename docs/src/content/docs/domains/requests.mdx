@@ -17,9 +17,11 @@ request.
 <DomainRequestDiagram />
 
 1. **The caller.** The SDK reads `pairwiseId` and `pushId` from the
-   [caller token](/flex-platform/frontdoor/caller-token/) in `x-flex-secure`. It can read a token
-   that is three segments of unpadded base64url, each written the one way an encoder writes it,
-   whose payload holds both IDs. If it can't read one, it answers with a 500.
+   [caller token](/flex-platform/frontdoor/caller-token/) in `x-flex-secure`, to
+   [redact](/flex-platform/domains/logging/#redaction) them from the domain's logs. It gives them
+   to no handler. It can read a token that is three segments of unpadded base64url, each written
+   the one way an encoder writes it, whose payload holds both IDs. If it can't read one, it answers
+   with a 500.
 2. **The path.** The SDK refuses a path that could be read as another, with a 400. Such a path has
    an empty segment, a `.` or `..` segment, a `\`, or an encoded `/`, `\` or `.`. The Frontdoor
    [refuses the same paths](/flex-platform/frontdoor/cloudfront-function/#the-checks).

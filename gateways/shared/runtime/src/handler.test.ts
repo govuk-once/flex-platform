@@ -209,7 +209,7 @@ describe("createHandler", () => {
     });
   });
 
-  describe("step 4: validate input", () => {
+  describe("step 5: validate input", () => {
     it("returns INVALID_INPUT when validation fails", async () => {
       const handler = createHandler(
         testConfig(),
@@ -461,44 +461,55 @@ describe("createHandler", () => {
     });
   });
 
-  describe("step 5: secure bindings", () => {
+  describe("step 4: fill secure bindings", () => {
     const bound = () =>
       testConfig({
         operations: { ping: { secure: { userId: "pairwiseId" } } },
       });
 
-    it("accepts a bound input matching the token's claim", async () => {
-      const handler = createHandler(bound(), testDeps());
-      const resp = await handler(envelope({ input: { userId: "user-me" } }));
-
-      expect(resp.ok).toBe(true);
-    });
-
-    it("returns SECURE_VALUE_MISMATCH when input contradicts the token", async () => {
-      const handler = createHandler(bound(), testDeps());
-      const resp = await handler(
-        envelope({ input: { userId: "user-someone-else" } }),
-      );
-
-      assert.isFalse(resp.ok);
-      expect(resp.error.code).toBe("SECURE_VALUE_MISMATCH");
-    });
-
-    it("does not call execute on a mismatch", async () => {
+    it("sets a bound field from the token's claim, and runs the call with it", async () => {
       const execute = vi.fn(stubExecute);
       const handler = createHandler(bound(), testDeps({ execute }));
+      const resp = await handler(envelope({ input: { other: 1 } }));
 
-      await handler(envelope({ input: { userId: "user-someone-else" } }));
-
-      expect(execute).not.toHaveBeenCalled();
+      expect(resp.ok).toBe(true);
+      expect(execute).toHaveBeenCalledWith(expect.anything(), "ping", {
+        other: 1,
+        userId: "user-me",
+      });
     });
 
-    it("records a trust signal, never an upstream one", async () => {
-      // A domain asking for another user says nothing about upstream health.
-      const handler = createHandler(bound(), testDeps());
-      await handler(envelope({ input: { userId: "user-someone-else" } }));
+    it("validates the input with the bound field set", async () => {
+      const validated: unknown[] = [];
+      const input: Validator = Object.assign(
+        (data: unknown): data is unknown => {
+          validated.push(data);
+          return true;
+        },
+        { errors: null },
+      );
+      const handler = createHandler(
+        bound(),
+        testDeps({
+          validators: { ping: { input, outcomes: { success: alwaysValid } } },
+        }),
+      );
+      await handler(envelope({ input: {} }));
 
-      expect(capturedOutput()).toContain('"signal":"trust"');
+      expect(validated).toEqual([{ userId: "user-me" }]);
+    });
+
+    it("refuses a bound field the caller sent as INVALID_INPUT, without calling execute", async () => {
+      const execute = vi.fn(stubExecute);
+      const handler = createHandler(bound(), testDeps({ execute }));
+      const resp = await handler(envelope({ input: { userId: "user-me" } }));
+
+      assert.isFalse(resp.ok);
+      expect(resp.error.code).toBe("INVALID_INPUT");
+      expect(execute).not.toHaveBeenCalled();
+      expect(capturedRecords()[0]).toMatchObject({
+        msg: 'Input "userId" is set from claim "pairwiseId" by the gateway, and was sent',
+      });
     });
 
     it("fails cold start on a malformed binding path", () => {
@@ -510,6 +521,19 @@ describe("createHandler", () => {
           testDeps(),
         ),
       ).toThrow(/Invalid field path/);
+    });
+
+    it("fails cold start on a binding to a field no schema can declare", () => {
+      expect(() =>
+        createHandler(
+          testConfig({
+            operations: {
+              ping: { secure: { "payload.__proto__": "pairwiseId" } },
+            },
+          }),
+          testDeps(),
+        ),
+      ).toThrow(/must not name "__proto__"/);
     });
 
     it("fails cold start on a binding to a claim no token carries", () => {

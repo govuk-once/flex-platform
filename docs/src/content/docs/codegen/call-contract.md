@@ -18,8 +18,9 @@ The contract's `Operations` type the
 operations instead of building envelopes. The client package exports the contract's types beside
 the function that creates the client.
 
-The operation's input shape comes from its JSON Schema. The driver decides how its fields reach
-the upstream. For openapi-rest, see
+The operation's input shape comes from its JSON Schema, less the fields its
+[secure bindings](/flex-platform/gateways/configuration/#secure-bindings) set, which a caller never
+sends. The driver decides how its fields reach the upstream. For openapi-rest, see
 [Input convention](/flex-platform/drivers/openapi-rest/overview/#input-convention).
 
 Each response is either an error envelope or a success carrying one of the declared outcomes.

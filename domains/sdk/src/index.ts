@@ -1,4 +1,3 @@
-export type { PairwiseId, PushId } from "./caller.ts";
 export { defineDomain } from "./define-domain.ts";
 export {
   badGateway,
@@ -11,5 +10,5 @@ export {
   unavailable,
   unprocessable,
 } from "./failures.ts";
-export type { Caller, Handler, RequestContext } from "./handler.ts";
+export type { Handler, RequestContext } from "./handler.ts";
 export type { Register } from "./register.ts";

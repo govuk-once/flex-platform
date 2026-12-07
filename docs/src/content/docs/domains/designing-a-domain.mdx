@@ -56,7 +56,7 @@ in the app:
 - an upstream failure.
 
 <Aside type="caution" title="Bindings hold a call to its user, not to a service's records">
-A gateway verifies the caller token and compares the fields an operation binds with its
+A gateway verifies the caller token and sets the fields an operation binds from its
 `pairwiseId` and `service`. A field naming the user at another service is not bound, because no
 claim vouches for it. A domain must still check that such an ID belongs to its caller, through the
 link the User Data Platform holds. See [Secure bindings](/flex-platform/gateways/configuration/#secure-bindings).

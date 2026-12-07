@@ -301,8 +301,8 @@ describe("createLambdaHandler", () => {
   });
 
   it("writes a handler's console output through its log, with the caller's values redacted", async () => {
-    const listTodos: Handler<"GET /v1/todos"> = ({ caller }) => {
-      console.log("listing for", caller.pairwiseId);
+    const listTodos: Handler<"GET /v1/todos"> = () => {
+      console.log("listing for", CALLER.pairwiseId);
 
       return { status: 200, body: { items: [] } };
     };

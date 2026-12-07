@@ -65,6 +65,12 @@ export async function generate(gatewayDir: string): Promise<void> {
         operation.description,
       ]),
     ),
+    bound: Object.fromEntries(
+      Object.entries(config.operations).map(([name, operation]) => [
+        name,
+        Object.keys(operation.secure ?? {}),
+      ]),
+    ),
   });
   await emitClient(config.id, Object.keys(schemas.operations), clientDir);
   await bundleClient(config.id, latest.version, clientDir);

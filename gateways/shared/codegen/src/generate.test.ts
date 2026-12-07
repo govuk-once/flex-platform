@@ -315,6 +315,20 @@ describe("generate", () => {
     );
   }, 60_000);
 
+  it("leaves an operation's bound fields out of the contract", async () => {
+    await writeGateway(
+      tmp,
+      gatewayModule('{ createUser: { secure: { email: "pairwiseId" } } }'),
+      schemasVersion(CREATE_USER_SCHEMAS),
+    );
+
+    await generate(tmp);
+
+    const contract = await readFile(contractPath(), "utf-8");
+    expect(contract).toContain("export type CreateUserInput");
+    expect(contract).not.toContain("email");
+  }, 60_000);
+
   it("emits nothing when a version breaks the one before it", async () => {
     // A caller written against the first version sends `email`, which the second has no field
     // for. The configuration agrees with the second, so nothing else would refuse it.

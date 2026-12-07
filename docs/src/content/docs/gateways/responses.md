@@ -70,10 +70,9 @@ The driver decides which upstream responses produce which codes. See
 
 | Code | Meaning | Health ruling |
 |---|---|---|
-| `INVALID_INPUT` | Envelope parsing or input schema validation failed. | none |
+| `INVALID_INPUT` | Envelope parsing or input schema validation failed, or the input carries a field the gateway sets from the caller token. | none |
 | `OPERATION_NOT_FOUND` | The gateway does not define the requested operation. | none |
 | `UNAUTHENTICATED` | The call carries no caller token: the domain didn't pass it on. | trust |
-| `SECURE_VALUE_MISMATCH` | A bound input field is missing or doesn't match the caller token's claim. | trust |
 | `SECURE_SIGNATURE_INVALID` | The caller token fails a check: its form, algorithm, key, signature, audience, times or claims. The log names which. | trust |
 | `NOT_FOUND` | The upstream has no matching record. | upstream success |
 | `UPSTREAM_REJECTED` | The upstream refused the request. | upstream success |

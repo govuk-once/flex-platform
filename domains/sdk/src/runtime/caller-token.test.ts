@@ -15,8 +15,9 @@ describe("readCallerToken", () => {
     const token = tokenWith({ ...CLAIMS, service: "app" });
 
     expect(readCallerToken(token)).toEqual({
-      caller: { pairwiseId: "user-a", pushId: "push-a" },
       token,
+      pairwiseId: "user-a",
+      pushId: "push-a",
     });
   });
 
