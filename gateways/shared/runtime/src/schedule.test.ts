@@ -3,7 +3,7 @@ import {
   PutSecretValueCommand,
   SecretsManagerClient,
 } from "@aws-sdk/client-secrets-manager";
-import type { ScheduleConfig } from "@repo/gateway-config";
+import type { GrantedScript } from "@repo/gateway-config";
 import type { ScheduleContext, ScheduleScript } from "@repo/gateway-core";
 import {
   afterEach,
@@ -16,7 +16,7 @@ import {
 } from "vitest";
 
 import { GatewayError } from "./errors.ts";
-import type { ScheduleInvocation } from "./schedule.ts";
+import type { ScheduleInvocation, ScheduleToRun } from "./schedule.ts";
 import { createScheduleHandler } from "./schedule.ts";
 
 const ARN = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:dvla-AbCdEf";
@@ -32,30 +32,28 @@ const INVOCATION: ScheduleInvocation = {
   getRemainingTimeInMillis: () => 60_000,
 };
 
-function gateway(entry: ScheduleConfig) {
-  return { id: "fixture", schedules: { tidy: entry } };
+// The fixture gateway's schedule "tidy", as its generated entry point gives it.
+function gateway(entry: GrantedScript): ScheduleToRun {
+  return { gatewayId: "fixture", name: "tidy", ...entry };
 }
 
-const FIELDS = { description: "Tidies up", schedule: "cron(0 3 * * ? *)" };
-
 function noAccess(run: ScheduleScript<"none">) {
-  return gateway({ ...FIELDS, run });
+  return gateway({ run });
 }
 
 // The context a script was run with.
 async function contextOf<TAccess extends "none" | "read" | "read-write">(
-  entry: ScheduleConfig,
+  entry: GrantedScript,
 ): Promise<ScheduleContext<TAccess>> {
   let seen: unknown;
   const run = (ctx: unknown) => {
     seen = ctx;
     return Promise.resolve();
   };
-  await createScheduleHandler(
-    gateway({ ...entry, run }),
-    "tidy",
-    ENV,
-  )(undefined, INVOCATION);
+  await createScheduleHandler(gateway({ ...entry, run }), ENV)(
+    undefined,
+    INVOCATION,
+  );
   assert.isObject(seen);
   return seen as ScheduleContext<TAccess>;
 }
@@ -115,40 +113,27 @@ function secretStore(value: unknown) {
 
 describe("createScheduleHandler", () => {
   describe("as the function starts", () => {
-    it("refuses a schedule the gateway doesn't declare", () => {
-      expect(() =>
-        createScheduleHandler(
-          noAccess(() => Promise.resolve()),
-          "missing" as "tidy",
-          ENV,
-        ),
-      ).toThrow('Gateway "fixture" has no schedule "missing"');
-    });
-
-    it("refuses a name found only on the prototype", () => {
-      expect(() =>
-        createScheduleHandler(
-          noAccess(() => Promise.resolve()),
-          "toString" as "tidy",
-          ENV,
-        ),
-      ).toThrow('has no schedule "toString"');
+    it.each([
+      ["no gateway id", { gatewayId: "" }, "A schedule needs its gateway's id"],
+      ["no name", { name: "" }, 'A schedule of gateway "fixture" needs a name'],
+    ])("refuses a schedule with %s", (_label, missing, message) => {
+      const schedule = { ...noAccess(() => Promise.resolve()), ...missing };
+      expect(() => createScheduleHandler(schedule, ENV)).toThrow(message);
     });
 
     it("refuses a schedule with no function to run", () => {
-      const config = gateway({ ...FIELDS, run: "tidy" } as never);
-      expect(() => createScheduleHandler(config, "tidy", ENV)).toThrow(
+      const config = gateway({ run: "tidy" } as never);
+      expect(() => createScheduleHandler(config, ENV)).toThrow(
         'Schedule "tidy" has no function to run',
       );
     });
 
     it("refuses access it doesn't know", () => {
       const config = gateway({
-        ...FIELDS,
         secret: "write",
         run: () => Promise.resolve(),
       } as never);
-      expect(() => createScheduleHandler(config, "tidy", ENV)).toThrow(
+      expect(() => createScheduleHandler(config, ENV)).toThrow(
         /must give its secret access as "read" or "read-write"/,
       );
     });
@@ -161,7 +146,6 @@ describe("createScheduleHandler", () => {
       expect(() =>
         createScheduleHandler(
           noAccess(() => Promise.resolve()),
-          "tidy",
           env,
         ),
       ).toThrow("Environment variable FLEX_SCHEDULE_TARGET must be set");
@@ -176,7 +160,6 @@ describe("createScheduleHandler", () => {
       expect(() =>
         createScheduleHandler(
           noAccess(() => Promise.resolve()),
-          "tidy",
           env,
         ),
       ).toThrow(/FLEX_SCHEDULE_TARGET/);
@@ -186,12 +169,11 @@ describe("createScheduleHandler", () => {
       "refuses %s access with no secret ARN",
       (secret) => {
         const config = gateway({
-          ...FIELDS,
           secret,
           run: () => Promise.resolve(),
         });
         const env = { ...ENV, FLEX_UPSTREAM_SECRET_ARN: undefined };
-        expect(() => createScheduleHandler(config, "tidy", env)).toThrow(
+        expect(() => createScheduleHandler(config, env)).toThrow(
           "Environment variable FLEX_UPSTREAM_SECRET_ARN must be set",
         );
       },
@@ -199,12 +181,11 @@ describe("createScheduleHandler", () => {
 
     it("refuses a secret outside the function's region", () => {
       const config = gateway({
-        ...FIELDS,
         secret: "read",
         run: () => Promise.resolve(),
       });
       const env = { ...ENV, AWS_REGION: "eu-west-1" };
-      expect(() => createScheduleHandler(config, "tidy", env)).toThrow(
+      expect(() => createScheduleHandler(config, env)).toThrow(
         /in the gateway's region, eu-west-1, not eu-west-2/,
       );
     });
@@ -216,7 +197,6 @@ describe("createScheduleHandler", () => {
       expect(() =>
         createScheduleHandler(
           noAccess(() => Promise.resolve()),
-          "tidy",
           env,
         ),
       ).not.toThrow();
@@ -226,7 +206,6 @@ describe("createScheduleHandler", () => {
   describe("the context", () => {
     it("gives no access no secret, and the schedule's own target", async () => {
       const ctx = await contextOf<"none">({
-        ...FIELDS,
         run: () => Promise.resolve(),
       });
       expect(ctx.access).toBe("none");
@@ -239,7 +218,6 @@ describe("createScheduleHandler", () => {
     it("gives read access a secret it can read and not update", async () => {
       const send = secretStore({ password: "SYNTHETIC_PASSWORD" });
       const ctx = await contextOf<"read">({
-        ...FIELDS,
         secret: "read",
         run: () => Promise.resolve(),
       });
@@ -254,7 +232,6 @@ describe("createScheduleHandler", () => {
     it("gives read-write access a secret it can update", async () => {
       const send = secretStore({});
       const ctx = await contextOf<"read-write">({
-        ...FIELDS,
         secret: "read-write",
         run: () => Promise.resolve(),
       });
@@ -273,7 +250,6 @@ describe("createScheduleHandler", () => {
           runSignal = ctx.signal;
           await ctx.fetch(ctx.target);
         }),
-        "tidy",
         ENV,
       )(undefined, INVOCATION);
 
@@ -289,7 +265,6 @@ describe("createScheduleHandler", () => {
     it("logs its start and its end, with the schedule, the run and the duration", async () => {
       await createScheduleHandler(
         noAccess(() => Promise.resolve()),
-        "tidy",
         ENV,
       )(undefined, INVOCATION);
 
@@ -319,7 +294,6 @@ describe("createScheduleHandler", () => {
           });
           return Promise.resolve();
         }),
-        "tidy",
         ENV,
       )(undefined, INVOCATION);
 
@@ -348,7 +322,6 @@ describe("createScheduleHandler", () => {
               });
             }),
         ),
-        "tidy",
         ENV,
       );
       const run = handler(undefined, {
@@ -369,7 +342,6 @@ describe("createScheduleHandler", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const handler = createScheduleHandler(
         noAccess(() => new Promise<void>(() => undefined)),
-        "tidy",
         ENV,
       );
       const pending = failure(
@@ -398,7 +370,6 @@ describe("createScheduleHandler", () => {
               ),
             ),
           ),
-          "tidy",
           ENV,
         )(undefined, INVOCATION),
       );
@@ -423,7 +394,6 @@ describe("createScheduleHandler", () => {
       const err = await failure(
         createScheduleHandler(
           noAccess(() => Promise.reject(original)),
-          "tidy",
           ENV,
         )(undefined, INVOCATION),
       );
@@ -444,7 +414,6 @@ describe("createScheduleHandler", () => {
           noAccess(() =>
             Promise.reject(new GatewayError("SYNTHETIC" as never, "SYNTHETIC")),
           ),
-          "tidy",
           ENV,
         )(undefined, INVOCATION),
       );
@@ -454,14 +423,13 @@ describe("createScheduleHandler", () => {
     it("logs none of the secret it reads", async () => {
       secretStore({ password: "SYNTHETIC_PASSWORD" });
       const config = gateway({
-        ...FIELDS,
         secret: "read",
         run: async (ctx) => {
           await ctx.secret.read();
           ctx.log.info("Read the secret");
         },
       });
-      await createScheduleHandler(config, "tidy", ENV)(undefined, INVOCATION);
+      await createScheduleHandler(config, ENV)(undefined, INVOCATION);
       expect(capturedOutput()).toContain("Read the secret");
       expect(capturedOutput()).not.toContain("SYNTHETIC");
     });

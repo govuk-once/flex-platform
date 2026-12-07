@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -6,7 +6,7 @@ import esbuild from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { bundleEntry, emitEntry } from "./emit-entry.ts";
-import { ENTRY_MODULE, VALIDATORS_DIR } from "./layout.ts";
+import { BUNDLE_MODULE, ENTRY_MODULE, VALIDATORS_DIR } from "./layout.ts";
 
 let tmp: string;
 let entry: string;
@@ -79,6 +79,44 @@ describe("emitted entry point", () => {
 });
 
 describe("bundleEntry", () => {
+  it("leaves out each module it is told to, as one with an undefined default", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "leave-out-"));
+    try {
+      await writeFile(
+        path.join(dir, "left.ts"),
+        'export default () => "SYNTHETIC_LEFT_OUT";\n',
+      );
+      await writeFile(
+        path.join(dir, ENTRY_MODULE),
+        'import left from "./left.ts";\nexport const handler = () => left;\n',
+      );
+      await bundleEntry(dir, { leaveOut: [path.join(dir, "left.ts")] });
+      const bundle = await readFile(path.join(dir, BUNDLE_MODULE), "utf-8");
+      expect(bundle).not.toContain("SYNTHETIC_LEFT_OUT");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails a module that imports anything but the default from one it leaves out", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "leave-out-"));
+    try {
+      await writeFile(
+        path.join(dir, "left.ts"),
+        "export const helper = () => 1;\nexport default () => 2;\n",
+      );
+      await writeFile(
+        path.join(dir, ENTRY_MODULE),
+        'import { helper } from "./left.ts";\nexport const handler = helper;\n',
+      );
+      await expect(
+        bundleEntry(dir, { leaveOut: [path.join(dir, "left.ts")] }),
+      ).rejects.toThrow(/No matching export/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("fails when the entry point's imports do not resolve", async () => {
     // The gateway a bundle is built from is what makes its imports resolvable; a temporary
     // directory has neither the configuration nor the runtime. Bundling at generation is what

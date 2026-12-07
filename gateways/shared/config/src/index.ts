@@ -18,6 +18,7 @@ export type {
   BaseOperationConfig,
   FieldPath,
   GatewayConfig,
+  GrantedScript,
   LogConfig,
   OperationConfig,
   PolicyConfig,

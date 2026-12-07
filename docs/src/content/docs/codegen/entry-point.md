@@ -1,6 +1,6 @@
 ---
 title: The entry point and bundle
-description: The generated Lambda entry point, and what the bundle contains.
+description: The generated Lambda entry points, the gateway's and each schedule's, and what each bundle contains.
 ---
 
 ```js
@@ -71,3 +71,60 @@ The bundler follows every import from the configuration, including dynamic impor
 configuration or driver definition imports is deployed. This is why a driver gives the module that
 derives its schemas as a URL and does not import it. See
 [The driver contract](/flex-platform/drivers/contract/#deriveschemasmodule).
+
+Each schedule's script reaches the gateway's bundle through the configuration's import, so the
+gateway's bundle holds each `schedules/<name>.ts` as an empty module instead. See
+[where a script lives](/flex-platform/gateways/schedules/#where-a-script-lives).
+
+## A schedule's entry point
+
+Each schedule gets an entry point and a bundle of its own, in `.gen/schedules/<name>/`:
+
+```js
+// .gen/schedules/rotateCredentials/entry.js
+import { createScheduleHandler } from "@repo/gateway-runtime/schedule";
+import run from "../../../schedules/rotateCredentials.ts";
+
+export const handler = createScheduleHandler({
+  gatewayId: "dvla",
+  name: "rotateCredentials",
+  secret: "read-write",
+  run,
+});
+```
+
+It imports the schedule's script and never the configuration, so neither the driver nor the
+operations' handlers are bundled with it. Codegen writes in what the handler needs of the
+configuration: the gateway's `id`, the schedule's name and its access, through `JSON.stringify`.
+[A run](/flex-platform/gateways/schedules/#a-run) says what the handler reads and does.
+
+`createScheduleHandler` takes Lambda's own context as the invocation, so the handler is exported
+as it is. Its bundle is built as the gateway's is, with the same `require`.
+
+`.gen/schedules/manifest.json` lists every schedule, by name, with every default applied:
+
+```json
+{
+  "schedules": [
+    {
+      "name": "rotateCredentials",
+      "description": "Changes the upstream password and API key",
+      "schedule": "cron(0 3 * * ? *)",
+      "timeoutSeconds": 60,
+      "secret": "read-write",
+      "daily": true
+    }
+  ]
+}
+```
+
+| Field | Value |
+|---|---|
+| `timeoutSeconds` | The entry's `timeout`, in seconds, or 60 when it has none. |
+| `secret` | `"none"`, `"read"` or `"read-write"`, never left out. |
+| `daily` | Whether the schedule runs at least once every day: its day, month and year fields are each `*` or `?`. |
+
+The manifest holds every default, so its reader applies none of the configuration's rules, and
+never parses an expression. It is written for a gateway with no schedules too, as an empty list, so
+a reader can tell such a gateway from one codegen hasn't run for.
+

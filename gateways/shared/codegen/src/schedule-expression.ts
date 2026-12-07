@@ -95,3 +95,14 @@ export function expressionProblems(expression: string): string[] {
   }
   return problems;
 }
+
+// Whether an accepted expression runs at least once every day: neither day field, the month nor
+// the year picks some days out. The manifest carries it, so its reader never parses an
+// expression.
+export function runsDaily(expression: string): boolean {
+  const fields = EXPRESSION.exec(expression)?.[1]?.split(" ") ?? [];
+  return (
+    fields.length === FIELDS.length &&
+    fields.slice(2).every((field) => field === "*" || field === "?")
+  );
+}

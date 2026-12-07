@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { expressionProblems } from "./schedule-expression.ts";
+import { expressionProblems, runsDaily } from "./schedule-expression.ts";
 
 describe("expressionProblems", () => {
   it.each([
@@ -114,5 +114,27 @@ describe("expressionProblems", () => {
       'its year field must be "*"',
       'exactly one of its day of month and day of week fields must be "?"',
     ]);
+  });
+});
+
+describe("runsDaily", () => {
+  it.each([
+    ["once a day", "cron(0 3 * * ? *)"],
+    ["every hour", "cron(0 * * * ? *)"],
+    [
+      "twice a day, with day of week left to day of month",
+      "cron(0 3,15 ? * * *)",
+    ],
+  ])("is true for %s", (_label, expression) => {
+    expect(runsDaily(expression)).toBe(true);
+  });
+
+  it.each([
+    ["weekdays", "cron(0 3 ? * 2-6 *)"],
+    ["the first of the month", "cron(0 3 1 * ? *)"],
+    ["one month", "cron(0 3 * 1 ? *)"],
+    ["something not an expression", "rate(1 day)"],
+  ])("is false for %s", (_label, expression) => {
+    expect(runsDaily(expression)).toBe(false);
   });
 });

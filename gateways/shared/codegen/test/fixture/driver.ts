@@ -1,5 +1,5 @@
 import type { DriverDefinition, ExecutorOptions } from "@repo/gateway-config";
-import type { ExecuteFn, ScheduleScript } from "@repo/gateway-core";
+import type { ExecuteFn } from "@repo/gateway-core";
 
 // A driver with no transport: enough to generate, bundle and dispatch without involving a driver
 // package. The generated entry point, the configuration and a test all reach this module, so a
@@ -7,8 +7,6 @@ import type { ExecuteFn, ScheduleScript } from "@repo/gateway-core";
 export interface Stub {
   execute: ExecuteFn;
   options: ExecutorOptions | undefined;
-  // What the configuration's schedule runs.
-  schedule: ScheduleScript<"none">;
 }
 
 // The default answers an operation, so the bundle can be run in a subprocess that has no way to
@@ -20,10 +18,6 @@ export const stub: Stub = {
     return Promise.resolve({ outcome: "created", data: { id: "fixture" } });
   },
   options: undefined,
-  schedule: (ctx) => {
-    ctx.log.info("The fixture's schedule ran");
-    return Promise.resolve();
-  },
 };
 
 export function stubDriver(): DriverDefinition {

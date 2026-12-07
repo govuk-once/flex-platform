@@ -20,8 +20,11 @@ gateways/services/example/
   eslint.config.ts
   gateway.config.ts
   config/          optional: schemas and constants the configuration imports
+  schedules/       optional: each schedule's script, one module a schedule
   schemas/         written by gateway-schemas
 ```
+
+See [Schedules](/flex-platform/gateways/schedules/#where-a-script-lives) for `schedules/`.
 
 ```json title="package.json"
 {

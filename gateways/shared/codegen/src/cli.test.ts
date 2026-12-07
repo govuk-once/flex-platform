@@ -13,6 +13,7 @@ import {
   GENERATED_DIR,
   PACKAGE_DIR,
   RUNTIME_DIR,
+  SCHEDULES_DIR,
   SCHEMAS_DIR,
   VALIDATORS_DIR,
 } from "./layout.ts";
@@ -106,7 +107,7 @@ describe("gateway-codegen", () => {
     expect(stdout).toBe("");
     const gen = path.join(gatewayDir, GENERATED_DIR);
     expect((await readdir(gen)).toSorted()).toEqual(
-      [CLIENT_DIR, RUNTIME_DIR].toSorted(),
+      [CLIENT_DIR, RUNTIME_DIR, SCHEDULES_DIR].toSorted(),
     );
     expect(
       (await readdir(path.join(gen, RUNTIME_DIR, VALIDATORS_DIR))).toSorted(),
