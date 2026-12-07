@@ -11,7 +11,6 @@ export const ERROR_CODES = {
   INVALID_INPUT: { signal: "none" },
   OPERATION_NOT_FOUND: { signal: "none" },
   UNAUTHENTICATED: { signal: "trust" },
-  SECURE_VALUE_MISMATCH: { signal: "trust" },
   SECURE_SIGNATURE_INVALID: { signal: "trust" },
   UPSTREAM_CONTRACT_VIOLATION: { signal: "upstream_failure" },
   UPSTREAM_ERROR: { signal: "upstream_failure" },

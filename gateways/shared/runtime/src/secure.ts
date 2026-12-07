@@ -5,7 +5,7 @@ import {
 } from "@repo/gateway-core";
 
 import { GatewayError } from "./errors.ts";
-import { compilePath, valueAt } from "./field-path.ts";
+import { compilePath } from "./field-path.ts";
 
 export interface CompiledBinding {
   readonly inputPath: string;
@@ -43,26 +43,54 @@ export function compileBindings(
   });
 }
 
-// Refuse an absent or unequal bound value. The claims come from a verified caller token.
-// Diagnostics name paths and claims only, never values.
-export function checkSecureBindings(
+// The input with each bound field set to its claim, from a verified caller token, so a caller
+// never chooses who a call is for. The caller's input is left as it was: what changes is copied.
+// A caller that sends a bound field is refused, since the call contract leaves it out. A parent
+// on the path that is absent is created, since the contract leaves out one that would hold
+// nothing else; one that holds other fields is required, so creating it lets nothing through. A
+// parent that isn't an object is left alone, for input validation to refuse. Diagnostics name
+// paths and claims only, never values.
+export function fillSecureBindings(
   bindings: readonly CompiledBinding[],
   input: unknown,
   claims: SecureClaims,
-): void {
+): unknown {
+  let filled = input;
   for (const binding of bindings) {
-    const actual = valueAt(input, binding.segments);
-    if (actual === undefined) {
-      throw new GatewayError(
-        "SECURE_VALUE_MISMATCH",
-        `Input "${binding.inputPath}" is bound to claim "${binding.claim}" but is absent`,
-      );
-    }
-    if (actual !== claims[binding.claim]) {
-      throw new GatewayError(
-        "SECURE_VALUE_MISMATCH",
-        `Input "${binding.inputPath}" does not match claim "${binding.claim}"`,
-      );
-    }
+    filled = setAt(filled, binding, 0, claims[binding.claim]);
   }
+  return filled;
+}
+
+function setAt(
+  node: unknown,
+  binding: CompiledBinding,
+  depth: number,
+  value: string,
+): unknown {
+  const segment = binding.segments[depth];
+  if (
+    segment === undefined ||
+    node === null ||
+    typeof node !== "object" ||
+    Array.isArray(node)
+  ) {
+    return node;
+  }
+  const record = node as Readonly<Record<string, unknown>>;
+  if (depth === binding.segments.length - 1) {
+    if (Object.hasOwn(record, segment)) {
+      throw new GatewayError(
+        "INVALID_INPUT",
+        `Input "${binding.inputPath}" is set from claim "${binding.claim}" by the gateway, and was sent`,
+      );
+    }
+    // A computed key defines an own property, even one named `__proto__`.
+    return { ...record, [segment]: value };
+  }
+  const parent = Object.hasOwn(record, segment) ? record[segment] : {};
+  return {
+    ...record,
+    [segment]: setAt(parent, binding, depth + 1, value),
+  };
 }

@@ -152,7 +152,8 @@ interface OperationResult<TOutcome extends string = string> {
 By the time it is called:
 
 - the operation has matched a configured operation;
-- `input` has passed the operation's input validator and its secure bindings;
+- `input` carries the fields its secure bindings set, and has passed the operation's input
+  validator;
 - the deadline is set.
 
 The runtime validates the result against the schema for the outcome it names. If the schemas do

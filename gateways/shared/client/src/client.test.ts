@@ -34,6 +34,18 @@ interface Operations {
           readonly data: null;
         };
   };
+  // An input with nothing a caller sends, as the contract writes one whose fields are all bound.
+  readonly createUser: {
+    readonly input: Record<string, never>;
+    readonly result: { readonly outcome: "no_content"; readonly data: null };
+    readonly response:
+      | { readonly ok: false; readonly error: { readonly code: string } }
+      | {
+          readonly ok: true;
+          readonly outcome: "no_content";
+          readonly data: null;
+        };
+  };
 }
 
 interface Sent {
@@ -106,7 +118,7 @@ function stubbed(...answers: Answer[]) {
       return "sandbox";
     },
     "fixture",
-    ["getUser", "deleteUser"],
+    ["getUser", "deleteUser", "createUser"],
     settings,
   );
   return { client, sent, asked };
@@ -390,9 +402,25 @@ describe("connect", () => {
     ]);
   });
 
+  it("sends an input left out as an empty object", async () => {
+    const { client, sent } = stubbed(
+      answered({ ok: true, outcome: "no_content", data: null }),
+    );
+    await called(() => client.createUser());
+    await called(() => client.createUser(undefined, {}));
+    expect(sent.map(({ body }) => body)).toEqual([
+      { operation: "createUser", input: {} },
+      { operation: "createUser", input: {} },
+    ]);
+  });
+
   it("has a function for each operation, and nothing else", () => {
     const { client } = stubbed();
-    expect(Object.keys(client)).toEqual(["getUser", "deleteUser"]);
+    expect(Object.keys(client)).toEqual([
+      "getUser",
+      "deleteUser",
+      "createUser",
+    ]);
     // Not a promise, so a client can be returned from an async function.
     expect(client).not.toHaveProperty("then");
   });
@@ -423,7 +451,17 @@ describe("connect", () => {
     const misrouted = () =>
       // @ts-expect-error one operation's input is not another's
       client.deleteUser({ id: "u1" });
+    const unfilled = () =>
+      // @ts-expect-error an input with a required field can't be left out
+      client.getUser();
+    const filled = () =>
+      // @ts-expect-error an input with nothing to send takes nothing
+      client.createUser({ appId: "someone" });
     expect(unsent).toBeTypeOf("function");
     expect(misrouted).toBeTypeOf("function");
+    expect(unfilled).toBeTypeOf("function");
+    expect(filled).toBeTypeOf("function");
+    expectTypeOf(client.createUser).toBeCallableWith();
+    expectTypeOf(client.createUser).toBeCallableWith({});
   });
 });

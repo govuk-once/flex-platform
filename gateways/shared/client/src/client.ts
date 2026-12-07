@@ -35,14 +35,23 @@ export interface CallOptions {
 }
 
 /**
+ * What an operation's function takes: its input, which may be left out where an empty object
+ * would do, and the call's options.
+ */
+export type OperationArguments<TInput> =
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- "an empty object would do"
+  {} extends TInput
+    ? [input?: TInput, options?: CallOptions]
+    : [input: TInput, options?: CallOptions];
+
+/**
  * A function per operation, named for it, taking its input. Mapped over the contract's own keys,
  * so each function carries the description the contract gives its operation.
  */
 export type GatewayClient<TOperations extends ContractOperations<TOperations>> =
   {
     readonly [TName in keyof TOperations]: (
-      input: TOperations[TName]["input"],
-      options?: CallOptions,
+      ...args: OperationArguments<TOperations[TName]["input"]>
     ) => Promise<TOperations[TName]["response"]>;
   };
 
@@ -159,14 +168,16 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
     return response;
   }
 
-  // Own properties of a plain object, so a stub can replace one.
+  // Own properties of a plain object, so a stub can replace one. Each function's arguments depend
+  // on its operation's input, which TypeScript cannot relate to one function written for all.
   return Object.fromEntries(
     operations.map((operation) => [
       operation,
-      (input: unknown, callOptions?: CallOptions) =>
+      // An input left out is sent as the empty object it stands for.
+      (input: unknown = {}, callOptions?: CallOptions) =>
         call(operation, input, callOptions),
     ]),
-  ) as GatewayClient<TOperations>;
+  ) as unknown as GatewayClient<TOperations>;
 }
 
 // The SDK's message can carry the service's own text, so only the error's name is kept, which

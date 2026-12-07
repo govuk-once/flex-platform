@@ -53,10 +53,11 @@ for an integration does not mean that integration is implemented.
    [writing a driver](/flex-platform/drivers/writing-a-driver/).
 
 3. **Validate before dispatch and before returning data.** Keep the handler's order: envelope
-   parsing, token verification hook, routing, input validation, secure bindings, deadline
+   parsing, token verification hook, routing, secure bindings, input validation, deadline
    derivation, execution, outcome validation, health classification and response. The token step
    verifies the caller token before routing, so a caller without one learns nothing of the
-   operations.
+   operations. Bindings set their fields before input validation, so the validator checks the
+   input that reaches the driver.
    - Invalid configuration should fail when the handler is created, not per request. The handler
      compiles once and takes each invocation's deadline as an argument. Nothing specific to one
      invocation is captured at creation.
@@ -152,8 +153,9 @@ for an integration does not mean that integration is implemented.
    - Keep three things true of the comparison: anything it cannot place counts as a break,
      `oneOf` is not read as a union, and a definition is checked on each side of the call where it
      is used.
-   - The comparison does not cover the types the generator emits for an unchanged schema, or the
-     error codes. A change to either still needs this rule applied by hand.
+   - The comparison does not cover the types the generator emits for an unchanged schema, such as
+     an input that a new binding takes a field out of, or the error codes. A change to either
+     still needs this rule applied by hand.
 
    The rules are in [the compatibility guide](/flex-platform/gateways/compatibility/).
 

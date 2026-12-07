@@ -1,4 +1,5 @@
 import type { GatewaySchemas, JSONSchema } from "@repo/gateway-core";
+import { isRecord } from "@repo/utils/is-record";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 
 import { docComment, documentationOf } from "./doc-comment.ts";
@@ -32,9 +33,9 @@ const preamble = (
   id: string,
 ) => `// The call contract for gateway ${JSON.stringify(id)}.
 //
-// Each operation takes one input object, as its schema describes it. A response is an error
-// envelope or a success carrying one of the operation's declared outcomes, so a switch over
-// \`outcome\` is checked for exhaustiveness.`;
+// Each operation takes one input object, as its schema describes it, less any field the gateway
+// sets from the caller token. A response is an error envelope or a success carrying one of the
+// operation's declared outcomes, so a switch over \`outcome\` is checked for exhaustiveness.`;
 
 // Names TypeScript needs for itself: the utilities the generated declarations use, and the
 // intrinsic types, which cannot be declared as an alias at all. A definition that took one of
@@ -112,10 +113,100 @@ function outcomeUnion(
   return members.join(" | ");
 }
 
-// What the contract is told beyond the schemas. An operation's description is the
-// configuration's, written by whoever wrote the gateway; every other comment is a schema's own.
+// The input as a caller writes it: without a field the gateway sets from the caller token. Codegen
+// has held each bound path to properties an object declares by name and requires, all the way
+// down, so the field is taken out of the `properties` and `required` of the object that declares
+// it. Anything else would leave the field in the contract, so it is refused. A parent left
+// holding nothing a caller could send is taken out too, and the gateway creates it.
+function withoutBound(
+  schema: JSONSchema,
+  path: string,
+  segments: readonly string[],
+): JSONSchema {
+  const [segment, ...rest] = segments;
+  const { properties, required } = schema;
+  if (
+    segment === undefined ||
+    !isRecord(properties) ||
+    !Object.hasOwn(properties, segment) ||
+    !Array.isArray(required)
+  ) {
+    throw new Error(`Cannot leave bound field "${path}" out of the contract`);
+  }
+  if (rest.length === 0)
+    return withoutField(schema, properties, required, segment);
+  const property = properties[segment];
+  if (!isRecord(property)) {
+    throw new Error(`Cannot leave bound field "${path}" out of the contract`);
+  }
+  const left = withoutBound(property, path, rest);
+  if (holdsNothing(left)) {
+    return withoutField(schema, properties, required, segment);
+  }
+  return { ...schema, properties: { ...properties, [segment]: left } };
+}
+
+function withoutField(
+  schema: JSONSchema,
+  properties: Readonly<Record<string, unknown>>,
+  required: readonly unknown[],
+  field: string,
+): JSONSchema {
+  return {
+    ...schema,
+    properties: Object.fromEntries(
+      Object.entries(properties).filter(([name]) => name !== field),
+    ),
+    required: required.filter((name) => name !== field),
+  };
+}
+
+// Keywords that say nothing of what an object admits beyond its fields.
+const SHAPELESS = new Set([
+  "type",
+  "properties",
+  "required",
+  "additionalProperties",
+  "title",
+  "description",
+]);
+
+// An object a caller can send nothing in: closed, naming no field, and with no other keyword that
+// could admit one. Any keyword not known to be harmless keeps it, so a caller still sends it.
+function holdsNothing(schema: JSONSchema): boolean {
+  return (
+    schema.type === "object" &&
+    schema.additionalProperties === false &&
+    isRecord(schema.properties) &&
+    Object.keys(schema.properties).length === 0 &&
+    Object.keys(schema).every((keyword) => SHAPELESS.has(keyword))
+  );
+}
+
+function callerInput(
+  input: JSONSchema,
+  bound: readonly string[],
+  operation: string,
+): JSONSchema {
+  try {
+    return bound.reduce(
+      (schema, path) => withoutBound(schema, path, path.split(".")),
+      input,
+    );
+  } catch (cause) {
+    throw new Error(
+      `Cannot describe the input of operation "${operation}": ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+  }
+}
+
+// What the contract is told beyond the schemas, both from the configuration. An operation's
+// description is written by whoever wrote the gateway; every other comment is a schema's own. An
+// operation's bound fields are the paths of its secure bindings, which a caller never sends.
 export interface ContractOptions {
   readonly descriptions?: Readonly<Record<string, string | undefined>>;
+  readonly bound?: Readonly<Record<string, readonly string[]>>;
 }
 
 export async function emitContract(
@@ -191,8 +282,11 @@ export async function emitContract(
       described === undefined ? {} : { description: described },
     );
 
+    const bound = Object.hasOwn(options.bound ?? {}, opName)
+      ? (options.bound?.[opName] ?? [])
+      : [];
     const input = typeOf(
-      opSchemas.input,
+      callerInput(opSchemas.input, bound, opName),
       ctx,
       `the input of operation "${opName}"`,
     );
@@ -220,7 +314,7 @@ export async function emitContract(
     'export type OperationResponse<TName extends OperationName> = Operations[TName]["response"];',
     "",
     "// One call as the gateway receives it. `secure` carries the caller token, which the gateway",
-    "// verifies, and whose claims an operation's secure bindings compare its input with.",
+    "// verifies, and whose claims set the fields an operation binds, which its input leaves out.",
     "export type GatewayRequest = {",
     "  readonly [TName in OperationName]: {",
     "    readonly operation: TName;",

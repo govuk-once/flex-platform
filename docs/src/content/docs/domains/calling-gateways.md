@@ -43,7 +43,9 @@ To test code that calls a gateway, set `FLEX_ENVIRONMENT`. Use the AWS SDK's own
 `AWS_ENDPOINT_URL_LAMBDA` variable to point the client at a stand-in for Lambda's API.
 
 The client has one function for each of the gateway's operations, and nothing else. Each function
-is named for its operation and takes the operation's input. An editor shows each function with the
+is named for its operation and takes the operation's input. Where the input can be an empty object,
+such as one whose every field the gateway [sets](/flex-platform/gateways/configuration/#secure-bindings),
+the call can leave it out, and the client sends `{}`. An editor shows each function with the
 description the configuration gives its operation. A call sends one
 [envelope](/flex-platform/gateways/overview/#a-request) and returns the gateway's response. The
 response is typed by the operation: it is either an error envelope or one of the operation's
@@ -54,7 +56,8 @@ because a retried invoke could repeat an upstream write, and deciding whether to
 the operation and the deadline. The client leaves the invoke's `LogType` unset, so it never asks for
 the end of the gateway's execution log.
 
-A call's second argument, its options, can carry a `signal` that stops the client waiting. A call that
+A call's second argument, its options, can carry a `signal` that stops the client waiting. A call
+that leaves its input out and passes options gives `undefined` for the input. A call that
 carries none still stops at the caller's deadline.
 
 ## The caller context
@@ -82,8 +85,8 @@ withCallerContext({ deadline, secure: { token } }, () => handler(context));
   its invocation.
 - `secure` is `{ token }`. The token is the [caller token](/flex-platform/frontdoor/caller-token/)
   from the request's `x-flex-secure` header, passed on unchanged. The gateway verifies it, and
-  compares an operation's [bound fields](/flex-platform/gateways/configuration/#secure-bindings)
-  with its claims. If `secure` is missing, the client sends no token. The gateway then refuses
+  sets an operation's [bound fields](/flex-platform/gateways/configuration/#secure-bindings)
+  from its claims, so the input leaves them out. If `secure` is missing, the client sends no token. The gateway then refuses
   every call with `UNAUTHENTICATED`, even for an operation with no bindings.
 
 If a call is made outside a caller context, the client refuses it before sending anything. It

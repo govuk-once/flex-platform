@@ -602,6 +602,159 @@ export const always = (response: PingResponse): string => response.meta.requestI
     }
   }, 60_000);
 
+  it("leaves out the fields the gateway sets from the caller token, and refuses a caller that sends one", async () => {
+    const bound: GatewaySchemas = {
+      operations: {
+        ping: {
+          input: {
+            type: "object",
+            properties: {
+              userId: { type: "string" },
+              payload: {
+                type: "object",
+                properties: {
+                  appId: { type: "string" },
+                  note: { type: "string" },
+                },
+                required: ["appId", "note"],
+                additionalProperties: false,
+              },
+            },
+            required: ["userId", "payload"],
+            additionalProperties: false,
+          },
+          outcomes: { ok: { type: "null" } },
+        },
+        whoAmI: {
+          input: {
+            type: "object",
+            properties: { userId: { type: "string" } },
+            required: ["userId"],
+            additionalProperties: false,
+          },
+          outcomes: { ok: { type: "null" } },
+        },
+        // A parent that holds nothing but the bound field is left out with it.
+        createUser: {
+          input: {
+            type: "object",
+            properties: {
+              payload: {
+                type: "object",
+                description: "The user",
+                properties: { appId: { type: "string" } },
+                required: ["appId"],
+                additionalProperties: false,
+              },
+            },
+            required: ["payload"],
+            additionalProperties: false,
+          },
+          outcomes: { ok: { type: "null" } },
+        },
+        // However deep.
+        subscribe: {
+          input: {
+            type: "object",
+            properties: {
+              payload: {
+                type: "object",
+                properties: {
+                  data: {
+                    type: "object",
+                    properties: { pushId: { type: "string" } },
+                    required: ["pushId"],
+                    additionalProperties: false,
+                  },
+                },
+                required: ["data"],
+                additionalProperties: false,
+              },
+            },
+            required: ["payload"],
+            additionalProperties: false,
+          },
+          outcomes: { ok: { type: "null" } },
+        },
+        // An open parent still admits fields of the caller's, so the caller still sends it.
+        keepsOpen: {
+          input: {
+            type: "object",
+            properties: {
+              payload: {
+                type: "object",
+                properties: { appId: { type: "string" } },
+                required: ["appId"],
+              },
+            },
+            required: ["payload"],
+            additionalProperties: false,
+          },
+          outcomes: { ok: { type: "null" } },
+        },
+      },
+    };
+    const dir = await mkdtemp(path.join(GENERATED_ROOT, "bound-"));
+    try {
+      await emitContract(GATEWAY_ID, bound, dir, {
+        bound: {
+          ping: ["userId", "payload.appId"],
+          whoAmI: ["userId"],
+          createUser: ["payload.appId"],
+          subscribe: ["payload.data.pushId"],
+          keepsOpen: ["payload.appId"],
+        },
+      });
+      const emitted = await readFile(path.join(dir, CONTRACT_MODULE), "utf-8");
+      expect(emitted).toContain(
+        "export type PingInput = { readonly payload: { readonly note: string } };",
+      );
+      expect(emitted).toContain(
+        "export type CreateUserInput = Record<string, never>;",
+      );
+      expect(emitted).toContain(
+        "export type SubscribeInput = Record<string, never>;",
+      );
+      expect(emitted).toMatch(
+        /export type KeepsOpenInput = \{\s+readonly payload:/,
+      );
+      expect(emitted).toContain(
+        "export type WhoAmIInput = Record<string, never>;",
+      );
+
+      const consumer = path.join(dir, "consumer.ts");
+      await writeFile(
+        consumer,
+        `
+import type { CreateUserInput, KeepsOpenInput, PingInput, WhoAmIInput } from "./${CONTRACT_MODULE}";
+
+export const ping: PingInput = { payload: { note: "hello" } };
+export const whoAmI: WhoAmIInput = {};
+export const createUser: CreateUserInput = {};
+export const keepsOpen: KeepsOpenInput = { payload: {} };
+
+// @ts-expect-error a parent that holds nothing else is left out with the bound field
+export const sendsParent: CreateUserInput = { payload: {} };
+
+// @ts-expect-error an open parent is still the caller's to send
+export const leavesOpen: KeepsOpenInput = {};
+
+// @ts-expect-error the gateway sets it
+export const sendsUser: PingInput = { userId: "someone", payload: { note: "hello" } };
+
+// @ts-expect-error the gateway sets it, however deep
+export const sendsApp: PingInput = { payload: { appId: "someone", note: "hello" } };
+
+// @ts-expect-error the gateway sets it, even where it is the only field
+export const sendsOnly: WhoAmIInput = { userId: "someone" };
+`,
+      );
+      expect(compile(consumer)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("offers no meta at all from a gateway that reports nothing", async () => {
     const consumer = path.join(outDir, "no-meta-consumer.ts");
     await writeFile(
@@ -789,6 +942,17 @@ describe("generation errors", () => {
 
     await expect(emitContract(GATEWAY_ID, bad, outDir)).rejects.toThrow(
       /get-user/,
+    );
+  });
+
+  it("refuses a bound field it cannot leave out of the input", async () => {
+    // Codegen's checks refuse such a binding first; this holds if they ever let one through.
+    await expect(
+      emitContract(GATEWAY_ID, schemas, outDir, {
+        bound: { createUser: ["payload.missing"] },
+      }),
+    ).rejects.toThrow(
+      'Cannot describe the input of operation "createUser": Cannot leave bound field "payload.missing" out of the contract',
     );
   });
 

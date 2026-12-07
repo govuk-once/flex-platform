@@ -27,7 +27,7 @@ import { type CompiledPath, compilePaths } from "./field-path.ts";
 import { createLogger, pickFields } from "./logging.ts";
 import { resolvePolicy } from "./policy.ts";
 import type { CompiledBinding } from "./secure.ts";
-import { checkSecureBindings, compileBindings } from "./secure.ts";
+import { compileBindings, fillSecureBindings } from "./secure.ts";
 
 export interface OperationValidators {
   readonly input: Validator;
@@ -61,8 +61,8 @@ export type DispatchStep =
   | "envelope"
   | "token"
   | "routing"
-  | "input"
   | "bindings"
+  | "input"
   | "deadline"
   | "execute"
   | "outcome"
@@ -300,18 +300,22 @@ export function createHandler<const TOps extends AnyOperations>(
         throw new GatewayError("OPERATION_NOT_FOUND", "Unknown operation");
       }
 
-      // Step 4: Validate input
+      // Step 4: Fill secure bindings, before validation, so the input is checked as it is sent
+      step = "bindings";
+      const input = fillSecureBindings(
+        op.secureBindings,
+        envelope.input,
+        caller.claims,
+      );
+
+      // Step 5: Validate input
       step = "input";
-      if (!passes(op.input, envelope.input)) {
+      if (!passes(op.input, input)) {
         throw new GatewayError(
           "INVALID_INPUT",
           formatValidationErrors(op.input.errors),
         );
       }
-
-      // Step 5: Check secure bindings
-      step = "bindings";
-      checkSecureBindings(op.secureBindings, envelope.input, caller.claims);
 
       // Step 6: Derive deadline
       step = "deadline";
@@ -334,11 +338,7 @@ export function createHandler<const TOps extends AnyOperations>(
         reported,
         logger.child({ operation: envelope.operation, ...traced() }),
       );
-      const result = await deps.execute(
-        ctx,
-        envelope.operation,
-        envelope.input,
-      );
+      const result = await deps.execute(ctx, envelope.operation, input);
 
       // Step 8: Validate outcome
       step = "outcome";
@@ -368,7 +368,7 @@ export function createHandler<const TOps extends AnyOperations>(
           ...traced(),
           outcome: result.outcome,
           ...health,
-          input: pickFields(envelope.input, op.logInput),
+          input: pickFields(input, op.logInput),
           output: pickFields(result.data, op.logOutput),
           ...meta,
         },

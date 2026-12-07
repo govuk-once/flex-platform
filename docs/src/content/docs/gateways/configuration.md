@@ -134,7 +134,7 @@ include sensitive values.
 
 ## Secure bindings
 
-A binding holds an input field to a claim of the
+A binding sets an input field to a claim of the
 [caller token](/flex-platform/frontdoor/caller-token/). The gateway has already verified the token
 by this step. Bindings keep a domain to its own caller's records. Any domain may call any gateway,
 so without a binding a domain could ask for any user.
@@ -153,14 +153,25 @@ The key is an exact dot path into the input. The value is a claim, one of `SECUR
 Bind `pairwiseId` and `service` wherever an upstream takes both, because an ID read in another
 service's namespace names someone else.
 
-Every claim is a string. Comparisons are strict, with no type conversion. If an input field is
-missing or does not match, the gateway answers with `SECURE_VALUE_MISMATCH`. The log names the path
-and the claim, never either value.
+A caller never sends a bound field. The [call contract](/flex-platform/codegen/call-contract/)
+leaves it out of the operation's input, and the gateway sets it from the claim before it validates
+the input. So a domain names nothing about its caller, and has no field in which to name someone
+else. If the input carries a bound field, even with the claim's own value, the gateway answers with
+`INVALID_INPUT`. The log names the path and the claim, never a value.
+
+A field on the path to a bound one, such as `payload` for `payload.appId`, is the caller's to send
+while it holds fields of the caller's own. If it holds nothing else, the contract leaves it out
+too, and the gateway creates it. So an operation whose every field is bound takes an empty input,
+which a domain can leave out of the call.
+
+Adding a binding to an operation takes a field out of its input, so a caller that sends it starts
+to fail. Codegen doesn't catch this, because the schemas don't change. See
+[what the comparison does not attempt](/flex-platform/gateways/compatibility/#what-the-comparison-does-not-attempt).
 
 Codegen refuses a binding to anything but a claim. It also refuses a binding of a field that the
-input schema doesn't declare as a required string, all the way down its path. A field that could be
-absent, or of another type, would refuse every call that leaves it out or sends it. The handler
-refuses malformed and wildcard paths when it is created.
+input schema doesn't declare as a required string, all the way down its path. Every claim is a
+string, and the call contract can only leave out a field that the schema declares by name. The
+handler refuses malformed and wildcard paths when it is created.
 
 Each operation that acts for a user binds the fields that name the user, or says why it can't. A
 field that holds the user's ID at another service can't be bound, because no claim vouches for it.
