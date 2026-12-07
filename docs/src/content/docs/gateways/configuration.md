@@ -171,7 +171,8 @@ to fail. Codegen doesn't catch this, because the schemas don't change. See
 Codegen refuses a binding to anything but a claim. It also refuses a binding of a field that the
 input schema doesn't declare as a required string, all the way down its path. Every claim is a
 string, and the call contract can only leave out a field that the schema declares by name. The
-handler refuses malformed and wildcard paths when it is created.
+handler refuses malformed and wildcard paths when it is created, and any path through
+`__proto__`, which no schema can declare.
 
 Each operation that acts for a user binds the fields that name the user, or says why it can't. A
 field that holds the user's ID at another service can't be bound, because no claim vouches for it.

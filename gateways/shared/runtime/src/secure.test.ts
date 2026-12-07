@@ -34,6 +34,15 @@ describe("compileBindings", () => {
     );
   });
 
+  it.each(["__proto__", "payload.__proto__", "__proto__.appId"])(
+    "rejects %j, which no schema can declare",
+    (path) => {
+      expect(() => compileBindings({ [path]: "pairwiseId" })).toThrow(
+        /must not name "__proto__"/,
+      );
+    },
+  );
+
   it("rejects a malformed path", () => {
     expect(() => compileBindings({ "a..b": "pairwiseId" })).toThrow(
       /Invalid field path/,
@@ -113,10 +122,10 @@ describe("fillSecureBindings", () => {
     }
   });
 
-  it("sets an own field, never an inherited one, whatever it is named", () => {
+  it("sets an own field, never an inherited one, under a name every object inherits", () => {
     const bindings = compileBindings({
-      ["__proto__"]: "pairwiseId",
-      "payload.constructor": "service",
+      constructor: "pairwiseId",
+      "payload.toString": "service",
     });
     const filled: unknown = fillSecureBindings(
       bindings,
@@ -125,11 +134,10 @@ describe("fillSecureBindings", () => {
     );
 
     assert.isObject(filled);
-    expect(Object.getPrototypeOf(filled)).toBe(Object.prototype);
-    expect(Object.getOwnPropertyDescriptor(filled, "__proto__")?.value).toBe(
+    expect(Object.getOwnPropertyDescriptor(filled, "constructor")?.value).toBe(
       "user-me",
     );
-    expect(filled).toMatchObject({ payload: { constructor: "app" } });
+    expect(filled).toMatchObject({ payload: { toString: "app" } });
   });
 
   it("never names the values in the error message", () => {

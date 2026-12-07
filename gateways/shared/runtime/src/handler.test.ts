@@ -523,6 +523,19 @@ describe("createHandler", () => {
       ).toThrow(/Invalid field path/);
     });
 
+    it("fails cold start on a binding to a field no schema can declare", () => {
+      expect(() =>
+        createHandler(
+          testConfig({
+            operations: {
+              ping: { secure: { "payload.__proto__": "pairwiseId" } },
+            },
+          }),
+          testDeps(),
+        ),
+      ).toThrow(/must not name "__proto__"/);
+    });
+
     it("fails cold start on a binding to a claim no token carries", () => {
       expect(() =>
         createHandler(

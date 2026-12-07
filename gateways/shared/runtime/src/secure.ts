@@ -15,6 +15,10 @@ export interface CompiledBinding {
 
 const CLAIMS: ReadonlySet<string> = new Set(SECURE_CLAIMS);
 
+// No schema can declare a field of this name, since codegen refuses it in every version. So a
+// binding to one is a configuration nothing checked, and would refuse every call.
+const UNUSABLE_NAME = "__proto__";
+
 export function compileBindings(
   secure: Readonly<Record<string, string>> | undefined,
 ): CompiledBinding[] {
@@ -26,6 +30,11 @@ export function compileBindings(
     if (compiled.wildcard) {
       throw new TypeError(
         `Secure binding path must not contain a wildcard: ${JSON.stringify(inputPath)}`,
+      );
+    }
+    if (compiled.segments.includes(UNUSABLE_NAME)) {
+      throw new TypeError(
+        `Secure binding path must not name "${UNUSABLE_NAME}": ${JSON.stringify(inputPath)}`,
       );
     }
     // The configuration's type holds it to a claim too, but a configuration written as plain
@@ -85,7 +94,7 @@ function setAt(
         `Input "${binding.inputPath}" is set from claim "${binding.claim}" by the gateway, and was sent`,
       );
     }
-    // A computed key defines an own property, even one named `__proto__`.
+    // A computed key defines an own property, whatever its name.
     return { ...record, [segment]: value };
   }
   const parent = Object.hasOwn(record, segment) ? record[segment] : {};
