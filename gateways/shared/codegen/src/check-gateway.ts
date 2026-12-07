@@ -6,13 +6,15 @@ import {
 } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
 
+import { scheduleProblems } from "./check-schedules.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
 import { ProblemsError } from "./problems-error.ts";
 
 // Everything that must hold before anything is emitted. A configuration and its schemas are
 // written separately, so they can disagree: an operation with no schemas, a schema for an
 // operation that no longer exists, an input field the requests have nowhere to put. Each is a
-// request that would fail in production, and each is visible here.
+// request that would fail in production, and each is visible here. A schedule is checked here
+// too, though no schema describes it, so one run reports every problem.
 
 export class GatewayCheckError extends ProblemsError {
   constructor(gatewayId: string, problems: readonly string[]) {
@@ -186,6 +188,7 @@ function neutralProblems(
     ...operationProblems(config, schemas),
     ...metaProblems(schemas),
     ...bindingProblems(config, schemas),
+    ...scheduleProblems(config),
   ];
 }
 

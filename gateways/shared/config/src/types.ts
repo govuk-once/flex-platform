@@ -1,4 +1,4 @@
-import type { SecureClaim } from "@repo/gateway-core";
+import type { ScheduleScript, SecureClaim } from "@repo/gateway-core";
 
 import type { DriverDefinition, HandlerOf, OperationFields } from "./driver.ts";
 
@@ -40,13 +40,43 @@ export type OperationConfig<D extends DriverDefinition = DriverDefinition> =
       readonly handler?: HandlerOf<D>;
     };
 
+type ScheduleFields = {
+  // What the schedule does, for whoever reads the schedule or one of its alarms.
+  readonly description: string;
+  // When it runs: `cron(minutes hours day-of-month month day-of-week year)`, in UTC.
+  readonly schedule: string;
+  // How long one run may take: a whole number of seconds, and 15m at most.
+  readonly timeout?: string;
+};
+
+// A script that runs on a schedule, in a function of its own beside the gateway's. `secret` is
+// what it may do with the gateway's secret, and leaving it out grants nothing. The script says
+// which access it was written for by the context it takes, and the two must be the same: one
+// written to write fails here in an entry that grants "read", and one written to read fails in an
+// entry that grants "read-write". So the configuration, where access is reviewed, says it in
+// full. `run` is a property, not a method, so that its parameter is checked strictly.
+export type ScheduleConfig = ScheduleFields &
+  (
+    | { readonly secret?: never; readonly run: ScheduleScript<"none"> }
+    | { readonly secret: "read"; readonly run: ScheduleScript<"read"> }
+    | {
+        readonly secret: "read-write";
+        readonly run: ScheduleScript<"read-write">;
+      }
+  );
+
+export type AnySchedules = Readonly<Record<string, ScheduleConfig>>;
+
 export interface GatewayConfig<
   TDriver extends DriverDefinition,
   TOps extends Readonly<Record<string, OperationConfig<TDriver>>>,
+  TSchedules extends AnySchedules = AnySchedules,
 > {
   readonly id: string;
   readonly description?: string;
   readonly driver: TDriver;
   readonly policy?: PolicyConfig;
   readonly operations: TOps;
+  // Scripts that run on a schedule, by name.
+  readonly schedules?: TSchedules;
 }

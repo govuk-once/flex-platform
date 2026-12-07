@@ -3,6 +3,10 @@ import type {
   ExecuteFn,
   GatewaySchemas,
   OperationHandler,
+  ScheduleContext,
+  ScheduleScript,
+  SecretChanges,
+  SecretObject,
   SecretProvider,
 } from "@repo/gateway-core";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -380,5 +384,213 @@ describe("driver contract types", () => {
       createExecutor: () => execute,
     };
     expectTypeOf(synchronous).not.toExtend<StubDriver>();
+  });
+});
+
+describe("schedules", () => {
+  const NIGHTLY = "cron(0 3 * * ? *)";
+  const operations = { op: { upstream: "GET /op" } } as const;
+
+  // Scripts as a gateway writes them: each says the access it was written for by its context.
+  const tidy = (ctx: ScheduleContext<"none">) => {
+    ctx.log.info("tidied");
+    return Promise.resolve();
+  };
+  const check = async (ctx: ScheduleContext<"read">) => {
+    await ctx.secret.read();
+  };
+  const rotate = async (ctx: ScheduleContext<"read-write">) => {
+    await ctx.secret.update({ password: "SYNTHETIC" });
+  };
+
+  it("keeps the schedules' names literal, and each entry as written", () => {
+    const gw = defineGateway({
+      id: "test",
+      driver: stubDriver(),
+      operations,
+      schedules: {
+        tidy: { description: "Tidies", schedule: NIGHTLY, run: tidy },
+        check: {
+          description: "Checks",
+          schedule: NIGHTLY,
+          secret: "read",
+          run: check,
+        },
+        rotate: {
+          description: "Rotates",
+          schedule: NIGHTLY,
+          timeout: "90s",
+          secret: "read-write",
+          run: rotate,
+        },
+      },
+    });
+
+    expectTypeOf<keyof NonNullable<typeof gw.schedules>>().toEqualTypeOf<
+      "tidy" | "check" | "rotate"
+    >();
+    expect(gw.schedules?.rotate).toEqual({
+      description: "Rotates",
+      schedule: NIGHTLY,
+      timeout: "90s",
+      secret: "read-write",
+      run: rotate,
+    });
+  });
+
+  it("declares no schedule's name for a gateway with none", () => {
+    const gw = defineGateway({ id: "test", driver: stubDriver(), operations });
+
+    expectTypeOf<
+      keyof NonNullable<typeof gw.schedules>
+    >().toEqualTypeOf<never>();
+    expect(gw.schedules).toBeUndefined();
+  });
+
+  it("types a script written in the entry by the access the entry grants", () => {
+    const gw = defineGateway({
+      id: "test",
+      driver: stubDriver(),
+      operations,
+      schedules: {
+        tidy: {
+          description: "Tidies",
+          schedule: NIGHTLY,
+          run: (ctx) => {
+            expectTypeOf(ctx).toEqualTypeOf<ScheduleContext<"none">>();
+            return Promise.resolve();
+          },
+        },
+        rotate: {
+          description: "Rotates",
+          schedule: NIGHTLY,
+          secret: "read-write",
+          run: (ctx) => {
+            expectTypeOf(ctx).toEqualTypeOf<ScheduleContext<"read-write">>();
+            return Promise.resolve();
+          },
+        },
+      },
+    });
+    expect(Object.keys(gw.schedules ?? {})).toEqual(["tidy", "rotate"]);
+  });
+
+  it("holds an entry's access to the access its script was written for", () => {
+    const gw = defineGateway({
+      id: "test",
+      driver: stubDriver(),
+      operations,
+      schedules: {
+        // @ts-expect-error a script written to write, where the entry grants a read
+        writesWhereRead: {
+          description: "d",
+          schedule: NIGHTLY,
+          secret: "read",
+          run: rotate,
+        },
+        // @ts-expect-error a script written to read, where the entry grants a write
+        readsWhereWrite: {
+          description: "d",
+          schedule: NIGHTLY,
+          secret: "read-write",
+          run: check,
+        },
+        // @ts-expect-error a script written to read, where the entry grants nothing
+        readsWhereNone: { description: "d", schedule: NIGHTLY, run: check },
+        // @ts-expect-error a script written for no access, where the entry grants a read
+        noneWhereRead: {
+          description: "d",
+          schedule: NIGHTLY,
+          secret: "read",
+          run: tidy,
+        },
+      },
+    });
+    // Nothing refuses these when the configuration is defined, so the type error is the
+    // protection here. What a run is given follows the entry, whatever its script expected.
+    expect(Object.keys(gw.schedules ?? {})).toHaveLength(4);
+  });
+
+  it("requires a description, and rejects a misspelled field", () => {
+    const gw = defineGateway({
+      id: "test",
+      driver: stubDriver(),
+      operations,
+      schedules: {
+        // @ts-expect-error a schedule says what it does
+        silent: { schedule: NIGHTLY, run: tidy },
+        typo: {
+          description: "d",
+          schedule: NIGHTLY,
+          run: tidy,
+          // @ts-expect-error `tiemout` is not a schedule's field
+          tiemout: "30s",
+        },
+      },
+    });
+    expect(gw.schedules?.typo).toHaveProperty("tiemout", "30s");
+  });
+
+  it("is a configuration the runtime and a driver's factory can take", () => {
+    const gw = defineGateway({
+      id: "test",
+      driver: stubDriver(),
+      operations,
+      schedules: {
+        rotate: {
+          description: "Rotates",
+          schedule: NIGHTLY,
+          secret: "read-write",
+          run: rotate,
+        },
+      },
+    });
+
+    expectTypeOf(gw).toExtend<
+      GatewayConfig<DriverDefinition, AnyOperations<DriverDefinition>>
+    >();
+    expect(gw.schedules?.rotate.secret).toBe("read-write");
+  });
+
+  it("gives a script the secret only where its access reaches it", async () => {
+    type Members<TAccess extends "none" | "read" | "read-write"> =
+      keyof ScheduleContext<TAccess>;
+    expectTypeOf<Members<"none">>().toEqualTypeOf<
+      "access" | "signal" | "log" | "fetch" | "target"
+    >();
+    expectTypeOf<Members<"read">>().toEqualTypeOf<Members<"none"> | "secret">();
+    expectTypeOf<
+      keyof ScheduleContext<"read">["secret"]
+    >().toEqualTypeOf<"read">();
+    expectTypeOf<keyof ScheduleContext<"read-write">["secret"]>().toEqualTypeOf<
+      "read" | "update"
+    >();
+    expectTypeOf<ScheduleContext<"none">["target"]>().toEqualTypeOf<string>();
+    expectTypeOf<
+      ScheduleContext<"none">["log"]
+    >().toEqualTypeOf<DriverLogger>();
+    expectTypeOf(rotate).toExtend<ScheduleScript<"read-write">>();
+    expectTypeOf(rotate).not.toExtend<ScheduleScript<"read">>();
+    expectTypeOf(check).not.toExtend<ScheduleScript<"read-write">>();
+
+    // What the runtime does with an entry: it builds the context the entry grants, and calls.
+    const changes: SecretChanges[] = [];
+    const stored: SecretObject = { password: "SYNTHETIC_OLD" };
+    await rotate({
+      access: "read-write",
+      signal: new AbortController().signal,
+      log: { info: () => undefined, warn: () => undefined },
+      fetch: () => Promise.reject(new Error("the test reaches no network")),
+      target: "https://credentials.upstream.example",
+      secret: {
+        read: () => Promise.resolve(stored),
+        update: (given) => {
+          changes.push(given);
+          return Promise.resolve();
+        },
+      },
+    });
+
+    expect(changes).toEqual([{ password: "SYNTHETIC" }]);
   });
 });

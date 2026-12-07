@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseDuration } from "./duration.ts";
+import { parseDuration } from "./parse-duration.ts";
 
 describe("parseDuration", () => {
   it("parses seconds", () => {

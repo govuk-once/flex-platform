@@ -55,6 +55,28 @@ Codegen always rejects a schema with asynchronous validation, because the dispat
 synchronously. The dispatcher counts only `true` as a pass. So it would refuse every value given
 to a validator that answered with a promise.
 
+### Schedules
+
+A gateway that declares [schedules](/flex-platform/gateways/configuration/#schedules) is held to
+these too, and they are reported with the rest:
+
+- A schedule's name must be letters and digits, starting with a lowercase letter, and 24
+  characters at most.
+- No two names may differ only by case.
+- `description` must be a string of 1 to 512 characters. That is EventBridge Scheduler's limit on a
+  schedule's description.
+- `schedule` must be a cron expression in the
+  [accepted subset](/flex-platform/gateways/configuration/#when-a-schedule-runs), with every
+  number in its field's range.
+- `timeout`, if given, must be a duration of a whole number of seconds, from 1 second to 15
+  minutes. That is the longest a Lambda function runs.
+- `secret`, if given, must be `"read"` or `"read-write"`. Leaving it out is the only way to grant
+  no access.
+- `run` must be a function.
+
+The type checker finds most of these first. Codegen repeats them because a configuration can be
+loaded without being typechecked, and the name, the expression and the lengths have no type.
+
 ## While writing
 
 The [call contract](/flex-platform/codegen/call-contract/) gives each shared definition a type of
