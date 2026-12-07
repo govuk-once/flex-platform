@@ -87,7 +87,7 @@ share it.
 
 A domain passes the token as the envelope's `secure.token`, through the
 [gateway client](/flex-platform/domains/calling-gateways/#the-caller-context). The domain SDK reads
-`pairwiseId` and `pushId` from it for a [handler](/flex-platform/domains/handlers/#the-handlers-context),
+`pairwiseId` and `pushId` from it, only to [redact](/flex-platform/domains/logging/#redaction) them,
 and [doesn't verify it](/flex-platform/domains/requests/#why-the-caller-comes-first). The gateway verifies it as the second step of
 [a request](/flex-platform/gateways/overview/#a-request), before it routes the call. So a caller
 without a valid token learns nothing of the gateway's operations.

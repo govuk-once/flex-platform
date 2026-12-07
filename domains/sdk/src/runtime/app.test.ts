@@ -140,7 +140,7 @@ describe("createApp", () => {
     expect(response.headers.get("content-type")).toBeNull();
   });
 
-  it("gives the handler its declared parts, the caller, a signal and a log, and runs it in the caller's context", async () => {
+  it("gives the handler its declared parts, a signal and a log, and runs it in the caller's context", async () => {
     const handler = vi.fn((_context: Record<string, unknown>) => ({
       status: 204,
     }));
@@ -166,15 +166,11 @@ describe("createApp", () => {
     assert.isDefined(context);
 
     expect(sortedNames(Object.keys(context))).toEqual([
-      "caller",
       "log",
       "params",
       "signal",
     ]);
-    expect(context).toMatchObject({
-      params: { id: "1" },
-      caller: { pairwiseId: "user-a", pushId: "push-a" },
-    });
+    expect(context).toMatchObject({ params: { id: "1" } });
 
     const [[callerContext] = []] = vi.mocked(callerModule.withCallerContext)
       .mock.calls;
@@ -926,15 +922,18 @@ describe("createApp", () => {
 
   describe("logging", () => {
     it("writes a handler's own lines with the request's trace ID and route, and the caller's IDs redacted", async () => {
+      // As a handler would come by them: in what a gateway answered.
+      const caller = { pairwiseId: "user-a", pushId: "push-a" };
       const client = createTestClient(
         domainWithHandler(
-          ({ log, caller }: { log: Logger; caller: object }) => {
+          ({ log }: { log: Logger }) => {
             log.error({ todo: TODO, caller }, "handler line");
 
             return { status: 204 };
           },
           { 204: null },
         ),
+        { caller },
       );
 
       await client.fetch(

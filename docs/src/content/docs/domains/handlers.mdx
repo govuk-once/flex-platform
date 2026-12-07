@@ -50,12 +50,14 @@ schema outputs it. It also passes:
 
 | Field | What it is |
 |---|---|
-| `caller` | `{ pairwiseId, pushId }`, read from the [caller token](/flex-platform/frontdoor/caller-token/). Each is a string wherever a string is taken, branded so one can't stand in for the other |
 | `signal` | An `AbortSignal` that aborts when the [deadline](/flex-platform/domains/lambda-handler/#the-deadline) passes |
 | `log` | A logger for the handler's own [log lines](/flex-platform/domains/logging/#a-handlers-own-lines) |
 
-The SDK exports the types `Caller`, `PairwiseId`, `PushId` and `RequestContext`, for code a handler
-passes these to.
+The SDK exports the type `RequestContext`, for code a handler passes these to.
+
+A handler is given nothing of its caller. A gateway sets the caller's IDs on each call from the
+[caller token](/flex-platform/frontdoor/caller-token/), which the SDK passes on, so a domain never
+names whom a call is for. See [Secure bindings](/flex-platform/gateways/configuration/#secure-bindings).
 
 ## What a handler returns
 

@@ -1,7 +1,6 @@
 import type { Logger } from "pino";
 import type { input, output, ZodType } from "zod";
 
-import type { PairwiseId, PushId } from "./caller.ts";
 import type { ServerErrorStatusCode } from "./http.ts";
 import type { RegisteredRouteKey, RegisteredRoutes } from "./register.ts";
 import type { ResponsesOf, StatusCodesOf } from "./types.ts";
@@ -37,17 +36,8 @@ interface ServerErrorResult {
   readonly body?: never;
 }
 
-/** Who the request is from, as the caller token names them. */
-export interface Caller {
-  /** The caller's ID for this service. */
-  readonly pairwiseId: PairwiseId;
-  /** The ID the caller's notifications are sent under. */
-  readonly pushId: PushId;
-}
-
 /** What every handler is called with, whatever its route declares. */
 export interface RequestContext {
-  readonly caller: Caller;
   readonly log: Logger;
   /** Aborts when the request's deadline passes. Pass it to anything that can be stopped. */
   readonly signal: AbortSignal;
