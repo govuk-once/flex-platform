@@ -1,34 +1,21 @@
-// The bundle's version when the workflow names none: the `version` in `package.json`. The
-// platform records the bundle under it, and it names that one bundle for good, so it changes
-// whenever the bundle's bytes do.
+// The bundle's version: what the `version` file beside the bundle holds, which `flex build` writes
+// with it. The platform records the bundle under it, and it names that one bundle for good, so it
+// changes whenever the bundle's bytes do.
 
-import { field } from "./api.js";
 import { isBundleVersion } from "./rules.js";
 
 /**
- * The version a `package.json` holds, given the file's text.
+ * The version a `version` file holds, given the file's text.
  *
- * @param {string} packageJson
+ * @param {string} text
  * @returns {string}
  */
-export function bundleVersion(packageJson) {
-  const version = field(parsed(packageJson), "version");
-  if (typeof version !== "string" || !isBundleVersion(version)) {
+export function bundleVersion(text) {
+  const version = text.trim();
+  if (!isBundleVersion(version)) {
     throw new Error(
-      "package.json's version must be MAJOR.MINOR.PATCH, such as 1.4.2, and nothing more",
+      "The version beside the bundle must be MAJOR.MINOR.PATCH, such as 1.4.2, and nothing more. `flex build` writes it",
     );
   }
   return version;
-}
-
-/**
- * @param {string} text
- * @returns {unknown}
- */
-function parsed(text) {
-  try {
-    return /** @type {unknown} */ (JSON.parse(text));
-  } catch {
-    return undefined;
-  }
 }

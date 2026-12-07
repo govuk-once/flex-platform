@@ -40,6 +40,9 @@ export const OUTPUTS = /** @type {const} */ ([
 
 const ASK_EVERY_MS = 5000;
 
+// Beside the bundle, where `flex build` writes the version it built.
+const VERSION_FILE = "version";
+
 // A commit, in full. A branch or a tag can be moved to other code, and a job that runs this
 // action can release the domain.
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -76,19 +79,18 @@ async function release(io) {
   }
   const inputs = readInputs(env);
   const workspace = env.GITHUB_WORKSPACE ?? ".";
-  const version =
-    inputs.version ??
-    bundleVersion(
-      read(
-        io,
-        path.resolve(workspace, "package.json"),
-        "The workspace has no package.json to read the version from. Check the repository out before this step, or name the version with `version`",
-      ).toString("utf8"),
-    );
+  const bundlePath = path.resolve(workspace, inputs.bundle);
   const bundle = read(
     io,
-    path.resolve(workspace, inputs.bundle),
+    bundlePath,
     "The workspace has no bundle at the path `bundle` names. Build it before this step, with `flex build`",
+  );
+  const version = bundleVersion(
+    read(
+      io,
+      path.join(path.dirname(bundlePath), VERSION_FILE),
+      "The bundle has no `version` file beside it. Build both before this step, with `flex build`",
+    ).toString("utf8"),
   );
 
   const network = io.fetch !== undefined && { fetch: io.fetch };

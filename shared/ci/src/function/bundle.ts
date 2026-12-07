@@ -1,7 +1,7 @@
 // What a pipeline says of the bundle it is about to upload, or asks to release.
 
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
-import { isBundleVersion } from "@repo/shared-release";
+import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
 import type { FunctionUrlEvent } from "./types.ts";
 
