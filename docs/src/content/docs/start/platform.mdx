@@ -36,7 +36,7 @@ through.
 | Caller token | Lambda@Edge signs who each request is for; gateways verify it before they act | <Badge text="Built" variant="success" /> |
 | Routing and signing | Lambda@Edge routing each request to its domain and signing it | <Badge text="Built" variant="success" /> |
 | Sealing keys | The keys an external system encrypts a value to, so it passes through the app unread, rotated, with the public key published at `/.well-known/jwks.json` | <Badge text="Built" variant="success" /> |
-| Unsealing | Decrypting a sealed value | <Badge text="Planned" variant="caution" /> |
+| Unsealing | Lambda@Edge decrypts a sealed value and sends it to the one domain it was sealed for | <Badge text="Built" variant="success" /> |
 
 | Domains   | What it is                                              | Status                                     |
 | --------- | ------------------------------------------------------- | ------------------------------------------ |
@@ -46,6 +46,7 @@ through.
 | SDK OpenAPI document | Building a domain's OpenAPI document from its configuration, with `flex build` | <Badge text="Built" variant="success" /> |
 | SDK serving | Building the domain's function with `flex build`, its handler, its deadline, and `console` output | <Badge text="Built" variant="success" /> |
 | SDK examples | Example domains built on the SDK | <Badge text="Planned" variant="caution" /> |
+| SDK unsealed value | Giving a handler the value the Frontdoor unsealed for its domain | <Badge text="Planned" variant="caution" /> |
 | Release | Uploading a domain's code through the pipeline API, and releasing it to an environment that publishes | <Badge text="Built" variant="success" /> |
 | Promotion | Taking released code on to the next environment | <Badge text="Planned" variant="caution" /> |
 | Metadata | An endpoint for a domain's metadata uploads, such as its OpenAPI document, to which the platform adds what it applies to every domain, and an endpoint in the Frontdoor to read the published documents | <Badge text="Planned" variant="caution" /> |
@@ -65,8 +66,9 @@ through.
 
 1. The GOV.UK app sends a request to the platform's domain name. CloudFront receives it.
 2. The CloudFront Function checks the request's structure.
-3. Lambda@Edge authenticates the request and chooses the domain from the segment after `/app`. It
-   signs the request with SigV4 and forwards it to that domain's API Gateway.
+3. Lambda@Edge authenticates the request and chooses the domain from the segment after `/app`. If
+   the request carries a sealed value, it unseals it for that domain. It signs the request with
+   SigV4 and forwards it to that domain's API Gateway.
 4. API Gateway checks the signature, and passes the request to the domain's Lambda function. There,
    the [domain SDK](/flex-platform/domains/requests/) reads the caller, finds the route, validates the
    input and calls the route's handler.

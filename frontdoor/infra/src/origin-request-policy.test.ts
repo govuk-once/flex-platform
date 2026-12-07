@@ -14,8 +14,16 @@ describe("EdgeOriginRequestPolicy", () => {
     );
 
     expect(needed.length).toBeGreaterThan(0);
+    expect(needed).toContain("x-flex-unsealed");
     for (const name of needed) {
       expect(FORWARDED_HEADERS, name).toContain(name);
     }
+  });
+
+  // Lambda@Edge sees only the viewer headers the policy names, so one it left out would never be
+  // unsealed.
+  it("names the sealed value's header, so Lambda@Edge is given it", () => {
+    expect(FORWARDED_HEADERS).toContain("x-flex-sealed");
+    expect(HEADERS_SET_BY_FUNCTION).not.toContain("x-flex-sealed");
   });
 });

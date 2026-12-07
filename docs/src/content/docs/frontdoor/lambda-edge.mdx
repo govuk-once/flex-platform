@@ -1,6 +1,6 @@
 ---
 title: Lambda@Edge
-description: The Frontdoor's function that verifies each request's Cognito access token, routes it to its domain, signs the caller token and signs the request.
+description: The Frontdoor's function that verifies each request's Cognito access token, routes it to its domain, signs the caller token, unseals a sealed value and signs the request.
 ---
 
 import { Badge } from "@astrojs/starlight/components";
@@ -8,9 +8,10 @@ import { Badge } from "@astrojs/starlight/components";
 import RoutingDiagram from "../../../components/RoutingDiagram.astro";
 
 **Lambda@Edge** verifies the caller's Amazon Cognito access token. It then [routes](#routing) the
-request to its domain, signs the [caller token](#the-caller-token), and [signs](#signing) the
-request. If any of that fails, the edge answers the request itself, and the request never reaches
-a domain. The code is in `frontdoor/origin-request`.
+request to its domain, signs the [caller token](#the-caller-token), [unseals](#unsealing) a sealed
+value if the request carries one, and [signs](#signing) the request. If any of that fails, the
+edge answers the request itself, and the request never reaches a domain. The code is in
+`frontdoor/origin-request`.
 
 ## Where it runs
 
@@ -27,7 +28,8 @@ behaviour can't have both kinds of function on its viewer events.
 The origin request policy decides what Lambda@Edge, and later the origin, sees of the request. It
 forwards:
 
-- the `authorization`, `content-type`, `accept`, `x-correlation-id` and `x-flex-secure` headers;
+- the `authorization`, `content-type`, `accept`, `x-correlation-id`, `x-flex-secure`,
+  `x-flex-sealed` and `x-flex-unsealed` headers;
 - every query string;
 - no cookies.
 
@@ -38,9 +40,13 @@ The policy also has to name every header Lambda@Edge sets, other than `Host` and
 signing headers. Unless the policy names a header a function adds, CloudFront forwards it only
 some of the time. This isn't documented. A probe on 15 October 2026 saw unnamed headers arrive at
 the origin about half the time, from one version of the function, in one region, through one edge
-location. `x-flex-secure` is in the policy for that reason alone, since the CloudFront Function
-removes a caller's copy before Lambda@Edge runs. A test in `frontdoor/infra` fails if a header the
-function sets is missing from the policy. Otherwise the request would fail only some of the time.
+location. `x-flex-secure` and `x-flex-unsealed` are in the policy for that reason alone, since
+the CloudFront Function removes a caller's copy of each before Lambda@Edge runs. A test in
+`frontdoor/infra` fails if a header the function sets is missing from the policy. Otherwise the
+request would fail only some of the time.
+
+`x-flex-sealed` is in the policy so that Lambda@Edge is given it. Lambda@Edge removes it from
+every request it forwards.
 
 ## Verifying the token
 
@@ -102,9 +108,11 @@ shape, with `x-rejected-by: lambda-edge`:
   caller without one learns nothing about which domains exist.
 - If it can't sign a verified request's query, it answers with a 400,
   `{"message":"Bad request","type":"client_error"}`. See [signing](#signing).
+- If it won't unseal a verified request's sealed value, it answers with the same 400, whatever the
+  reason. See [unsealing](#unsealing).
 - Anything else gets a 500, `{"message":"Internal server error","type":"server_error"}`. Causes
-  include keys that can't be fetched, credentials that aren't there, a body CloudFront truncated,
-  or a result CloudFront would refuse.
+  include keys that can't be fetched or read, credentials that aren't there, a body CloudFront
+  truncated, or a result CloudFront would refuse.
 
 The request fails closed, and nothing unsigned is forwarded. Lambda@Edge catches and answers every
 error, so the runtime never prints an error's text, which can quote a claim.
@@ -116,12 +124,13 @@ names the outcome, such as `origin_request_forwarded`, `origin_request_route_unk
 `origin_request_token_expired`. It holds a fixed reason code, the trace ID and CloudFront's request
 ID.
 
-- `origin_request_forwarded` names the domain, as the config names it. No line holds the caller's
-  path.
+- `origin_request_forwarded` names the domain, as the config names it, and says whether the
+  request carries an [unsealed value](/flex-platform/frontdoor/sealing-keys/#logs). No line holds
+  the caller's path.
 - A failure is `origin_request_failed`, logged as its source locations only, as
   [a gateway logs an error](/flex-platform/gateways/responses/#what-reaches-a-log).
-- No line holds the token, its claims, or a library's error text, and the package's tests check
-  this.
+- No line holds the token, its claims, a sealed or unsealed value, or a library's error text, and
+  the package's tests check this.
 
 The trace ID is the one the CloudFront Function set as `x-correlation-id`. Lambda@Edge accepts it
 only if its last 24 digits match this request's ID. Otherwise Lambda@Edge derives it the same way.
@@ -132,7 +141,8 @@ Each copy of the function writes in the region it ran in, and only eu-west-2 kee
 ## The function
 
 Lambda@Edge has no environment variables. So `buildOriginRequestFunction` bakes an environment's
-trusted issuers and routing map into the bundle. It refuses a route that isn't a domain name and a
+trusted issuers, its routing map and the names of the tables and the secret it reads into the
+bundle. It refuses a route that isn't a domain name and a
 DNS host. The bundle is one CommonJS file, `index.js` with the handler `index.handler`, holding
 every dependency. It isn't minified, so a logged source location points at readable code, under a
 comment naming its source file. The package's tests run the bundle in a fresh Node.js process
@@ -167,7 +177,7 @@ The function runs as `frontdoor-<environment>-edge`. Everything it may do is in 
   [the caller token](/flex-platform/frontdoor/caller-token/#signing).
 - **Read the sealing keys.** It may scan the sealing private keys table, and decrypt with the
   sealing keys' KMS key, found by its alias, only with the sealing keys' encryption context. See
-  [the sealing keys](/flex-platform/frontdoor/sealing-keys/#keys).
+  [the keys at the edge](/flex-platform/frontdoor/sealing-keys/#the-keys-at-the-edge).
 - **Read the [push ID's secret](/flex-platform/frontdoor/caller-token/#the-push-id).**
 
 ## Routing
@@ -208,6 +218,7 @@ The signature covers:
 - the method, and the path and query;
 - the body's SHA-256 hash;
 - `Host` and `x-flex-secure`;
+- `x-flex-unsealed`, on a request that has it;
 - `Accept`, `Content-Type` and `x-correlation-id`, where each appears once.
 
 It covers no other header, because CloudFront adds and changes some, such as `Via` and
@@ -257,3 +268,24 @@ CloudFront Function has already removed any copy a caller sent.
 
 If Lambda@Edge has no key to sign with, or no secret to derive the push ID with, it answers with
 the 500. Nothing is forwarded without the token.
+
+## Unsealing
+
+A request may carry one [sealed value](/flex-platform/frontdoor/sealing-keys/#sealing-a-value), as
+`x-flex-sealed`. Lambda@Edge decrypts it and sends the value to the domain it was sealed for, as
+`x-flex-unsealed`. See [unsealing](/flex-platform/frontdoor/sealing-keys/#unsealing) for the
+checks, the keys and what a domain receives.
+
+- **A request with no sealed value is handled as any other.** Lambda@Edge reads no sealing key for
+  it.
+- **Lambda@Edge checks a sealed value after the route is found.** It applies the CloudFront
+  Function's check of the value's form again, holds the protected header to its rules, and refuses
+  a value sealed for another domain. None of that needs a key.
+- **It then unseals while it signs the caller token.** It reads the sealing private keys, and
+  decrypts with the key the value names.
+- **It removes `x-flex-sealed`, and any `x-flex-unsealed` it was given, from every request it
+  forwards.** It sets `x-flex-unsealed` only to a value it unsealed, before it signs the request.
+
+A sealed value it [refuses](/flex-platform/frontdoor/sealing-keys/#when-a-value-is-refused) gets
+the 400, logged as `origin_request_sealed_rejected` with the reason. If it can't read the sealing
+keys, that request gets the 500, and the next sealed value reads them again.

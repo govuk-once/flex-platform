@@ -123,6 +123,10 @@ export class OriginRequestFunction extends Construct {
       environment,
       CALLER_TOKEN_KIND,
     );
+    const sealingPrivateKeysTable = privateKeysTableName(
+      environment,
+      SEALING_KIND,
+    );
     const anyKmsKey = stack.formatArn({
       service: "kms",
       region: SIGNING_KEY_REGION,
@@ -224,6 +228,7 @@ export class OriginRequestFunction extends Construct {
           routes: props.routes,
           callerTokenAudience: callerTokenAudience(environment),
           privateKeysTable,
+          sealingPrivateKeysTable,
           pushIdSecret: pushIdSecretName(environment),
         }),
       ),

@@ -22,9 +22,9 @@ The function runs these steps in order:
    one to be sampled. The edge records no X-Ray span, and the X-Ray trace starts at API Gateway
    ([why](/flex-platform/frontdoor/lambda-edge/#signing)).
 2. **Removes every `x-flex-` header** the caller sent but `x-flex-sealed`. Only the platform sets
-   the others. `x-flex-sealed` holds a [sealed value](/flex-platform/frontdoor/sealing-keys/),
-   which the app sends on and step 7 checks. Unsealing is planned, and until then the header goes
-   no further than this function.
+   the others. `x-flex-sealed` holds a
+   [sealed value](/flex-platform/frontdoor/sealing-keys/#sealing-a-value), which the app sends on
+   and step 7 checks.
 3. **Checks the method.** `GET`, `POST`, `PUT`, `PATCH` and `DELETE` pass. The function answers
    anything else, `HEAD` and `OPTIONS` included, with a 405 and an `Allow` header. This check
    comes first because its answer says nothing about the caller or the paths.
@@ -58,10 +58,12 @@ The function runs these steps in order:
    must appear once, and hold at most 4,096 characters in five base64url parts with dots between,
    each written as an encoder writes it, with no padding. The function answers anything else with
    a 400. It checks nothing else about the value.
+   [Lambda@Edge](/flex-platform/frontdoor/sealing-keys/#when-a-value-is-refused) holds the keys.
 
 The function can't see a body, only the headers that announce one.
 [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#checking-the-request) can see the body. It
-checks the method, the path and the body's content type again before it signs.
+checks the method, the path, the body's content type and a sealed value's form again before it
+signs.
 
 CloudFront presents a repeated header with its first value in `value`, and every value in
 `multiValue`. The function reads `value`, so every header it reads must appear once. Otherwise a
