@@ -114,6 +114,16 @@ A failure during initialisation happens outside the handler, so it returns no ga
 envelope. A secret that turns out invalid on a read after startup fails the affected call as
 `INTERNAL` instead.
 
+## A schedule's function
+
+A schedule's handler reads its own variables as the function starts, plus `AWS_REGION`, which
+Lambda sets. See [a run](/flex-platform/gateways/schedules/#a-run).
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `FLEX_SCHEDULE_TARGET` | Yes | The schedule's own address, handed to its script as `target`. It may be the same address as the gateway's upstream. The handler never reads `FLEX_UPSTREAM_TARGET` |
+| `FLEX_UPSTREAM_SECRET_ARN` | Only where the entry grants access to the secret | The gateway's secret, the same one the gateway reads. It must be in the function's region. Without access, the handler doesn't read it |
+
 ## A domain's function
 
 The platform sets one variable on a domain's function. Lambda sets the other that the platform's code

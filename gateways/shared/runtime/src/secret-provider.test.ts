@@ -143,7 +143,7 @@ describe("createSecretProvider", () => {
         REGION,
       ),
     ).toThrow(
-      "Secret provider needs a secret in the gateway's region, eu-west-2, not eu-west-1; replicate it there",
+      "Gateway secret needs to be in the gateway's region, eu-west-2, not eu-west-1; replicate it there",
     );
     expect(send).not.toHaveBeenCalled();
   });

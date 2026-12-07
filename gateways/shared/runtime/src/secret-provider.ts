@@ -39,6 +39,22 @@ export function asSecretObject(value: unknown): SecretObject {
   return value;
 }
 
+// The region of the secret the ARN names, which must be the gateway's own. Refused as the gateway
+// starts, rather than timing out on the first read.
+export function secretRegion(arn: string, gatewayRegion: string): string {
+  const region =
+    typeof arn === "string" ? SECRET_ARN.exec(arn)?.[1] : undefined;
+  if (region === undefined) {
+    throw new TypeError("Gateway secret needs a Secrets Manager secret ARN");
+  }
+  if (region !== gatewayRegion) {
+    throw new TypeError(
+      `Gateway secret needs to be in the gateway's region, ${gatewayRegion}, not ${region}; replicate it there`,
+    );
+  }
+  return region;
+}
+
 // One Powertools SecretsProvider per gateway, reading the secret the ARN names with the
 // workload's AWS identity, in the gateway's region. Powertools keeps the cache; this wrapper adds
 // the deployment contract and controlled diagnostics. Nothing here knows what the secret
@@ -47,17 +63,7 @@ export function createSecretProvider(
   arn: string,
   gatewayRegion: string,
 ): SecretProvider {
-  const region =
-    typeof arn === "string" ? SECRET_ARN.exec(arn)?.[1] : undefined;
-  if (region === undefined) {
-    throw new TypeError("Secret provider needs a Secrets Manager secret ARN");
-  }
-  // Refused as the gateway starts, rather than timing out on the first read.
-  if (region !== gatewayRegion) {
-    throw new TypeError(
-      `Secret provider needs a secret in the gateway's region, ${gatewayRegion}, not ${region}; replicate it there`,
-    );
-  }
+  const region = secretRegion(arn, gatewayRegion);
   const secrets = new SecretsProvider({
     clientConfig: {
       region,

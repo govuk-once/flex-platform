@@ -95,6 +95,8 @@ for an integration does not mean that integration is implemented.
      what an error says, not where code chose to load itself from.
    - So drivers raise their own request-time failures as `GatewayError`, using `INTERNAL` for
      configuration bugs, so the diagnosis is kept.
+   - A schedule's run logs its failure the same way, then throws an error of its own with a fixed
+     message, never the script's. Lambda's runtime logs whatever a handler throws.
 
    Success responses are `{ ok: true, outcome, data }`, which keeps the outcome separate from
    upstream fields. Either response may carry `meta`: what the gateway declares it reports
@@ -137,6 +139,8 @@ for an integration does not mean that integration is implemented.
      under `driver`, next to the matched operation. Review driver code like the runtime's. Its log
      lines follow the same rule: never a credential, a payload value, or text a caller or an
      upstream wrote.
+   - A schedule's script logs the same way, through its `ctx.log`, with its fields kept under
+     `script`. Review it as a driver, under the same rule.
 
    See [logging](/flex-platform/gateways/configuration/#logging).
 
@@ -165,6 +169,8 @@ for an integration does not mean that integration is implemented.
      either, and an attempt count in the policy wouldn't either, which is why the policy has none.
    - Nothing retries a call today. That includes Lambda: each gateway's function is set never to
      run an invoke sent as an event a second time.
+   - A schedule's write to the gateway's secret keeps the SDK's retries. Each write carries one
+     `ClientRequestToken`, so Secrets Manager takes a retry as the same write.
    - The single replay after a refused credential is for a GET only. A 401 or a 403 doesn't show
      that the upstream refused before acting, because Amazon API Gateway passes on whatever status
      the service behind it chose. So a write that is refused is never sent again.
@@ -216,6 +222,9 @@ for an integration does not mean that integration is implemented.
       bounded age.
     - Read the variables at the entry point through `readUpstreamOptions`, which builds the secret
       provider, and pass the result in. Never read them inside a request.
+    - A schedule takes its address from `FLEX_SCHEDULE_TARGET`, never `FLEX_UPSTREAM_TARGET`, and
+      reads `FLEX_UPSTREAM_SECRET_ARN` only when its entry grants access. Its handler reads both as
+      the function starts.
     - A gateway configuration never names an ARN or a secret value, and importing one never
       reaches the environment or AWS.
 
@@ -248,6 +257,9 @@ for an integration does not mean that integration is implemented.
       Assuming a role is the one exception to the transport: it goes to STS through the AWS SDK,
       the same way the secret is read.
     - Token and session expiry are the part's responsibility.
+    - A schedule's script reads the whole secret, from the store every time, and nothing checks
+      what it writes. The gateway still checks every field it reads, on every read, so a bad write
+      fails the gateway's calls rather than reaching authentication code.
     - When the upstream refuses the gateway's credentials with a 401 or a 403, and the gateway
       sends a credential, the driver:
       1. reads the secret again from the store, not the cache, because a rotation replaces

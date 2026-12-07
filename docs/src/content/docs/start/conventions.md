@@ -60,7 +60,8 @@ change you are making.
   - `driver`, for drivers. Drivers own transport access.
   - `service`, for code that reaches an upstream only through a driver: each gateway's package
     under `gateways/services/`, and the runtime. It blocks common network globals and builtin
-    imports, but it doesn't fully enforce network isolation, so review transport access too.
+    imports, but it doesn't fully enforce network isolation, so review transport access too. The
+    runtime's one exception is the module that hands a schedule's script `fetch`.
   - `cloudfrontFunction`, for code that runs in the CloudFront Functions runtime. It refuses what
     that runtime lacks, and names the packages the code may import.
   - `infraConstructs`, for `infra/constructs`, and `sectionInfra("<prefix>")`, for a section's
