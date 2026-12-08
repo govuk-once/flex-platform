@@ -96,6 +96,7 @@ evaluates its rules in this order:
 | `AWSManagedRulesCommonRuleSet` | The group's own | AWS's common rules. Its `SizeRestrictions_BODY` rule only counts, because its 8 KB limit would block bodies the platform accepts. |
 | `AWSManagedRulesKnownBadInputsRuleSet` | The group's own | Request patterns known to be malicious. |
 | `AWSManagedRulesSQLiRuleSet` | The group's own | SQL injection. |
+| `AWSManagedRulesAmazonIpReputationList` | Count only | Matches addresses AWS's threat intelligence flags, which include shared CI runners such as GitHub's. Its matches show in metrics and logs, and it turns nobody away. |
 | `AWSManagedRulesAnonymousIpList` | Count only | Matches VPNs, proxies and hosting providers. Its matches show in metrics and logs, and it turns nobody away. |
 | `RateLimitPerToken` | 429 | More than 1,000 requests with one `Authorization` value in five minutes. |
 | `RateLimitPerIp` | 429 | More than 5,000 requests from one address in five minutes. It is higher than the per-token limit, for networks many people share. |

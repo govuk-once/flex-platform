@@ -225,7 +225,7 @@ describe("ManagementEdge", () => {
       Rules.find((rule) => rule.Name === name)?.Statement.RateBasedStatement;
 
     expect(Name).toBe("shared-management-web-acl");
-    expect(edge.webAcl.ruleNames).toHaveLength(7);
+    expect(edge.webAcl.ruleNames).toHaveLength(8);
     expect(rate("RateLimitPerToken")).toMatchObject({
       Limit: 100,
       CustomKeys: [{ Header: { Name: CI_TOKEN_HEADER } }],

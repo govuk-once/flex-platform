@@ -79,13 +79,14 @@ describe("CloudFrontWebAcl", () => {
       "AWSManagedRulesCommonRuleSet",
       "AWSManagedRulesKnownBadInputsRuleSet",
       "AWSManagedRulesSQLiRuleSet",
+      "AWSManagedRulesAmazonIpReputationList",
       "AWSManagedRulesAnonymousIpList",
       "RateLimitPerToken",
       "RateLimitPerIp",
     ]);
     expect(rules(built).map(({ Name }) => Name)).toEqual(webAcl.ruleNames);
     expect(rules(built).map(({ Priority }) => Priority)).toEqual([
-      0, 1, 2, 3, 4, 5, 6,
+      0, 1, 2, 3, 4, 5, 6, 7,
     ]);
   });
 
@@ -126,7 +127,7 @@ describe("CloudFrontWebAcl", () => {
     });
   });
 
-  it("keeps the managed rule groups' own actions, except the two it counts", () => {
+  it("keeps the managed rule groups' own actions, except what it counts", () => {
     const built = Template.fromStack(build().stack);
 
     expect(rule(built, "AWSManagedRulesCommonRuleSet")).toMatchObject({
@@ -150,9 +151,17 @@ describe("CloudFrontWebAcl", () => {
         },
       });
     }
-    expect(rule(built, "AWSManagedRulesAnonymousIpList")).toMatchObject({
-      OverrideAction: { Count: {} },
-    });
+    for (const name of [
+      "AWSManagedRulesAmazonIpReputationList",
+      "AWSManagedRulesAnonymousIpList",
+    ]) {
+      expect(rule(built, name)).toMatchObject({
+        OverrideAction: { Count: {} },
+        Statement: {
+          ManagedRuleGroupStatement: { VendorName: "AWS", Name: name },
+        },
+      });
+    }
   });
 
   it("limits each token, by the header it is given, and each address, with a 429", () => {
