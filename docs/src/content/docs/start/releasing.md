@@ -47,6 +47,28 @@ release then takes it without asking. A gateway's package follows the client to 
 The same rules hold below `1.0.0`. A new minor adds and a patch fixes, and neither breaks a caller.
 So every gateway package accepts any later client of its major.
 
+### The SDK's range for the client
+
+The SDK names the client as a peer dependency. A domain installs the client itself, and the SDK
+and the domain's gateway calls share that one copy.
+
+The range is written by hand in `domains/sdk/package.json`, as `>=min <max`:
+
+Nothing checks the range. In the workspace the SDK uses the client's sources, so its tests always
+run against the current client, whatever `min` says.
+
+A change to the SDK can use something new in the client, such as a field on
+`GatewayInvocationError`. That change leaves every version alone, and the release that follows it:
+
+1. raises the client by a minor, since the client gained something;
+2. sets the SDK's `min` to the client's new version;
+3. publishes the client and the SDK together.
+
+Until that release, the SDK still accepts an older client. That is safe, because the SDK never
+depends on what a newer client added being there. If an older client leaves a field out, the SDK's
+line leaves it out too. The same holds after the release, because the range can't stop a domain
+from installing an older client: pnpm warns about a peer outside its range rather than failing.
+
 ## The record
 
 `packages/release/releases.json` holds one line per package. Each line holds the package's last

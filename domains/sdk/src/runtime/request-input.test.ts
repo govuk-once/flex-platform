@@ -65,7 +65,7 @@ describe("parseJson", () => {
   ])("refuses a `__proto__` key %s", (_case, text) => {
     expect(parseJson(text)).toEqual({
       ok: false,
-      reason: "holds a __proto__ key",
+      reason: "proto_key",
     });
   });
 
@@ -78,7 +78,7 @@ describe("parseJson", () => {
     ["objects", `${'{"a":'.repeat(65)}1${"}".repeat(65)}`],
     ["text too deep to parse", nested(100_000)],
   ])("refuses %s nested deeper than the limit", (_case, text) => {
-    expect(parseJson(text)).toEqual({ ok: false, reason: "nested too deeply" });
+    expect(parseJson(text)).toEqual({ ok: false, reason: "too_deep" });
   });
 
   it.each([
@@ -89,6 +89,6 @@ describe("parseJson", () => {
   });
 
   it("refuses text that is not JSON", () => {
-    expect(parseJson("{")).toEqual({ ok: false, reason: "malformed JSON" });
+    expect(parseJson("{")).toEqual({ ok: false, reason: "malformed" });
   });
 });

@@ -47,6 +47,9 @@ export default defineConfig({
     openapi: source("openapi", "document.ts"),
   },
   platform: "node",
+  transform: {
+    define: { SDK_VERSION: JSON.stringify(manifest.version) },
+  },
   external: (id) =>
     deps.some((name) => id === name || id.startsWith(`${name}/`)),
   plugins: [

@@ -5,6 +5,7 @@
 
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
+import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 
 // What the SDK keeps from the token: the token itself, to pass on to gateways, and each value a
 // log line must not hold. A handler is given none of it, since a gateway sets the caller's IDs
@@ -13,6 +14,7 @@ export interface CallerToken {
   readonly token: string;
   readonly pairwiseId: string;
   readonly pushId: string;
+  readonly frontdoorRequestId?: string;
 }
 
 function isId(value: unknown): value is string {
@@ -36,9 +38,14 @@ export function readCallerToken(
 
   const [, payload] = segments;
 
-  const { pairwiseId, pushId } = jwtSegmentObject(payload) ?? {};
+  const { pairwiseId, pushId, jti } = jwtSegmentObject(payload) ?? {};
 
   if (!isId(pairwiseId) || !isId(pushId)) return undefined;
 
-  return { token, pairwiseId, pushId };
+  return {
+    token,
+    pairwiseId,
+    pushId,
+    ...(isFrontdoorRequestId(jti) ? { frontdoorRequestId: jti } : {}),
+  };
 }

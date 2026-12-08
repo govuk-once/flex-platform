@@ -67,15 +67,31 @@ export type InvocationFailure =
   /** The caller's deadline passed: the call was abandoned, or not sent. */
   | "timed_out";
 
-/** A call the gateway did not answer. Its message is fixed text, safe to log. */
+/** The call a `GatewayInvocationError` was thrown for. */
+interface InvocationCall {
+  readonly gateway: string;
+  readonly operation: string;
+}
+
+/**
+ * A call the gateway did not answer. Its message is fixed text, safe to log, and so are the
+ * gateway and the operation, which are configuration.
+ */
 export class GatewayInvocationError extends Error {
   override readonly name = "GatewayInvocationError";
+
+  readonly gateway: string | undefined;
+  readonly operation: string | undefined;
 
   constructor(
     readonly reason: InvocationFailure,
     message: string,
+    call?: InvocationCall,
   ) {
     super(message);
+
+    this.gateway = call?.gateway;
+    this.operation = call?.operation;
   }
 }
 
@@ -115,12 +131,14 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
     callOptions: CallOptions = {},
   ): Promise<EnvelopeResponse> {
     const name = functionName();
+    const invocation: InvocationCall = { gateway: gatewayId, operation };
     const caller = currentCallerContext();
     const remaining = caller.deadline - Date.now();
     if (remaining <= 0) {
       throw new GatewayInvocationError(
         "timed_out",
         "The caller's deadline had passed, so the gateway was not invoked",
+        invocation,
       );
     }
     const deadline = AbortSignal.timeout(remaining);
@@ -144,13 +162,14 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
           : deadline,
       });
     } catch (error) {
-      throw invokeError(error, callOptions.signal, deadline);
+      throw invokeError(error, invocation, callOptions.signal, deadline);
     }
 
     if (output.FunctionError !== undefined) {
       throw new GatewayInvocationError(
         "function_error",
         `The gateway's function failed: ${output.FunctionError}`,
+        invocation,
       );
     }
     const response =
@@ -161,6 +180,7 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
       throw new GatewayInvocationError(
         "invalid_response",
         "The gateway's answer is not a response envelope",
+        invocation,
       );
     }
     // The envelope's shape is checked, not its outcome: the gateway checked that against its
@@ -184,6 +204,7 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
 // for a Lambda refusal is its exception type.
 function invokeError(
   error: unknown,
+  invocation: InvocationCall,
   signal: AbortSignal | undefined,
   deadline: AbortSignal,
 ): GatewayInvocationError {
@@ -191,17 +212,20 @@ function invokeError(
     return new GatewayInvocationError(
       "aborted",
       "The call was abandoned before the gateway answered",
+      invocation,
     );
   }
   if (deadline.aborted) {
     return new GatewayInvocationError(
       "timed_out",
       "The caller's deadline passed before the gateway answered",
+      invocation,
     );
   }
   const name = error instanceof Error ? error.name : "a non-error value";
   return new GatewayInvocationError(
     "invoke_failed",
     `The gateway could not be invoked: ${name}`,
+    invocation,
   );
 }

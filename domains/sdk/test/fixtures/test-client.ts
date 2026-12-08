@@ -46,7 +46,7 @@ const encodeSegment = (value: object) =>
 
 /** A caller token for `caller`, in the form the Frontdoor sends, and unsigned. */
 export function unsignedCallerToken(
-  caller: TestCaller = DEFAULT_CALLER,
+  caller: TestCaller & { readonly jti?: unknown } = DEFAULT_CALLER,
 ): string {
   return [
     encodeSegment({ alg: "none" }),
@@ -65,6 +65,9 @@ export function createTestClient(
 
   const token = unsignedCallerToken({ ...DEFAULT_CALLER, ...caller });
 
+  // The first request is cold, as a function's first is when the request starts it.
+  let first = true;
+
   const fetch = async (request: Request) => {
     if (!request.headers.has(CALLER_TOKEN_HEADER)) {
       request.headers.set(CALLER_TOKEN_HEADER, token);
@@ -72,7 +75,11 @@ export function createTestClient(
 
     const appRequest = await toAppRequest(request);
 
-    return app.handle(() => appRequest, { remainingTimeMs });
+    const coldStart = first;
+
+    first = false;
+
+    return app.handle(() => appRequest, { remainingTimeMs, coldStart });
   };
 
   const send = (method: string, path: string, body?: unknown) =>

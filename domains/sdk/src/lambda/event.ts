@@ -23,6 +23,8 @@ export interface ProxyEvent {
   readonly requestContext?: {
     /** When API Gateway received the request, in epoch milliseconds. */
     readonly requestTimeEpoch?: number;
+    /** API Gateway's ID for the request, the `requestId` in the API's access log. */
+    readonly requestId?: string;
   };
 }
 

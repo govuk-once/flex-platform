@@ -8,7 +8,8 @@
 // Every request gets exactly one line from the SDK, at the level its outcome gives: `info` for an
 // answer the route declares, `warn` for a refusal or a failure the SDK understands, and `error` for
 // the domain's code being wrong, its handler or a schema that throws, or for a failure of the SDK
-// itself. The line names which, by its subject. The line holds fixed text and values the
+// itself. Its subject and its telemetry event name which, and the event's details hold the status,
+// the duration and anything else the outcome has. The line holds fixed text and values the
 // configuration or the platform set. Never a value from a request, a response or an error's message.
 
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
@@ -16,11 +17,12 @@ import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
 import { isPlainPath } from "@repo/cloudfront-js-utils/is-plain-path";
+import type { Telemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isTraceId } from "@repo/utils/is-trace-id";
 import { ownValue } from "@repo/utils/own-value";
 import { routeMatcher } from "@repo/utils/route-matcher";
-import type { DestinationStream, Logger } from "pino";
+import type { Logger } from "pino";
 import type { ZodType } from "zod";
 
 import { checkDomain } from "../check-domain.ts";
@@ -31,12 +33,18 @@ import {
   UNSEALED_HEADER,
 } from "../http.ts";
 import type { DomainConfig } from "../types.ts";
+import type { CallerToken } from "./caller-token.ts";
 import { readCallerToken } from "./caller-token.ts";
 import type { CompiledRoute } from "./compile-route.ts";
 import { compileRoute } from "./compile-route.ts";
 import type { DeadlineOutcome } from "./deadline.ts";
 import { ANSWER_MARGIN_MS, runBeforeDeadline } from "./deadline.ts";
-import type { LineFields, LogLevel, RequestIds } from "./logging.ts";
+import type {
+  LineFields,
+  LoggerOptions,
+  LogLevel,
+  RequestIds,
+} from "./logging.ts";
 import {
   createLogger,
   createRequestLogger,
@@ -49,6 +57,12 @@ import type { PlatformErrorStatus } from "./responses.ts";
 import { refusalResponse } from "./responses.ts";
 import { responseFor } from "./result.ts";
 import { runSchema } from "./run-schema.ts";
+import type {
+  DomainEvent,
+  DomainEventName,
+  InputRefusal,
+  RequestPart,
+} from "./telemetry.ts";
 import { unsealedText } from "./unsealed.ts";
 
 /** A request, as whatever received it hands it on. */
@@ -64,8 +78,12 @@ export interface AppRequest {
 }
 
 /** What a request is answered within. */
-export interface AppContext extends Omit<RequestIds, "traceId"> {
+export interface AppContext extends Omit<
+  RequestIds,
+  "traceId" | "frontdoorRequestId"
+> {
   readonly remainingTimeMs: number;
+  readonly coldStart: boolean;
 }
 
 export interface App {
@@ -77,16 +95,13 @@ export interface App {
 
 // A destination rather than a logger, so every line goes through the logger createLogger builds,
 // and its redaction cannot be left out.
-export interface CreateAppOptions {
-  /** Where lines are written. The default is standard output. */
-  readonly destination?: DestinationStream;
-}
+export type CreateAppOptions = LoggerOptions;
 
 interface Outcome {
   readonly level: LogLevel;
   readonly message: string;
   readonly response: Response;
-  readonly fields?: LineFields;
+  readonly telemetry: DomainEvent;
 }
 
 // What answered the request, and the route that took it, once one did.
@@ -95,12 +110,14 @@ interface RoutedOutcome {
   readonly routeKey?: string;
 }
 
-// A request read from what arrived, with its trace ID, or what answers one that cannot be read.
+// A request read from what arrived, with its trace ID and its caller token, or what answers one
+// that cannot be read.
 type ReceivedRequest =
   | {
       readonly ok: true;
       readonly request: AppRequest;
       readonly traceId: string | undefined;
+      readonly callerToken: CallerToken | undefined;
     }
   | { readonly ok: false; readonly outcome: Outcome };
 
@@ -113,46 +130,52 @@ type ReadPart =
   | { readonly ok: true; readonly input: HandlerInput }
   | { readonly ok: false; readonly outcome: Outcome };
 
-type RequestPart = "query" | "params" | "body" | "unsealed";
-
 const NOTHING_READ: ReadPart = { ok: true, input: {} };
+
+const INPUT_REFUSALS: Readonly<Record<InputRefusal, string>> = {
+  undeclared: "not declared by the route",
+  not_one_segment: "does not decode to one segment",
+  missing: "missing",
+  content_type: "content type is not JSON",
+  malformed: "malformed JSON",
+  too_deep: "nested too deeply",
+  proto_key: "holds a __proto__ key",
+  not_text: "not UTF-8 text",
+  invalid: "rejected by its schema",
+};
 
 function refusal(
   status: PlatformErrorStatus,
   message: string,
-  fields: LineFields = {},
+  telemetry: DomainEvent,
   headers: HeadersInit = {},
 ): Outcome {
   return {
     level: "warn",
     message,
     response: refusalResponse(status, headers),
-    fields,
+    telemetry,
   };
 }
 
-// A refusal is the request's mistake. A failure is code that threw, logged by where it was thrown,
-// never by what it says.
-function failure(
-  message: string,
-  error: unknown,
-  fields: LineFields = {},
-): Outcome {
-  return {
-    ...refusal(500, message, {
-      ...fields,
-      frames: describeUnexpectedError(error).frames,
-    }),
-    level: "error",
-  };
+// A refusal is the request's mistake. A failure is the domain's code being wrong, or code that
+// threw, which is logged by where it was thrown, never by what it says.
+function failure(message: string, telemetry: DomainEvent): Outcome {
+  return { ...refusal(500, message, telemetry), level: "error" };
 }
 
 function refusedPart(
   part: RequestPart,
-  reason: string,
+  reason: InputRefusal,
   status: PlatformErrorStatus = 400,
 ): ReadPart {
-  return { ok: false, outcome: refusal(status, `${part}: refused, ${reason}`) };
+  return {
+    ok: false,
+    outcome: refusal(status, `${part}: refused, ${INPUT_REFUSALS[reason]}`, {
+      event: "domain_input_rejected",
+      details: { part, reason },
+    }),
+  };
 }
 
 function traceIdOf({ headers }: AppRequest): string | undefined {
@@ -173,13 +196,14 @@ async function validatedPart(
   if (result.kind === "failed") {
     return {
       ok: false,
-      outcome: failure(`${part}: failed, its schema threw`, result.error),
+      outcome: failure(`${part}: failed, its schema threw`, {
+        event: "domain_schema_failed",
+        details: { part, frames: describeUnexpectedError(result.error).frames },
+      }),
     };
   }
 
-  if (result.kind === "refused") {
-    return refusedPart(part, "rejected by its schema");
-  }
+  if (result.kind === "refused") return refusedPart(part, "invalid");
 
   return { ok: true, input: { [part]: result.data } };
 }
@@ -193,9 +217,7 @@ async function readQuery(
   const { query } = route;
 
   if (query === undefined) {
-    return sent.size === 0
-      ? NOTHING_READ
-      : refusedPart("query", "not declared by the route");
+    return sent.size === 0 ? NOTHING_READ : refusedPart("query", "undeclared");
   }
 
   return validatedPart("query", query.schema, query.read(sent));
@@ -211,9 +233,7 @@ async function readParams(
 
   const decoded = pathParameters(matched);
 
-  if (decoded === undefined) {
-    return refusedPart("params", "does not decode to one segment");
-  }
+  if (decoded === undefined) return refusedPart("params", "not_one_segment");
 
   return validatedPart("params", params.schema, params.read(decoded));
 }
@@ -225,15 +245,13 @@ async function readBody(
   const { body } = route;
 
   if (body === undefined) {
-    return text === ""
-      ? NOTHING_READ
-      : refusedPart("body", "not declared by the route");
+    return text === "" ? NOTHING_READ : refusedPart("body", "undeclared");
   }
 
   if (text === "") return refusedPart("body", "missing");
 
   if (!isJsonContentType(headers.get("content-type"))) {
-    return refusedPart("body", "content type is not JSON", 415);
+    return refusedPart("body", "content_type", 415);
   }
 
   const json = parseJson(text);
@@ -256,7 +274,7 @@ async function readUnsealed(
   if (sealed === undefined) {
     return sent === undefined
       ? NOTHING_READ
-      : refusedPart("unsealed", "not declared by the route");
+      : refusedPart("unsealed", "undeclared");
   }
 
   if (sent === undefined) return refusedPart("unsealed", "missing");
@@ -267,9 +285,12 @@ async function readUnsealed(
     return read.reason === "unreadable"
       ? {
           ok: false,
-          outcome: refusal(500, "unsealed: failed to read its header"),
+          outcome: refusal(500, "unsealed: failed to read its header", {
+            event: "domain_unsealed_unreadable",
+            details: {},
+          }),
         }
-      : refusedPart("unsealed", "not UTF-8 text");
+      : refusedPart("unsealed", "not_text");
   }
 
   if (sealed.form === "text") {
@@ -338,7 +359,7 @@ async function runHandler(
     );
   } catch (error: unknown) {
     if (error instanceof GatewayInvocationError) {
-      const { reason } = error;
+      const { reason, gateway, operation } = error;
 
       const status = ownValue(INVOCATION_FAILURE_STATUSES, reason);
 
@@ -346,16 +367,25 @@ async function runHandler(
         return refusal(
           status,
           "gateway: call failed, uncaught by the handler",
-          { reason },
+          {
+            event: "domain_gateway_call_uncaught",
+            details: { reason, gateway, operation },
+          },
         );
       }
     }
 
-    return failure("handler: threw an unexpected error", error);
+    return failure("handler: threw an unexpected error", {
+      event: "domain_handler_failed",
+      details: { frames: describeUnexpectedError(error).frames },
+    });
   }
 
   if (settled.timedOut) {
-    return refusal(504, "handler: passed the request's deadline");
+    return refusal(504, "handler: passed the request's deadline", {
+      event: "domain_deadline_passed",
+      details: { step: "handler" },
+    });
   }
 
   const result = settled.value;
@@ -365,22 +395,29 @@ async function runHandler(
   );
 
   if (responded.timedOut) {
-    return refusal(504, "response: passed the request's deadline");
+    return refusal(504, "response: passed the request's deadline", {
+      event: "domain_deadline_passed",
+      details: { step: "response" },
+    });
   }
 
   const checked = responded.value;
 
   if (checked.kind === "failed") {
-    return failure("response: failed, its schema threw", checked.error);
+    return failure("response: failed, its schema threw", {
+      event: "domain_schema_failed",
+      details: {
+        part: "response",
+        frames: describeUnexpectedError(checked.error).frames,
+      },
+    });
   }
 
   if (checked.kind === "problem") {
-    return {
-      ...refusal(500, "handler: returned a result its route does not allow", {
-        problem: checked.problem,
-      }),
-      level: "error",
-    };
+    return failure("handler: returned a result its route does not allow", {
+      event: "domain_result_invalid",
+      details: { problem: checked.problem },
+    });
   }
 
   const { response, serverError } = checked;
@@ -390,6 +427,7 @@ async function runHandler(
       level: "warn",
       message: "handler: returned a server error",
       response,
+      telemetry: { event: "domain_request_server_error", details: {} },
     };
   }
 
@@ -397,16 +435,27 @@ async function runHandler(
     level: "info",
     message: "request: answered by its route",
     response,
+    telemetry: { event: "domain_request_answered", details: {} },
   };
 }
 
 function logOutcome(
   logger: Logger,
-  { level, message, fields = {} }: Outcome,
+  { level, message, telemetry: { event, details } }: Outcome,
   lineFields: LineFields,
+  outcomeDetails: LineFields,
 ): void {
   try {
-    logger[level]({ ...lineFields, ...fields }, message);
+    logger[level](
+      {
+        ...lineFields,
+        telemetry: {
+          event,
+          details: { ...outcomeDetails, ...details },
+        } satisfies Telemetry<DomainEventName>,
+      },
+      message,
+    );
   } catch {
     // The response is sent whatever becomes of its log line.
   }
@@ -429,21 +478,34 @@ const INVOCATION_FAILURE_STATUSES: Readonly<
 // An error nothing else answered for: a failure of the SDK itself, since the domain's code, its
 // schemas and its handler, is caught where it runs.
 function sdkFailure(error: unknown): Outcome {
-  return failure("sdk: failed while answering the request", error);
+  return failure("sdk: failed while answering the request", {
+    event: "domain_failed",
+    details: { frames: describeUnexpectedError(error).frames },
+  });
 }
 
+// The caller token is read before anything is answered, so a refusal before routing still holds
+// the Frontdoor request ID.
 function receive(readRequest: () => AppRequest): ReceivedRequest {
   try {
     const request = readRequest();
 
-    return { ok: true, request, traceId: traceIdOf(request) };
+    return {
+      ok: true,
+      request,
+      traceId: traceIdOf(request),
+      callerToken: readCallerToken(request.headers.get(CALLER_TOKEN_HEADER)),
+    };
   } catch (error: unknown) {
     return { ok: false, outcome: sdkFailure(error) };
   }
 }
 
 function passedBeforeHandler(): Outcome {
-  return refusal(504, "request: passed its deadline before its handler ran");
+  return refusal(504, "request: passed its deadline before its handler ran", {
+    event: "domain_deadline_passed",
+    details: { step: "before_handler" },
+  });
 }
 
 /**
@@ -452,11 +514,11 @@ function passedBeforeHandler(): Outcome {
  */
 export function createApp(
   domain: DomainConfig,
-  { destination }: CreateAppOptions = {},
+  options: CreateAppOptions = {},
 ): App {
   checkDomain(domain);
 
-  const logger = createLogger(domain.name, destination);
+  const logger = createLogger(domain.name, options);
 
   const routes = Object.entries(domain.routes).map(([key, route]) =>
     compileRoute(key, route),
@@ -466,17 +528,19 @@ export function createApp(
 
   async function respond(
     request: AppRequest,
+    callerToken: CallerToken | undefined,
     deadline: number,
     fields: LineFields,
   ): Promise<RoutedOutcome> {
     if (!Number.isFinite(deadline)) throw new TypeError("no finite deadline");
 
-    const callerToken = readCallerToken(
-      request.headers.get(CALLER_TOKEN_HEADER),
-    );
-
     if (callerToken === undefined) {
-      return { outcome: refusal(500, "caller: failed to read caller token") };
+      return {
+        outcome: refusal(500, "caller: failed to read caller token", {
+          event: "domain_caller_token_unreadable",
+          details: {},
+        }),
+      };
     }
 
     const { token, pairwiseId, pushId } = callerToken;
@@ -485,14 +549,22 @@ export function createApp(
     // reaches no handler.
     if (!isPlainPath(request.path)) {
       return {
-        outcome: refusal(400, "request: refused, its path is not plain"),
+        outcome: refusal(400, "request: refused, its path is not plain", {
+          event: "domain_path_rejected",
+          details: {},
+        }),
       };
     }
 
     const matched = matchRoute(request.method, request.path);
 
     if (matched.kind === "none") {
-      return { outcome: refusal(404, "route: none matches the path") };
+      return {
+        outcome: refusal(404, "route: none matches the path", {
+          event: "domain_route_unknown",
+          details: {},
+        }),
+      };
     }
 
     if (matched.kind === "method") {
@@ -502,7 +574,7 @@ export function createApp(
         outcome: refusal(
           405,
           "route: none for the method on this path",
-          {},
+          { event: "domain_method_rejected", details: {} },
           allow,
         ),
       };
@@ -551,25 +623,39 @@ export function createApp(
     logger,
     async handle(
       readRequest,
-      { remainingTimeMs, lambdaRequestId, xrayTraceId },
+      {
+        remainingTimeMs,
+        coldStart,
+        apiRequestId,
+        lambdaRequestId,
+        xrayTraceId,
+      },
     ) {
-      const started = Date.now();
+      const arrived = Date.now();
 
       // Taken as the request arrives, as `remainingTimeMs` was measured, so the time spent reading
       // the request counts against it once.
-      const deadline = started + remainingTimeMs - ANSWER_MARGIN_MS;
+      const deadline = arrived + remainingTimeMs - ANSWER_MARGIN_MS;
 
       const received = receive(readRequest);
 
-      const traceId = received.ok ? received.traceId : undefined;
+      const { traceId, callerToken } = received.ok
+        ? received
+        : { traceId: undefined, callerToken: undefined };
 
-      const fields = requestFields({ traceId, lambdaRequestId, xrayTraceId });
+      const fields = requestFields({
+        traceId,
+        frontdoorRequestId: callerToken?.frontdoorRequestId,
+        apiRequestId,
+        lambdaRequestId,
+        xrayTraceId,
+      });
 
       let routed: RoutedOutcome;
 
       try {
         routed = received.ok
-          ? await respond(received.request, deadline, fields)
+          ? await respond(received.request, callerToken, deadline, fields)
           : { outcome: received.outcome };
       } catch (error: unknown) {
         routed = { outcome: sdkFailure(error) };
@@ -583,12 +669,19 @@ export function createApp(
         response.headers.set(CORRELATION_ID_HEADER, traceId);
       }
 
-      logOutcome(logger, outcome, {
-        ...fields,
-        ...(routeKey === undefined ? {} : { route: routeKey }),
-        status: response.status,
-        durationMs: Date.now() - started,
-      });
+      logOutcome(
+        logger,
+        outcome,
+        {
+          ...fields,
+          ...(routeKey === undefined ? {} : { route: routeKey }),
+        },
+        {
+          status: response.status,
+          durationMs: Date.now() - arrived,
+          coldStart,
+        },
+      );
 
       return response;
     },

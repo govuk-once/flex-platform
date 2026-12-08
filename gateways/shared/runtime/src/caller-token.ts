@@ -21,6 +21,7 @@ import {
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
 import { SECURE_CLAIMS, type SecureClaims } from "@repo/gateway-core";
+import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { ownValue } from "@repo/utils/own-value";
 import { type Env, requiredEnv } from "@repo/utils/required-env";
 
@@ -63,9 +64,6 @@ const VERSION_ITEM = "#version";
 
 // The UTC time the key was made, as key rotation names keys, such as `20261106T120000Z`.
 const KEY_ID = /^\d{8}T\d{6}Z$/;
-
-// CloudFront's request IDs, which the edge signs as `jti`, and the gateway logs.
-const TOKEN_ID = /^[A-Za-z0-9_=-]{1,128}$/;
 
 export interface VerifiedCaller {
   readonly claims: SecureClaims;
@@ -181,8 +179,9 @@ function checkTimes(
 }
 
 function readCaller(payload: Record<string, unknown>): VerifiedCaller {
+  // CloudFront's request ID, which the edge signs as `jti`, and the gateway logs.
   const tokenId = ownValue(payload, "jti");
-  if (typeof tokenId !== "string" || !TOKEN_ID.test(tokenId)) {
+  if (!isFrontdoorRequestId(tokenId)) {
     throw invalid("token ID");
   }
 
