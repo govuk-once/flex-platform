@@ -1,6 +1,6 @@
 // An event for each way a request can end, and what each adds to the status, the duration and the
-// cold start. Every value is a fixed code, a source location or a problem the SDK wrote, never a
-// value from a request, a response or an error's message.
+// cold start. Every value is a fixed code, a name from configuration, a source location or a
+// problem the SDK wrote, never a value from a request, a response or an error's message.
 
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
 
@@ -39,7 +39,11 @@ interface EventDetails {
     readonly reason: InputRefusal;
   };
   readonly domain_deadline_passed: { readonly step: DeadlineStep };
-  readonly domain_gateway_call_uncaught: { readonly reason: InvocationFailure };
+  readonly domain_gateway_call_uncaught: {
+    readonly reason: InvocationFailure;
+    readonly gateway: string | undefined;
+    readonly operation: string | undefined;
+  };
   readonly domain_result_invalid: { readonly problem: string };
   readonly domain_schema_failed: Frames & {
     readonly part: RequestPart | "response";

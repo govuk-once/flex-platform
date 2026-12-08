@@ -11,12 +11,20 @@ export type LineFields = Readonly<Record<string, unknown>>;
 
 export const REDACTED = "[redacted]";
 
-// What a handler cannot write on its own lines, since the SDK does. Only the SDK's line holds
-// `telemetry`, so no handler's line counts as a request's outcome.
+// What a handler cannot write through `log`'s fields or `setBindings`, since the SDK writes them,
+// and a line with a name twice is read as whichever comes last. This keeps a handler's line from
+// being mistaken for the SDK's by accident, not by intent: a child bound with `telemetry` still
+// writes it, and a domain's code runs in the SDK's process, so it can write any line it likes. A
+// domain's log group is the domain's own word, and the platform's own figures come from what the
+// domain cannot write, such as API Gateway's access log and metrics.
 const RESERVED_FIELDS: ReadonlySet<string> = new Set([
+  "domain",
+  "environment",
   "functionVersion",
+  "sdkVersion",
   "traceId",
   "frontdoorRequestId",
+  "apiRequestId",
   "lambdaRequestId",
   "xrayTraceId",
   "route",
@@ -138,19 +146,31 @@ function standardOutput(): DestinationStream {
 
 export interface LoggerOptions {
   readonly destination?: DestinationStream | undefined;
+  /** The environment the function runs in, as its release names it. */
+  readonly environment?: string | undefined;
   readonly functionVersion?: string | undefined;
+  readonly sdkVersion?: string | undefined;
 }
 
 /**
- * Writes lines under the domain's name. A line holding a value of the current request's caller has
- * it replaced.
+ * Writes lines under the domain's name, as Pino's `name` and as `domain`, the field every part of
+ * the platform names a domain by. A line holding a value of the current request's caller has it
+ * replaced.
  */
 export function createLogger(
   domainName: string,
-  { destination = standardOutput(), functionVersion }: LoggerOptions = {},
+  {
+    destination = standardOutput(),
+    environment,
+    functionVersion,
+    sdkVersion,
+  }: LoggerOptions = {},
 ): Logger {
   const bindings = {
+    domain: domainName,
+    ...(environment !== undefined && { environment }),
     ...(functionVersion !== undefined && { functionVersion }),
+    ...(sdkVersion !== undefined && { sdkVersion }),
   };
 
   return pino(
@@ -162,13 +182,14 @@ export function createLogger(
 /**
  * What ties a request's lines to the rest of the platform's. `traceId` is the Frontdoor's, sent as
  * `x-correlation-id`. `frontdoorRequestId` is CloudFront's ID for the request, which a gateway logs
- * for each call made with the request's caller token. `lambdaRequestId` is on Lambda's own lines.
- * `xrayTraceId` is on API Gateway's access log, whose own `requestId` is a different ID, as
- * CloudFront's is.
+ * for each call made with the request's caller token. `apiRequestId` is API Gateway's ID for the
+ * request, the `requestId` on its access log, which holds `xrayTraceId` too. `lambdaRequestId` is
+ * on Lambda's own lines.
  */
 export interface RequestIds {
   readonly traceId?: string | undefined;
   readonly frontdoorRequestId?: string | undefined;
+  readonly apiRequestId?: string | undefined;
   readonly lambdaRequestId?: string | undefined;
   readonly xrayTraceId?: string | undefined;
 }

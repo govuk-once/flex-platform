@@ -19,6 +19,7 @@ const TRACE_ID = "1-5759e988-bd862e3fe1be46a994272793";
 const IDS: RequestIds = {
   traceId: TRACE_ID,
   frontdoorRequestId: "Gx3kq8VbN2mZpQ7rT1sYwA==",
+  apiRequestId: "00000000-0000-4000-8000-000000000001",
   lambdaRequestId: "c6af9ac6-7b61-11e6-9a41-93e812345678",
   xrayTraceId: "1-6759e988-bd862e3fe1be46a994272794",
 };
@@ -64,14 +65,23 @@ describe("createLogger", () => {
       level: 40,
       pid: process.pid,
       name: "domain-a",
+      domain: "domain-a",
       route: "POST /v1/todos",
       status: 400,
       msg: "request refused",
     });
   });
 
-  it("writes the function's version on every line, a request's included, when it has one", () => {
-    const { lines, logger } = capturedLogger("14");
+  it("writes the environment and the function's and SDK's versions on every line, a request's included, when it has them", () => {
+    const { lines, destination } = captureLogs();
+
+    const fields = {
+      environment: "development",
+      functionVersion: "14",
+      sdkVersion: "1.2.3",
+    };
+
+    const logger = createLogger("domain-a", { destination, ...fields });
 
     const unversioned = capturedLogger();
 
@@ -82,10 +92,13 @@ describe("createLogger", () => {
     unversioned.logger.info("unversioned");
 
     expect(lines).toEqual([
-      expect.objectContaining({ functionVersion: "14", msg: "loaded" }),
-      expect.objectContaining({ functionVersion: "14", msg: "handler line" }),
+      expect.objectContaining({ ...fields, msg: "loaded" }),
+      expect.objectContaining({ ...fields, msg: "handler line" }),
     ]);
-    expect(unversioned.lines[0]).not.toHaveProperty("functionVersion");
+
+    for (const field of Object.keys(fields)) {
+      expect(unversioned.lines[0]).not.toHaveProperty(field);
+    }
   });
 });
 
@@ -164,28 +177,35 @@ describe("createRequestLogger", () => {
     const log = createRequestLogger(logger, { route: ROUTE });
 
     const written = {
+      environment: "other",
+      sdkVersion: "other",
       traceId: "other",
       frontdoorRequestId: "other",
+      apiRequestId: "other",
       lambdaRequestId: "other",
       xrayTraceId: "other",
       telemetry: { event: "domain_request_answered", details: {} },
     };
 
+    const replaced = { domain: "other", functionVersion: "1" };
+
     log.info(
-      { ...written, functionVersion: "1", route: "other", attempt: 2 },
+      { ...written, ...replaced, route: "other", attempt: 2 },
       "retrying",
     );
-    log.setBindings({ ...written, functionVersion: "1", region: "a" });
+    log.setBindings({ ...written, ...replaced, region: "a" });
     log.info("bound");
 
     expect(lines).toEqual([
       expect.objectContaining({
+        domain: "domain-a",
         functionVersion: "14",
         route: ROUTE,
         attempt: 2,
         msg: "retrying",
       }),
       expect.objectContaining({
+        domain: "domain-a",
         functionVersion: "14",
         route: ROUTE,
         region: "a",

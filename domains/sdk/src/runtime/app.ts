@@ -17,7 +17,7 @@ import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
 import { isPlainPath } from "@repo/cloudfront-js-utils/is-plain-path";
-import { telemetryOf } from "@repo/cloudfront-js-utils/telemetry-of";
+import type { Telemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isTraceId } from "@repo/utils/is-trace-id";
 import { ownValue } from "@repo/utils/own-value";
@@ -57,7 +57,12 @@ import type { PlatformErrorStatus } from "./responses.ts";
 import { refusalResponse } from "./responses.ts";
 import { responseFor } from "./result.ts";
 import { runSchema } from "./run-schema.ts";
-import type { DomainEvent, InputRefusal, RequestPart } from "./telemetry.ts";
+import type {
+  DomainEvent,
+  DomainEventName,
+  InputRefusal,
+  RequestPart,
+} from "./telemetry.ts";
 import { unsealedText } from "./unsealed.ts";
 
 /** A request, as whatever received it hands it on. */
@@ -78,6 +83,7 @@ export interface AppContext extends Omit<
   "traceId" | "frontdoorRequestId"
 > {
   readonly remainingTimeMs: number;
+  readonly coldStart: boolean;
 }
 
 export interface App {
@@ -353,7 +359,7 @@ async function runHandler(
     );
   } catch (error: unknown) {
     if (error instanceof GatewayInvocationError) {
-      const { reason } = error;
+      const { reason, gateway, operation } = error;
 
       const status = ownValue(INVOCATION_FAILURE_STATUSES, reason);
 
@@ -363,7 +369,7 @@ async function runHandler(
           "gateway: call failed, uncaught by the handler",
           {
             event: "domain_gateway_call_uncaught",
-            details: { reason },
+            details: { reason, gateway, operation },
           },
         );
       }
@@ -443,7 +449,10 @@ function logOutcome(
     logger[level](
       {
         ...lineFields,
-        telemetry: telemetryOf(event, { ...outcomeDetails, ...details }),
+        telemetry: {
+          event,
+          details: { ...outcomeDetails, ...details },
+        } satisfies Telemetry<DomainEventName>,
       },
       message,
     );
@@ -516,8 +525,6 @@ export function createApp(
   );
 
   const matchRoute = routeMatcher(routes);
-
-  let isFirstRequest = true;
 
   async function respond(
     request: AppRequest,
@@ -616,13 +623,15 @@ export function createApp(
     logger,
     async handle(
       readRequest,
-      { remainingTimeMs, lambdaRequestId, xrayTraceId },
+      {
+        remainingTimeMs,
+        coldStart,
+        apiRequestId,
+        lambdaRequestId,
+        xrayTraceId,
+      },
     ) {
       const arrived = Date.now();
-
-      const coldStart = isFirstRequest;
-
-      isFirstRequest = false;
 
       // Taken as the request arrives, as `remainingTimeMs` was measured, so the time spent reading
       // the request counts against it once.
@@ -637,6 +646,7 @@ export function createApp(
       const fields = requestFields({
         traceId,
         frontdoorRequestId: callerToken?.frontdoorRequestId,
+        apiRequestId,
         lambdaRequestId,
         xrayTraceId,
       });

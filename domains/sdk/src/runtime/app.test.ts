@@ -157,7 +157,7 @@ describe("createApp", () => {
     expectNotLogged(client.lines, SECRET);
   });
 
-  it("writes the outcome only under telemetry, and a cold start only on the first request", async () => {
+  it("writes the outcome only under telemetry, with the cold start each request's context gives", async () => {
     const client = createTestClient(domain);
 
     await client.get("/v1/todos");
@@ -688,6 +688,7 @@ describe("createApp", () => {
 
       const response = await app.handle(() => request, {
         remainingTimeMs: 10_000,
+        coldStart: false,
       });
 
       expect(response.status).toBe(500);
@@ -719,6 +720,7 @@ describe("createApp", () => {
 
       const response = await app.handle(() => ({ ...signed, path }), {
         remainingTimeMs: 10_000,
+        coldStart: false,
       });
 
       expect(response.status).toBe(400);
@@ -886,6 +888,7 @@ describe("createApp", () => {
               throw new GatewayInvocationError(
                 reason,
                 "The gateway did not answer",
+                { gateway: "gateway-a", operation: "getThing" },
               );
             },
             { 204: null },
@@ -900,11 +903,40 @@ describe("createApp", () => {
           expect.objectContaining({
             level: 40,
             msg: "gateway: call failed, uncaught by the handler",
-            ...telemetry("domain_gateway_call_uncaught", { status, reason }),
+            ...telemetry("domain_gateway_call_uncaught", {
+              status,
+              reason,
+              gateway: "gateway-a",
+              operation: "getThing",
+            }),
           }),
         ]);
       },
     );
+
+    it("that lets through a gateway's failure created without its call logs the reason alone", async () => {
+      const client = createTestClient(
+        domainWithHandler(
+          () => {
+            throw new GatewayInvocationError(
+              "timed_out",
+              "The gateway did not answer",
+            );
+          },
+          { 204: null },
+        ),
+      );
+
+      await client.get("/v1/test");
+
+      const [line] = client.lines;
+
+      expect(line).toMatchObject(
+        telemetry("domain_gateway_call_uncaught", { reason: "timed_out" }),
+      );
+      expect(line).not.toHaveProperty("telemetry.details.gateway");
+      expect(line).not.toHaveProperty("telemetry.details.operation");
+    });
 
     // A domain's own copy of the gateway client can be newer than the SDK, with a reason it adds.
     it.each(["added_later", "constructor"])(
@@ -1333,7 +1365,7 @@ describe("createApp", () => {
       },
     );
 
-    it("writes Lambda's request ID and X-Ray trace ID on every line", async () => {
+    it("writes API Gateway's and Lambda's request IDs and the X-Ray trace ID on every line", async () => {
       const { lines, destination } = captureLogs();
 
       const app = createApp(
@@ -1349,6 +1381,7 @@ describe("createApp", () => {
       );
 
       const ids = {
+        apiRequestId: "00000000-0000-4000-8000-000000000001",
         lambdaRequestId: "c6af9ac6-7b61-11e6-9a41-93e812345678",
         xrayTraceId: "1-6759e988-bd862e3fe1be46a994272794",
       };
@@ -1357,6 +1390,7 @@ describe("createApp", () => {
 
       await app.handle(() => request, {
         remainingTimeMs: 10_000,
+        coldStart: false,
         ...ids,
       });
 
@@ -1387,6 +1421,7 @@ describe("createApp", () => {
 
       const response = await app.handle(() => request, {
         remainingTimeMs: 10_000,
+        coldStart: false,
       });
 
       expect(response.status).toBe(500);
@@ -1417,6 +1452,7 @@ describe("createApp", () => {
 
       const response = await app.handle(() => request, {
         remainingTimeMs: 10_000,
+        coldStart: false,
       });
 
       expect(response.status).toBe(500);
@@ -1444,6 +1480,7 @@ describe("createApp", () => {
 
         const response = await app.handle(() => request, {
           remainingTimeMs,
+          coldStart: false,
         });
 
         expect(response.status).toBe(500);

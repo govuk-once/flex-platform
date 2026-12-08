@@ -174,8 +174,15 @@ describe("createLambdaHandler", () => {
     ]);
   });
 
-  it("writes the function's version, as Lambda sets it, on every line", async () => {
+  it("writes the domain, its environment and the function's version, as Lambda sets them, on every line", async () => {
     vi.stubEnv("AWS_LAMBDA_FUNCTION_VERSION", "14");
+    vi.stubEnv("FLEX_ENVIRONMENT", "development");
+
+    const platformFields = {
+      domain: "domain-a",
+      environment: "development",
+      functionVersion: "14",
+    };
 
     const listTodos: Handler<"GET /v1/todos"> = () => {
       console.log("listing");
@@ -189,33 +196,69 @@ describe("createLambdaHandler", () => {
     );
 
     expect(lines).toEqual([
-      expect.objectContaining({ functionVersion: "14", msg: "listing" }),
+      expect.objectContaining({ ...platformFields, msg: "listing" }),
       expect.objectContaining({
-        functionVersion: "14",
+        ...platformFields,
         msg: "request: answered by its route",
       }),
     ]);
+    // Unbundled, the SDK has no version to write.
+    expect(lines[0]).not.toHaveProperty("sdkVersion");
   });
 
-  it("writes the invocation's request ID and X-Ray trace ID on the line", async () => {
+  it("writes the API's and the invocation's request IDs and X-Ray trace ID on the line", async () => {
     vi.stubEnv(
       "_X_AMZN_TRACE_ID",
       "Root=1-6759e988-bd862e3fe1be46a994272794;Parent=53995c3f42cd8ad8;Sampled=1",
     );
 
+    const apiRequestId = "00000000-0000-4000-8000-000000000001";
+
     await createLambdaHandler(domain)(
-      eventFor("GET", "/v1/todos"),
+      eventFor("GET", "/v1/todos", {
+        requestContext: {
+          requestTimeEpoch: Date.now(),
+          requestId: apiRequestId,
+        },
+      }),
       LAMBDA_CONTEXT,
     );
 
     expect(lines).toEqual([
       expect.objectContaining({
+        apiRequestId,
         lambdaRequestId: LAMBDA_CONTEXT.awsRequestId,
         xrayTraceId: "1-6759e988-bd862e3fe1be46a994272794",
         msg: "request: answered by its route",
       }),
     ]);
   });
+
+  it.each([
+    ["received before the function had loaded", -1_000, true],
+    ["received once the function had loaded", 1_000, false],
+  ])(
+    "counts a cold start on the first request only, %s",
+    async (_, receivedAfterMs, coldStart) => {
+      const handler = createLambdaHandler(domain);
+
+      const event = eventFor("GET", "/v1/todos", {
+        requestContext: { requestTimeEpoch: Date.now() + receivedAfterMs },
+      });
+
+      await handler(event, LAMBDA_CONTEXT);
+      await handler(event, LAMBDA_CONTEXT);
+
+      const withColdStart = (value: boolean) =>
+        expect.objectContaining({
+          telemetry: expect.objectContaining({
+            details: expect.objectContaining({ coldStart: value }) as object,
+          }) as object,
+        }) as object;
+
+      expect(lines).toEqual([withColdStart(coldStart), withColdStart(false)]);
+    },
+  );
 
   it.each([
     [

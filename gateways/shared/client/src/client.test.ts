@@ -319,6 +319,35 @@ describe("connect", () => {
     expect(error.reason).toBe("invalid_response");
   });
 
+  it.each([
+    ["before it is sent", Date.now() - 1, []],
+    [
+      "once it is answered",
+      Date.now() + 60_000,
+      [{ statusCode: 200, body: "[]" }],
+    ],
+  ])(
+    "names the gateway and the operation of a call that fails %s",
+    async (_, deadline, answers) => {
+      const { client } = stubbed(...answers);
+      const error = await failure(
+        withCallerContext({ deadline }, () =>
+          client.deleteUser({ userId: "u1" }),
+        ),
+      );
+      expect(error).toMatchObject({
+        gateway: "fixture",
+        operation: "deleteUser",
+      });
+    },
+  );
+
+  it("leaves the call out of an error created without one", () => {
+    const error = new GatewayInvocationError("aborted", "Abandoned");
+    expect(error.gateway).toBeUndefined();
+    expect(error.operation).toBeUndefined();
+  });
+
   it("reports a function error without its payload", async () => {
     const { client } = stubbed(
       answered(
