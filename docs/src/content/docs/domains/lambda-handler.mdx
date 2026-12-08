@@ -88,11 +88,15 @@ The function does what is the same for every request once, as it loads:
 1. **It checks the configuration.** The SDK makes every
    [check](/flex-platform/domains/configuration/#errors) again, so a configuration that got past
    the build stops the function from starting.
-2. **It creates the logger,** with the function's version from `AWS_LAMBDA_FUNCTION_VERSION`. See
-   [Logging](/flex-platform/domains/logging/).
+2. **It creates the logger,** with the domain's name, the environment from `FLEX_ENVIRONMENT`, the
+   function's version from `AWS_LAMBDA_FUNCTION_VERSION`, and the version of the SDK the function
+   was built with. See [Logging](/flex-platform/domains/logging/).
 3. **It compiles each route:** its key, its schemas, and how to read its parameters from text.
 4. **It replaces `console`,** so that what the domain's code and its libraries print is
    [logged](/flex-platform/domains/logging/#console-output) as everything else is.
+
+The function has loaded once these are done. The SDK notes the time, to tell a
+[cold start](#a-cold-start) apart.
 
 ## What it reads from the event
 
@@ -125,10 +129,28 @@ logged.
 | Value | Read from | Used for |
 |---|---|---|
 | The time left | `getRemainingTimeInMillis()` on Lambda's context | The [deadline](#the-deadline) |
-| When the API received the request | The event's `requestContext.requestTimeEpoch` | The deadline |
-| Lambda's request ID | `awsRequestId` on Lambda's context | `lambdaRequestId` on each [log line](/flex-platform/domains/logging/) |
+| When the API received the request | The event's `requestContext.requestTimeEpoch` | The deadline, and whether the request was a [cold start](#a-cold-start) |
+| API Gateway's request ID | The event's `requestContext.requestId`, if it is a UUID | `apiRequestId` on each [log line](/flex-platform/domains/logging/) |
+| Lambda's request ID | `awsRequestId` on Lambda's context | `lambdaRequestId` on each log line |
 | The X-Ray trace ID | The `Root` of `_X_AMZN_TRACE_ID`, which Lambda sets for each invocation | `xrayTraceId` on each log line |
+| The environment | `FLEX_ENVIRONMENT`, which a release sets, read once as the function loads | `environment` on every log line |
 | The function's version | `AWS_LAMBDA_FUNCTION_VERSION`, which Lambda sets, read once as the function loads | `functionVersion` on every log line |
+
+The SDK's own version is fixed when its package is built, and is `sdkVersion` on every log line.
+Where the SDK runs from its sources, as in its own tests, it has no version, and the field is left
+out.
+
+### A cold start
+
+A request is a cold start when it is the first the function's process answers, and the API
+received it before the function had loaded. The request then waited for the function to start, and
+Lambda's `REPORT` line for the invocation holds how long starting took. The SDK logs this as
+`coldStart`.
+
+Lambda can start a process before a request needs it: for provisioned concurrency, or on its own.
+That process's first request was received after the function had loaded, so it is not a cold
+start. A request whose event doesn't hold when the API received it is a cold start when it is the
+process's first.
 
 ## The deadline
 

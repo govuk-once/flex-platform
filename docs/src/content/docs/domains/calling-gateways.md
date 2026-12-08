@@ -113,6 +113,10 @@ The error's message is fixed text, so it is safe to log. For `invoke_failed` it 
 error's name, and for `function_error` it adds Lambda's `FunctionError` value. It never includes
 the service's message or the function's error payload, because either can hold request data.
 
+The error also names the call it was thrown for, as `gateway`, the gateway's id, and `operation`,
+the operation's name. Both are configuration, so they are safe to log too. Each is `undefined` on
+an error created without the call, such as one a test creates with only a reason and a message.
+
 ## What the client checks
 
 The client checks the response envelope's shape. It:
