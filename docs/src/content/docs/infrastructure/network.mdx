@@ -227,16 +227,21 @@ already does.
 
 ## Flow logs
 
-Every flow in the VPC, accepted and rejected, goes to a bucket in the network stack. The logs are
-plain text in Hive-style hourly partitions, so Athena can read a window without scanning the rest.
-A connection kept open produces one record per direction, on each network interface it crosses,
-every ten minutes, which is AWS's default.
+Every flow in the VPC, accepted and rejected, goes to one bucket for the whole stage,
+`shared-flow-logs-<account>`, in the [shared account](/flex-platform/infrastructure/overview/#accounts).
+Every network of the stage writes there, each under its own account's prefix,
+`AWSLogs/aws-account-id=<account>/`. So Athena reads one account's flows, or every account's, from
+one place.
+
+The logs are plain text in Hive-style hourly partitions, so a query reads a window without
+scanning the rest. A connection kept open produces one record per direction, on each network
+interface it crosses, every ten minutes, which is AWS's default.
 
 The flow logs go to S3 rather than CloudWatch Logs because they are by far the platform's largest
 log. S3's delivery costs half as much. The logs also stay out of log forwarding, which would index
 every record.
 
-The bucket is a `PlatformBucket`, locked for a year:
+The bucket is a `PlatformBucket`, locked for a year, in the `shared-flow-logs` stack:
 
 | After | What happens to a log |
 |---|---|
@@ -245,11 +250,15 @@ The bucket is a `PlatformBucket`, locked for a year:
 
 Until then, the bucket keeps every version of a log, however it was overwritten or deleted.
 
-A second flow log sends the rejected flows alone to a `PlatformLogGroup`,
+The bucket is the shared account's, so its own policy says who writes to it. It lets log delivery
+write for each of the stage's domain accounts, under that account's prefix alone. A flow log is
+created only once its bucket lets it write, so each network's stack deploys after
+`shared-flow-logs`.
+
+A second flow log sends the rejected flows alone to a `PlatformLogGroup` in the domain account,
 `/flex/network/<environment>/rejected-flows`. A rejection is the security signal in a flow log: it
-shows something misconfigured or probing. There should be few. So these are the flows that log
-forwarding is to carry to the central logs, without the cost of indexing every flow. Forwarding is
-planned.
+shows something misconfigured or probing. There should be few. So this is the log an alarm can
+count, without the cost of sending every flow to CloudWatch Logs. An alarm on it is planned.
 
 ## DNS filtering
 

@@ -11,6 +11,7 @@ import {
 } from "../../test/helpers.ts";
 import type { DomainAccountConfig } from "../config/types.ts";
 import { NetworkStack, networkStackName } from "./network.ts";
+import { SHARED_FLOW_LOGS_STACK_NAME } from "./shared-flow-logs.ts";
 
 const PROD = FIXTURE_STAGES[2];
 const [, , PROD_ENVIRONMENT] = PROD.environments;
@@ -41,6 +42,7 @@ const DYNAMODB_ADDRESS = {
 function build() {
   return new NetworkStack(cdkAppForTest(), {
     environment: PROD_ENVIRONMENT,
+    sharedAccount: PROD.shared.account,
     domainAccount: PROD_ENVIRONMENT.domainAccounts[0],
   });
 }
@@ -59,7 +61,9 @@ describe("NetworkStack", () => {
           region: "eu-west-2",
         });
         expect(stack.terminationProtection).toBe(true);
+        // Only the bucket its flow logs are written to, in the shared account.
         expect(stack.dependencies.map(({ id }) => id)).toEqual([
+          SHARED_FLOW_LOGS_STACK_NAME,
           expect.stringMatching(/\.assets$/),
         ]);
       }
@@ -142,6 +146,7 @@ describe("NetworkStack", () => {
     const [main] = PROD_ENVIRONMENT.domainAccounts;
     const stack = new NetworkStack(cdkAppForTest(), {
       environment: PROD_ENVIRONMENT,
+      sharedAccount: PROD.shared.account,
       domainAccount: {
         ...main,
         gateways: [
@@ -175,6 +180,7 @@ describe("NetworkStack", () => {
     const [main] = PROD_ENVIRONMENT.domainAccounts;
     const stack = new NetworkStack(cdkAppForTest(), {
       environment: PROD_ENVIRONMENT,
+      sharedAccount: PROD.shared.account,
       domainAccount: { ...main, gateways: [PRIVATE_API_GATEWAY] },
     });
     const withPrivateApi = Template.fromStack(stack);
@@ -238,6 +244,7 @@ describe("NetworkStack", () => {
     };
     const stack = new NetworkStack(cdkAppForTest(), {
       environment: PROD_ENVIRONMENT,
+      sharedAccount: PROD.shared.account,
       domainAccount: {
         ...main,
         gateways: [otherUpstream, PRIVATE_API_GATEWAY, sameUpstream],
@@ -362,6 +369,7 @@ describe("NetworkStack", () => {
       () =>
         new NetworkStack(cdkAppForTest(), {
           environment: PROD_ENVIRONMENT,
+          sharedAccount: PROD.shared.account,
           domainAccount: {
             ...PROD_ENVIRONMENT.domainAccounts[0],
             network: { availabilityZones: ["eu-west-2a", "eu-west-2d"] },
@@ -438,6 +446,7 @@ describe("NetworkStack", () => {
       const allowed = (gateways: DomainAccountConfig["gateways"]) => {
         const stack = new NetworkStack(cdkAppForTest(), {
           environment: PROD_ENVIRONMENT,
+          sharedAccount: PROD.shared.account,
           domainAccount: { ...PROD_ENVIRONMENT.domainAccounts[0], gateways },
         });
         const [list] = Object.values(
@@ -474,6 +483,7 @@ describe("NetworkStack", () => {
     it("allows only the endpoints' names in an account with no gateways", () => {
       const stack = new NetworkStack(cdkAppForTest(), {
         environment: PROD_ENVIRONMENT,
+        sharedAccount: PROD.shared.account,
         domainAccount: { ...PROD_ENVIRONMENT.domainAccounts[0], gateways: [] },
       });
 

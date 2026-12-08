@@ -60,7 +60,7 @@ Each stage has its own accounts, 13 in all:
 
 | Account | One per | Holds |
 |---|---|---|
-| Shared | Stage | What spans the stage's environments: the [test user pool](#test-users), and the [pipeline API](/flex-platform/domains/release-pipeline/) with the bucket and tables a domain's release uses |
+| Shared | Stage | What spans the stage's environments: the [test user pool](#test-users), the [pipeline API](/flex-platform/domains/release-pipeline/) with the bucket and tables a domain's release uses, and the bucket every network's [flow logs](/flex-platform/infrastructure/network/#flow-logs) go to |
 | Frontdoor | Environment | The [Frontdoor](/flex-platform/frontdoor/overview/), and the [caller token's](/flex-platform/frontdoor/caller-token/) keys and push ID secret |
 | Domain | Environment, `domain00` for now | The environment's [domains](/flex-platform/domains/hosting/), the [gateways](/flex-platform/gateways/overview/) they call, and the [network](/flex-platform/infrastructure/network/) both run in |
 
@@ -78,7 +78,8 @@ The accounts are split by what each must keep from the others:
   its DNS allowlist and NAT addresses are kept once per account.
 - **What spans environments is in the shared account.** A domain's bundle is uploaded once, and
   each environment's release reads it in place from the shared account's bucket. One test user pool
-  serves every environment of the stage that trusts it.
+  serves every environment of the stage that trusts it. Every network's flow logs go to one bucket
+  there, so they are read from one place.
 - **No account belongs to two stages.** A stage trusts only its own accounts, so a change to
   platform-dev can't reach platform-prod. [Config's checks](/flex-platform/infrastructure/config/)
   refuse an account used twice.
@@ -104,7 +105,9 @@ doesn't have. Two targets narrow what synth builds:
 - `-c target=shared` builds only the shared account's stacks, so no environment may be named
   `shared`.
 
-A target selects what to build, never how it is built.
+A target selects what to build, never how it is built. An environment built on its own still
+writes its flow logs to the shared account's bucket, so `shared-flow-logs` is deployed before an
+environment's first deploy.
 
 ## Stacks
 
@@ -116,17 +119,18 @@ Each environment has these stacks:
 | `frontdoor-<environment>-caller-token-keys` | Frontdoor | eu-west-2 | Environment | The caller token's signing key, the push ID's secret, and key rotation and the tables it keeps the keys in, which the edge and every gateway read. See [the caller token](/flex-platform/frontdoor/caller-token/#stacks) |
 | `frontdoor-<environment>-sealing-keys` | Frontdoor | eu-west-2 | Environment | The sealing keys' KMS key, key rotation and the tables it keeps the keys in, which the edge reads to unseal, the JWKS function that publishes the public keys, its URL, the JWKS invalidation function, and the writer of the URL's host to us-east-1. See [sealing keys](/flex-platform/frontdoor/sealing-keys/#stacks) |
 | `frontdoor-<environment>` | Frontdoor | us-east-1 | Environment | The certificate and DNS records, the distribution, the web ACL, the CloudFront Function, the Lambda@Edge function and its role, their other log groups, and the writer of the distribution's ID to eu-west-2 |
-| `network-<environment>-<account>` | Domain | eu-west-2 | Domain account | The VPC, its subnets, NAT gateways, interface endpoints, security groups, network ACLs, DNS Firewall, and its flow and query logs. See [Network](/flex-platform/infrastructure/network/) |
+| `network-<environment>-<account>` | Domain | eu-west-2 | Domain account | The VPC, its subnets, NAT gateways, interface endpoints, security groups, network ACLs, DNS Firewall, its query logs, and the flow logs it sends to the stage's bucket. See [Network](/flex-platform/infrastructure/network/) |
 | `domainaccount-<environment>-<account>` | Domain | eu-west-2 | Domain account | What the account's domains share. See [what a domain account provides](/flex-platform/domains/hosting/#what-a-domain-account-provides) |
 | `domain-<environment>-<domain>` | Domain | eu-west-2 | Domain | The domain's API and host, and its function's log group and roles. See [what a domain provides](/flex-platform/domains/hosting/#what-a-domain-provides) |
 | `gateway-<environment>-<account>-<id>` | Domain | eu-west-2 | Gateway in a domain account | The gateway's function, its version and `live` alias, its role and log group, and its secret if it has its own. See [Environment](/flex-platform/reference/environment/#the-lambda-function) |
 
-Each stage's shared account has three more:
+Each stage's shared account has four more:
 
 | Stack | Account | Region | One per | Holds |
 |---|---|---|---|---|
 | `shared-identity` | Shared | eu-west-2 | Stage | The [test user pool](#test-users) and its client |
 | `shared-release` | Shared | eu-west-2 | Stage | The pipeline API's function, built with [who may release each domain](/flex-platform/domains/release-pipeline/#what-the-api-checks), its URL, role and log group, the bucket [a domain's code is uploaded to](/flex-platform/domains/release-pipeline/#the-code-bucket), the [release worker](/flex-platform/domains/release-pipeline/#the-release-worker), its queues, role and log group, the [dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker), its role, log group and [alarms](/flex-platform/domains/release-pipeline/#when-a-release-is-abandoned), the [table each version is recorded in](/flex-platform/domains/release-pipeline/#the-artefacts-table), the [table each release is recorded in](/flex-platform/domains/release-pipeline/#the-release-table), and the writer of the URL's host to us-east-1 |
+| `shared-flow-logs` | Shared | eu-west-2 | Stage | The bucket every network of the stage writes its [flow logs](/flex-platform/infrastructure/network/#flow-logs) to |
 | `shared-management` | Shared | us-east-1 | Stage | The certificate and DNS records, the distribution in front of [the pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api), its web ACL and CloudFront Function, and their log groups |
 
 A stage deploys only to its own accounts, so the shared account's stack names hold neither a stage
@@ -164,6 +168,8 @@ Each stack depends on the stacks whose resources it reads:
   so neither stack waits for the other.
 - A gateway's stack depends on its network's stack, whose subnet, security group and endpoint IDs
   it reads.
+- A network's stack depends on `shared-flow-logs`, across accounts. A flow log is created only
+  once its bucket exists and lets the network's account write.
 - `frontdoor-<environment>` depends on every domain stack in its environment, across accounts and
   regions, so it never routes to a host before the host exists. It also depends on the caller
   token's stack, whose keys the edge signs with, and on the sealing keys' stack, whose keys the
@@ -171,9 +177,11 @@ Each stack depends on the stacks whose resources it reads:
 
 So an environment that hosts a domain deploys in this order:
 
-1. The networks, the domain accounts' stacks, the caller token's stack and the sealing keys' stack.
-2. The domains' and the gateways' stacks.
-3. The Frontdoor's stack.
+1. `shared-flow-logs`, the domain accounts' stacks, the caller token's stack and the sealing keys'
+   stack.
+2. The networks.
+3. The domains' and the gateways' stacks.
+4. The Frontdoor's stack.
 
 Every domain account has its own stack, whether or not it hosts a domain. So adding a domain
 deploys only the domain's own stack and the Frontdoor's, whose routing map gains the domain.
@@ -188,6 +196,8 @@ Every stack has termination protection, because deleting any of them would do ha
   also leave the account's API Gateway logging setting naming a deleted role.
 - Deleting `shared-identity` would leave the test user pool, which is retained, out of the app's
   hands.
+- Deleting `shared-flow-logs` would leave the flow log bucket, which is retained and locked, out
+  of the app's hands, with every network still writing to it.
 - Deleting `shared-management` would take the pipeline API's address with it.
 - Deleting `shared-release` would take the function behind that address and the release worker.
   It would also leave the bucket of uploaded code out of the app's hands. The bucket is retained,

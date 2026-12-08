@@ -16,6 +16,9 @@ import { LogGroupCheck } from "../src/validation/log-group-check.ts";
 
 export const ACCOUNT = "123456789012";
 
+/** The stage's flow log bucket, in its shared account. */
+export const FLOW_LOG_BUCKET = "shared-flow-logs-100000000001";
+
 /** A stack that names its zones, as the network's stack must. */
 export class ZonedStack extends Stack {
   readonly #zones: readonly string[];
@@ -83,7 +86,11 @@ export function buildNetwork(
     natAddresses,
   });
   new NetworkAcls(stack, "NetworkAcls", { vpc, subnets });
-  new FlowLogs(stack, "FlowLogs", { environment: "sandbox", vpc });
+  new FlowLogs(stack, "FlowLogs", {
+    environment: "sandbox",
+    vpc,
+    bucketName: FLOW_LOG_BUCKET,
+  });
   const endpoints = new InterfaceEndpoints(stack, "Endpoints", {
     vpc,
     subnets: subnets.isolated,

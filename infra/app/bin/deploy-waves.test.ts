@@ -39,26 +39,29 @@ describe("bin/deploy-waves.ts", () => {
     expect(readFileSync(output, "utf8")).toBe(
       [
         `wave1=${JSON.stringify([
-          { account: "100000000001", stacks: "shared-identity shared-release" },
+          {
+            account: "100000000001",
+            stacks: "shared-flow-logs shared-identity shared-release",
+          },
           {
             account: "100000000002",
             stacks:
               "frontdoor-sandbox-caller-token-keys frontdoor-sandbox-edge-logs-eu-west-2 frontdoor-sandbox-sealing-keys",
           },
-          {
-            account: "100000000003",
-            stacks: "domainaccount-sandbox-main network-sandbox-main",
-          },
+          { account: "100000000003", stacks: "domainaccount-sandbox-main" },
         ])}`,
         `wave2=${JSON.stringify([
           { account: "100000000001", stacks: "shared-management" },
+          { account: "100000000003", stacks: "network-sandbox-main" },
+        ])}`,
+        `wave3=${JSON.stringify([
           {
             account: "100000000003",
             stacks:
               "domain-sandbox-domain-a domain-sandbox-domain-b gateway-sandbox-main-udp",
           },
         ])}`,
-        `wave3=${JSON.stringify([
+        `wave4=${JSON.stringify([
           { account: "100000000002", stacks: "frontdoor-sandbox" },
         ])}`,
         "",

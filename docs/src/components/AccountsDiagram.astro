@@ -18,7 +18,8 @@ import Diagram from "./Diagram.astro";
       one environment, staging. platform-prod has a shared account and three environments,
       development, staging and production, which are the environments domain teams use. Every
       environment has a frontdoor account and a domain account, domain00. A shared account holds
-      the test user pool, and the pipeline API with its bucket and tables. A frontdoor account
+      the test user pool, the pipeline API with its bucket and tables, and the bucket every
+      network's flow logs go to. A frontdoor account
       holds the Frontdoor, and the caller token's keys and push ID secret. A domain account holds
       the environment's domains, the gateways they call, and their network.
     </desc>
@@ -89,7 +90,7 @@ import Diagram from "./Diagram.astro";
 
     <!-- What each kind of account holds -->
     <text class="key" x="36" y="500">Shared account</text>
-    <text class="note" x="196" y="500">One per stage: the test user pool, and the pipeline API with its bucket and tables</text>
+    <text class="note" x="196" y="500">One per stage: the test user pool, the pipeline API with its bucket and tables, and flow logs</text>
     <text class="key" x="36" y="528">Frontdoor account</text>
     <text class="note" x="196" y="528">One per environment: the Frontdoor, and the caller token's keys and push ID secret</text>
     <text class="key" x="36" y="556">Domain account</text>

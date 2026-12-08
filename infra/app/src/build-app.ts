@@ -21,6 +21,7 @@ import { FrontdoorCallerTokenKeysStack } from "./stacks/frontdoor-keys.ts";
 import { FrontdoorSealingKeysStack } from "./stacks/frontdoor-sealing-keys.ts";
 import { GatewayStack } from "./stacks/gateway.ts";
 import { NetworkStack } from "./stacks/network.ts";
+import { SharedFlowLogsStack } from "./stacks/shared-flow-logs.ts";
 import { SharedIdentityStack } from "./stacks/shared-identity.ts";
 import { SharedManagementStack } from "./stacks/shared-management.ts";
 import { SharedReleaseStack } from "./stacks/shared-release.ts";
@@ -37,6 +38,11 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
     new FunctionUrlIamCheck(),
   );
   Aspects.of(app).add(new StackTags(stage));
+
+  // Built with the shared account's stacks, so a target of one environment builds none of them.
+  const flowLogs = target.shared
+    ? new SharedFlowLogsStack(app, stage)
+    : undefined;
 
   if (target.shared) {
     new SharedIdentityStack(app, stage.shared);
@@ -80,7 +86,18 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
     );
 
     for (const domainAccount of environment.domainAccounts) {
-      const network = new NetworkStack(app, { environment, domainAccount });
+      const network = new NetworkStack(app, {
+        environment,
+        domainAccount,
+        sharedAccount: stage.shared.account,
+      });
+
+      if (flowLogs !== undefined) {
+        network.addStackDependency(
+          flowLogs,
+          "The network's flow log is made only once the bucket it writes to exists and lets its account in.",
+        );
+      }
 
       for (const gateway of domainAccount.gateways) {
         const gatewayStack = new GatewayStack(app, {
