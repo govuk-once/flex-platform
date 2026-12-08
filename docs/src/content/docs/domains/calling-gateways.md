@@ -36,7 +36,9 @@ So a domain's permissions can name its own environment's gateways and no other's
 The client takes the environment from the `FLEX_ENVIRONMENT` variable. A
 [release](/flex-platform/domains/releasing/) sets it on every domain's
 function. The client reads the variable on its first call, not when it is created. So a module can
-create its client as it is imported, and a call fails if the variable is not set. The Lambda client
+create its client as it is imported, and a call fails if the variable is not set. A domain's
+function [refuses to start](/flex-platform/domains/lambda-handler/#as-the-function-loads) without
+it, so there the call never fails for that reason. The Lambda client
 takes the region and credentials from the function it runs in.
 
 To test code that calls a gateway, set `FLEX_ENVIRONMENT`. Use the AWS SDK's own

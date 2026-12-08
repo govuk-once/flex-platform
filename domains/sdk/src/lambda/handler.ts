@@ -1,8 +1,10 @@
 // A domain's function, as the entry point `flex build` writes exports it. Everything that does
-// not change between invocations is done as the function loads: the configuration checked and its
-// routes compiled, the environment and the function's and SDK's versions read, and `console`
-// replaced. The function has loaded once that is done. Each invocation is translated for the app,
-// which answers it and logs it.
+// not change between invocations is done as the function loads: the environment checked, the
+// configuration checked and its routes compiled, the function's and SDK's versions read, and
+// `console` replaced. The function has loaded once that is done. Each invocation is translated for
+// the app, which answers it and logs it.
+
+import { requiredEnv } from "@repo/utils/required-env";
 
 import { createApp } from "../runtime/app.ts";
 import { replaceConsole } from "../runtime/console.ts";
@@ -20,8 +22,13 @@ export type LambdaHandler = (
 
 /** The domain's function handler, answering every route the domain declares. */
 export function createLambdaHandler(domain: DomainConfig): LambdaHandler {
+  // The gateway client names each gateway's function from it, on its first call, and reads it
+  // itself. Checked here so a function deployed without it never starts, rather than failing every
+  // gateway call.
+  const environment = requiredEnv("FLEX_ENVIRONMENT");
+
   const app = createApp(domain, {
-    environment: process.env.FLEX_ENVIRONMENT,
+    environment,
     functionVersion: process.env.AWS_LAMBDA_FUNCTION_VERSION,
     sdkVersion,
   });
