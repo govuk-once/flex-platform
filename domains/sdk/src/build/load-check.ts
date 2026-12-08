@@ -3,6 +3,10 @@
 
 import { runInOwnProcess } from "./own-process.ts";
 
+// The function refuses to load without an environment's name. It is a stand-in, since the build's
+// own environment is left out, and the function makes no gateway call as it loads.
+const LOAD_CHECK_ENV = { FLEX_ENVIRONMENT: "load-check" };
+
 /** Throws with what the process wrote, when the function's code does not load. */
 export async function checkFunctionLoads(
   code: string,
@@ -17,5 +21,6 @@ export async function checkFunctionLoads(
       failed: "The domain's function failed to load",
     },
     timeoutMs,
+    LOAD_CHECK_ENV,
   );
 }

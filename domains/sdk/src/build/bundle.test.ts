@@ -70,6 +70,7 @@ describe("bundleFunction", () => {
     // The function logs to standard output, so the result comes back on standard error.
     const { stderr } = await execFile(process.execPath, ["-e", script], {
       cwd: repo,
+      env: { ...process.env, FLEX_ENVIRONMENT: "development" },
     });
 
     expect(JSON.parse(stderr)).toMatchObject({

@@ -30,9 +30,10 @@ is its configuration:
 2. **Bundles the module** with a handler for it, into one CommonJS file, `index.js`. The function
    runs it as `index.handler`, the handler every
    [release](/flex-platform/domains/release-pipeline/#what-a-release-does) sets.
-3. **Loads the bundle** in a Node process of its own, without the build's environment. A
-   configuration the SDK refuses, or a module that throws or doesn't finish loading, fails the
-   build.
+3. **Loads the bundle** in a Node process of its own, without the build's environment. The one
+   variable it is given is `FLEX_ENVIRONMENT`, set to the stand-in `load-check`, since the function
+   [refuses to start](#as-the-function-loads) without it. A configuration the SDK refuses, or a
+   module that throws or doesn't finish loading, fails the build.
 4. **Builds the domain's [OpenAPI document](/flex-platform/domains/openapi-document/),** from the
    module again, in another process like the first. A schema
    [the document can't describe](/flex-platform/domains/openapi-document/#what-building-it-refuses)
@@ -85,14 +86,18 @@ the zip, so the same code is the same zip under any version.
 
 The function does what is the same for every request once, as it loads:
 
-1. **It checks the configuration.** The SDK makes every
+1. **It checks that `FLEX_ENVIRONMENT` is set,** and refuses to start if it is unset or blank. The
+   [gateway client](/flex-platform/domains/calling-gateways/) builds each gateway's function name
+   from it on its first call, so a function without it would start and then fail every gateway
+   call. A [release](/flex-platform/domains/release-pipeline/#what-a-release-does) always sets it.
+2. **It checks the configuration.** The SDK makes every
    [check](/flex-platform/domains/configuration/#errors) again, so a configuration that got past
    the build stops the function from starting.
-2. **It creates the logger,** with the domain's name, the environment from `FLEX_ENVIRONMENT`, the
+3. **It creates the logger,** with the domain's name, the environment from `FLEX_ENVIRONMENT`, the
    function's version from `AWS_LAMBDA_FUNCTION_VERSION`, and the version of the SDK the function
    was built with. See [Logging](/flex-platform/domains/logging/).
-3. **It compiles each route:** its key, its schemas, and how to read its parameters from text.
-4. **It replaces `console`,** so that what the domain's code and its libraries print is
+4. **It compiles each route:** its key, its schemas, and how to read its parameters from text.
+5. **It replaces `console`,** so that what the domain's code and its libraries print is
    [logged](/flex-platform/domains/logging/#console-output) as everything else is.
 
 The function has loaded once these are done. The SDK notes the time, to tell a

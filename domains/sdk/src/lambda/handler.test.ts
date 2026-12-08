@@ -87,8 +87,11 @@ function listDomain(
   });
 }
 
+// The function refuses to load without it, so every test that makes one sets it.
 beforeEach(() => {
   lines.length = 0;
+
+  vi.stubEnv("FLEX_ENVIRONMENT", "development");
 });
 
 afterEach(() => {
@@ -100,6 +103,26 @@ afterAll(() => {
 });
 
 describe("createLambdaHandler", () => {
+  it.each([
+    ["unset", undefined],
+    ["blank", " "],
+  ])("refuses to make the function with FLEX_ENVIRONMENT %s", (_, value) => {
+    vi.stubEnv("FLEX_ENVIRONMENT", value);
+
+    expect(() => createLambdaHandler(domain)).toThrow(
+      "Environment variable FLEX_ENVIRONMENT must be set",
+    );
+  });
+
+  it("answers a request with FLEX_ENVIRONMENT set", async () => {
+    const result = await createLambdaHandler(domain)(
+      eventFor("GET", "/v1/todos"),
+      LAMBDA_CONTEXT,
+    );
+
+    expect(result).toMatchObject({ statusCode: 200, body: '{"items":[]}' });
+  });
+
   it("routes each event to its route's handler, with its path parameters read", async () => {
     const handler = createLambdaHandler(domain);
 

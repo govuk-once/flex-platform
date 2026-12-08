@@ -15,12 +15,22 @@ describe("checkFunctionLoads", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("loads without the environment it was built in", async () => {
+  it("loads without the environment it was built in, with a stand-in for the environment's name", async () => {
     vi.stubEnv("FLEX_ENVIRONMENT", "development");
+    vi.stubEnv("FLEX_BUILD_ONLY", "set");
 
     await expect(
       checkFunctionLoads(
-        'if (process.env.FLEX_ENVIRONMENT !== undefined) throw new Error("an environment");\n',
+        'if (process.env.FLEX_ENVIRONMENT !== "load-check") throw new Error("not the stand-in");\n' +
+          'if (process.env.FLEX_BUILD_ONLY !== undefined) throw new Error("the build\'s environment");\n',
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it("passes a function that needs the environment's name to load", async () => {
+    await expect(
+      checkFunctionLoads(
+        'if (!process.env.FLEX_ENVIRONMENT) throw new Error("no environment");\nexports.handler = async () => ({});\n',
       ),
     ).resolves.toBeUndefined();
   });
