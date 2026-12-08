@@ -14,6 +14,7 @@ import {
   type PrivateApiAccess,
   WorkloadSecurityGroup,
 } from "@repo/infra-constructs";
+import { flowLogBucketName } from "@repo/shared-infra";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { CfnOutput, Stack } from "aws-cdk-lib";
 import type { InterfaceVpcEndpoint, ISecurityGroup } from "aws-cdk-lib/aws-ec2";
@@ -95,6 +96,8 @@ function privateApiAccess(
 interface NetworkStackProps {
   readonly environment: EnvironmentConfig;
   readonly domainAccount: DomainAccountConfig;
+  /** The stage's shared account, whose bucket the network's flow logs are written to. */
+  readonly sharedAccount: string;
 }
 
 /**
@@ -106,7 +109,7 @@ export class NetworkStack extends Stack {
 
   constructor(
     scope: Construct,
-    { environment, domainAccount }: NetworkStackProps,
+    { environment, domainAccount, sharedAccount }: NetworkStackProps,
   ) {
     super(scope, networkStackName(environment, domainAccount), {
       description: `Flex network for the ${domainAccount.name} domain account in the ${environment.name} environment`,
@@ -128,7 +131,11 @@ export class NetworkStack extends Stack {
       natAddresses,
     });
     new NetworkAcls(this, "NetworkAcls", { vpc, subnets });
-    new FlowLogs(this, "FlowLogs", { environment: environment.name, vpc });
+    new FlowLogs(this, "FlowLogs", {
+      environment: environment.name,
+      vpc,
+      bucketName: flowLogBucketName(sharedAccount),
+    });
 
     const endpoints = new InterfaceEndpoints(this, "Endpoints", {
       vpc,

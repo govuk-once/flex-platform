@@ -1,6 +1,7 @@
 export { ArtefactTable } from "./artefact-table.ts";
 export { CiFunction } from "./ci-function.ts";
 export { type BundleReader, DomainCodeBucket } from "./domain-code-bucket.ts";
+export { FlowLogBucket } from "./flow-log-bucket.ts";
 export { ManagementEdge } from "./management-edge.ts";
 export {
   ARTEFACT_TABLE_NAME,
@@ -9,6 +10,7 @@ export {
   ciAudience,
   CROSS_REGION_WRITER_LOG_GROUP_NAME,
   domainCodeBucketName,
+  flowLogBucketName,
   MANAGEMENT_REGION,
   MANAGEMENT_VIEWER_REQUEST_FUNCTION_NAME,
   PIPELINE_TOKEN_ISSUER,

@@ -359,7 +359,9 @@
     "name": "network-staging-domain00",
     "account": "179512357753",
     "region": "eu-west-2",
-    "dependencies": [],
+    "dependencies": [
+      "shared-flow-logs"
+    ],
     "resources": [
       {
         "logicalId": "CustomVpcRestrictDefaultSGCustomResourceProviderHandlerDC833E5E",
@@ -484,14 +486,6 @@
       {
         "logicalId": "FlowLogsRejectedLogGroupDF36CDD6",
         "type": "AWS::Logs::LogGroup"
-      },
-      {
-        "logicalId": "FlowLogsStoreBucket91AA7EB1",
-        "type": "AWS::S3::Bucket"
-      },
-      {
-        "logicalId": "FlowLogsStoreBucketPolicy882EA412",
-        "type": "AWS::S3::BucketPolicy"
       },
       {
         "logicalId": "IsolatedGatewayWorkloadIntoDynamoDb1C0F80BC",
@@ -852,6 +846,22 @@
       {
         "logicalId": "PrivateGatewayWorkloadToStsDD8CA04A",
         "type": "AWS::EC2::SecurityGroupEgress"
+      }
+    ]
+  },
+  {
+    "name": "shared-flow-logs",
+    "account": "186579591752",
+    "region": "eu-west-2",
+    "dependencies": [],
+    "resources": [
+      {
+        "logicalId": "FlowLogsStoreBucket91AA7EB1",
+        "type": "AWS::S3::Bucket"
+      },
+      {
+        "logicalId": "FlowLogsStoreBucketPolicy882EA412",
+        "type": "AWS::S3::BucketPolicy"
       }
     ]
   },

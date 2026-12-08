@@ -58,6 +58,7 @@ describe("synthStage", () => {
     synthStage(app, FIXTURE_STAGES);
 
     expect(stackNames(app.synth())).toEqual([
+      "shared-flow-logs",
       "shared-identity",
       "shared-release",
       "shared-management",

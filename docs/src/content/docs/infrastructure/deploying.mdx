@@ -47,14 +47,15 @@ For platform-dev, the waves are:
 
 | Wave | Shared account | Domain account | Frontdoor account |
 |---|---|---|---|
-| 1 | `shared-identity`, `shared-release` | `network-<environment>-<account>`, `domainaccount-<environment>-<account>` | `frontdoor-<environment>-edge-logs-eu-west-2`, `frontdoor-<environment>-caller-token-keys`, `frontdoor-<environment>-sealing-keys` |
-| 2 | `shared-management` | `domain-<environment>-<domain>`, `gateway-<environment>-<account>-<id>` | |
-| 3 | | | `frontdoor-<environment>` |
+| 1 | `shared-identity`, `shared-release`, `shared-flow-logs` | `domainaccount-<environment>-<account>` | `frontdoor-<environment>-edge-logs-eu-west-2`, `frontdoor-<environment>-caller-token-keys`, `frontdoor-<environment>-sealing-keys` |
+| 2 | `shared-management` | `network-<environment>-<account>` | |
+| 3 | | `domain-<environment>-<domain>`, `gateway-<environment>-<account>-<id>` | |
+| 4 | | | `frontdoor-<environment>` |
 
 <StackWavesDiagram />
 
-The workflow has three wave jobs. If a stage's stacks would need a fourth wave, its plan fails
-before anything deploys. A test holds every stage in config to three waves. To add a wave, add a
+The workflow has four wave jobs. If a stage's stacks would need a fifth wave, its plan fails
+before anything deploys. A test holds every stage in config to four waves. To add a wave, add a
 job to the workflow and change `DEPLOY_WAVES`.
 
 One deploy of a stage runs at a time. The others wait, oldest first.

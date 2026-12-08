@@ -27,6 +27,7 @@ jobs:
       wave1: ${{ steps.waves.outputs.wave1 }}
       wave2: ${{ steps.waves.outputs.wave2 }}
       wave3: ${{ steps.waves.outputs.wave3 }}
+      wave4: ${{ steps.waves.outputs.wave4 }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,6 +118,24 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.wave3) }}
+    permissions:
+      contents: read
+      deployments: read
+      id-token: write
+    uses: ./.github/workflows/_deploy-account.yml
+    with:
+      stage: ${{ inputs.stage }}
+      account: ${{ matrix.account }}
+      stacks: ${{ matrix.stacks }}
+
+  wave4:
+    name: Wave 4
+    needs: [plan, wave3]
+    if: needs.plan.outputs.wave4 != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.wave4) }}
     permissions:
       contents: read
       deployments: read
