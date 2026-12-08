@@ -27,7 +27,7 @@ export const STAGES: readonly StageConfig[] = [
             domains: [domains.example],
             zone: zones.DEVELOPMENT_FLEX_PLATFORM,
             network: { availabilityZones: ["eu-west-2a", "eu-west-2b"] },
-            gateways: [gateways.UDP_DEV],
+            gateways: [gateways.UDP_DEV, gateways.UNS_DEV],
           },
         ],
         frontdoor: {

@@ -15,3 +15,16 @@ export const UDP_DEV: GatewayConfig = {
   ],
   privateApiArns: ["arn:aws:execute-api:eu-west-2:542403648748:akwr19kci3"],
 };
+
+export const UNS_DEV: GatewayConfig = {
+  id: "uns",
+  hostnames: ["fyh0x3pti5.execute-api.eu-west-2.amazonaws.com"],
+  placement: "isolated",
+  secret:
+    "arn:aws:secretsmanager:eu-west-2:674663567518:secret:uns-dev/flex/consumer-dC41Ci",
+  target: null,
+  roleArns: [
+    "arn:aws:iam::674663567518:role/uns-dev-iamr-api-gateway-flex-private-private-invoker-evo",
+  ],
+  privateApiArns: ["arn:aws:execute-api:eu-west-2:674663567518:fyh0x3pti5"],
+};

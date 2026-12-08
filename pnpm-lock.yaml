@@ -719,6 +719,34 @@ importers:
         specifier: 10.15.0
         version: 10.15.0(jiti@2.7.0)(supports-color@10.2.2)
 
+  gateways/services/uns:
+    dependencies:
+      '@repo/gateway-config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      '@repo/gateway-driver-openapi-rest':
+        specifier: workspace:*
+        version: link:../../drivers/openapi-rest
+      '@repo/gateway-runtime':
+        specifier: workspace:*
+        version: link:../../shared/runtime
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../../packages/eslint-config
+      '@repo/gateway-codegen':
+        specifier: workspace:*
+        version: link:../../shared/codegen
+      '@repo/gateway-core':
+        specifier: workspace:*
+        version: link:../../shared/core
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../../../packages/tsconfig
+      eslint:
+        specifier: 10.15.0
+        version: 10.15.0(jiti@2.7.0)(supports-color@10.2.2)
+
   gateways/shared/client:
     devDependencies:
       '@aws-sdk/client-lambda':
@@ -931,6 +959,9 @@ importers:
       '@repo/gateway-service-udp':
         specifier: workspace:*
         version: link:../../gateways/services/udp
+      '@repo/gateway-service-uns':
+        specifier: workspace:*
+        version: link:../../gateways/services/uns
       '@repo/infra-constructs':
         specifier: workspace:*
         version: link:../constructs

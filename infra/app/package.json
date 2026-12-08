@@ -20,6 +20,7 @@
     "@repo/gateway-core": "workspace:*",
     "@repo/gateway-infra": "workspace:*",
     "@repo/gateway-service-udp": "workspace:*",
+    "@repo/gateway-service-uns": "workspace:*",
     "@repo/infra-constructs": "workspace:*",
     "@repo/shared-infra": "workspace:*",
     "@repo/shared-release": "workspace:*",
