@@ -93,9 +93,8 @@ export const STAGES: readonly StageConfig[] = [
         frontdoor: {
           account: "991575850800",
           zone: zones.DEVELOPMENT_FLEX_DOMAINEDGE,
-          // The staging pool, until this environment has a test pool of its own.
-          issuers: [userPools.STAGING],
-          testUserIssuer: null,
+          issuers: [],
+          testUserIssuer: userPools.PLATFORM_PROD_TEST_USERS,
         },
       },
       {

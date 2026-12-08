@@ -18,3 +18,8 @@ export const PLATFORM_DEV_TEST_USERS: TrustedIssuer = {
   issuer: "https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_UCFRiLfsD",
   clientIds: ["4hurkb79cvepuo6v078ui1rdhv"],
 };
+
+export const PLATFORM_PROD_TEST_USERS: TrustedIssuer = {
+  issuer: "https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_bgF11At9W",
+  clientIds: ["4g0odtdhcnpudp24470jrl6qnf"],
+};
