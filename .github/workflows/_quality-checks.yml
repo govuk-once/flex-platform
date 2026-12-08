@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # gitleaks needs history to scan the PR range
+          fetch-depth: 0 # gitleaks scans the whole history of the commit checked out
           persist-credentials: false
 
       - name: Scan for secrets
@@ -34,7 +34,10 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
           tar -xzf gitleaks.tar.gz gitleaks
-          ./gitleaks git --no-banner --redact --exit-code 1 .
+          # Without --log-opts gitleaks reads every fetched branch, so a finding on one branch
+          # fails every other run. These are its own options, with HEAD in place of --all.
+          ./gitleaks git --no-banner --redact --exit-code 1 \
+            --log-opts="--full-history --diff-filter=tuxdb HEAD" .
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
