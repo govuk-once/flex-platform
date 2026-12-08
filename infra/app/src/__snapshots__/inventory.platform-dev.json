@@ -554,6 +554,76 @@
     ]
   },
   {
+    "name": "gateway-development-domain00-uns",
+    "account": "098640806149",
+    "region": "eu-west-2",
+    "dependencies": [
+      "network-development-domain00"
+    ],
+    "resources": [
+      {
+        "logicalId": "GatewayFunctionB2DE2221",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "GatewayFunctionCurrentVersionEventInvokeConfig91467364",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "GatewayFunctionEventInvokeConfigE59B0415",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "GatewayLive8F175B63",
+        "type": "AWS::Lambda::Alias"
+      },
+      {
+        "logicalId": "GatewayLiveEventInvokeConfig521757B5",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "GatewayLogsLogGroup3853E15D",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "GatewayRole85066176",
+        "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "LogGroupKeyD49CF390",
+        "type": "AWS::KMS::Key"
+      },
+      {
+        "logicalId": "MockFunction6D49A0BF",
+        "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "MockFunctionCurrentVersionEventInvokeConfigA44FD77E",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "MockFunctionEventInvokeConfigEDFAE05C",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "MockLive8DC43E27",
+        "type": "AWS::Lambda::Alias"
+      },
+      {
+        "logicalId": "MockLiveEventInvokeConfigDD1419B9",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
+        "logicalId": "MockLogsLogGroup912C90C4",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "MockRole04862459",
+        "type": "AWS::IAM::Role"
+      }
+    ]
+  },
+  {
     "name": "network-development-domain00",
     "account": "098640806149",
     "region": "eu-west-2",
