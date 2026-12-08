@@ -5,6 +5,7 @@ export type ManagedRuleGroup =
   | "AWSManagedRulesCommonRuleSet"
   | "AWSManagedRulesKnownBadInputsRuleSet"
   | "AWSManagedRulesSQLiRuleSet"
+  | "AWSManagedRulesAmazonIpReputationList"
   | "AWSManagedRulesAnonymousIpList";
 
 export const BODY_SIZE_RULE_NAME = "BodySizeLimit";
@@ -153,6 +154,11 @@ export function webAclRules(props: WebAclRulesProps): CfnWebACL.RuleProperty[] {
     }),
     managedRuleGroupRule("AWSManagedRulesKnownBadInputsRuleSet"),
     managedRuleGroupRule("AWSManagedRulesSQLiRuleSet"),
+    // Counted, not blocked: it matches shared CI runners such as GitHub's, which domain teams'
+    // integration tests run from. Its matches show in metrics and logs, and nobody is turned away.
+    managedRuleGroupRule("AWSManagedRulesAmazonIpReputationList", {
+      count: true,
+    }),
     // Counted, not blocked: its matches show in metrics and logs, and nobody is turned away.
     managedRuleGroupRule("AWSManagedRulesAnonymousIpList", { count: true }),
     // A request without the header isn't counted here; the CloudFront Function refuses it. The
