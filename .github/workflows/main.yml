@@ -1,7 +1,8 @@
 name: Continuous Deployment
 
 # Runs the shared quality checks on the main branch, then publishes what releases.json records
-# that the registry does not have yet, and deploys platform-dev, then platform-staging.
+# that the registry does not have yet, and deploys platform-dev, then platform-staging, then
+# platform-prod.
 
 on:
   push:
@@ -74,6 +75,37 @@ jobs:
     uses: ./.github/workflows/_deploy.yml
     with:
       stage: platform-staging
+
+  # Only what platform-staging deployed in full goes on, behind an approval of its own, for the
+  # same reasons as platform-staging's.
+  approveProd:
+    name: Approve platform-prod
+    if: github.ref == 'refs/heads/main'
+    needs: deployStaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: platform-prod-approval
+    permissions: {}
+    steps:
+      - name: Approved
+        run: echo "Approved for platform-prod."
+
+  # One deploy covers the stage's three environments: a deploy targets a stage.
+  deployProd:
+    name: Deploy platform-prod
+    if: github.ref == 'refs/heads/main'
+    needs: approveProd
+    concurrency:
+      group: deploy-platform-prod
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      deployments: read # to find the commit the stage has
+      id-token: write # OIDC, to assume each account's deploy role
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      stage: platform-prod
 
   publish:
     name: Publish
