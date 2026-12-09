@@ -1,0 +1,37 @@
+name: Test a deployed Flex domain
+description: >-
+  Runs a domain's tests against the domain deployed in the job's environment, through the
+  Frontdoor. Each test client's callers are new test users, which the SDK's test harness asks the
+  pipeline API for as the job.
+
+inputs:
+  command:
+    description: >-
+      The command that runs the domain's tests that create a test client, such as
+      `pnpm exec vitest run .api.test`. It runs in bash, and its exit code is the step's.
+    required: true
+  api:
+    description: >-
+      The pipeline API's address, which is also the audience of the job's token. The default is
+      platform-prod's.
+    default: https://production.flex-shared.once.service.gov.uk/ci
+  working-directory:
+    description: Where the command runs, from the workspace.
+    default: .
+
+runs:
+  using: composite
+  steps:
+    # The command reaches the shell through a variable, never written into the script, so nothing
+    # in it is read as the script's own.
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FLEX_TEST_PIPELINE_API: ${{ inputs.api }}
+        FLEX_TEST_COMMAND: ${{ inputs.command }}
+      run: |
+        if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+          echo "::error::The job needs the permission id-token: write, so its tests can ask for test users"
+          exit 1
+        fi
+        bash -eo pipefail -c "$FLEX_TEST_COMMAND"
