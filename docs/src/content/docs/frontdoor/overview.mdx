@@ -143,6 +143,10 @@ its stack is deleted.
 | `/flex/frontdoor/<environment>/jwks` | eu-west-2 | The [JWKS function](/flex-platform/frontdoor/sealing-keys/#the-function) |
 | `/flex/frontdoor/<environment>/jwks-invalidation` | eu-west-2 | The [JWKS invalidation function](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) |
 
+The Frontdoor's functions write their lines in the platform's
+[telemetry layout](/flex-platform/reference/telemetry/). A request's lines are found by its
+`traceId` in the CloudFront Function's group and Lambda@Edge's.
+
 Each copy of Lambda@Edge writes in the region it ran in, to the group the function names. That
 group exists only in eu-west-2, in a stack of its own,
 `frontdoor-<environment>-edge-logs-eu-west-2`, and the role may write only there. So no copy creates a log group anywhere else, and **lines from

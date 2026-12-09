@@ -126,7 +126,8 @@ Once the revocation has written the tables:
 The alarm `frontdoor-<environment>-caller-token-key-rotation-failed` goes off when runs fail in two
 of the last three 15-minute periods. One failed run doesn't set it off, since the next run is the
 retry. The function's log group, `/flex/frontdoor/<environment>/caller-token-key-rotation`, says
-why.
+why. Its lines are in the platform's [telemetry layout](/flex-platform/reference/telemetry/), each
+with the invocation's `lambdaRequestId` and the function's `functionVersion` at its top.
 
 The function logs a key that fails its check as `key_check_failed`. The line holds its `keyId`,
 AWS's name for the error as `reason`, and `stored`: whether rotation held the key before this run.

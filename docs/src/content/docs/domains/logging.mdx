@@ -55,11 +55,10 @@ or response values.
 
 ### Telemetry
 
-`telemetry` holds a fixed `event` naming the outcome, and its `details`. The Frontdoor's
-functions, the pipeline API and the release workers write a `telemetry` field of the same shape, so
-a metric filter or a query finds an outcome by `telemetry.event`, whichever of them wrote it. They
-put their IDs in `details`. The SDK's IDs are fields of the line instead, as
-[above](#the-sdks-line).
+`telemetry` holds a fixed `event` naming the outcome, and its `details`. The Frontdoor's functions,
+the pipeline API and the release workers write their lines in the same
+[telemetry layout](/flex-platform/reference/telemetry/), with their IDs at the line's top, so a
+metric filter or a query finds an outcome by `telemetry.event`, whichever of them wrote it.
 
 Every event's `details` hold:
 
@@ -126,28 +125,13 @@ removes one, so a filter or alarm built on them keeps working.
 
 ## Following a request
 
-Each part of the platform logs the IDs it has. A domain's lines hold four that other parts also
-log, so they join the Frontdoor's lines, the domain API's and the gateways':
+A domain's lines hold the IDs other parts of the platform also log, under the same names, so they
+join the Frontdoor's lines, the domain API's access log and the gateways'.
+[Telemetry](/flex-platform/reference/telemetry/#who-writes-what) lists which component logs which
+ID, and how to find a request's lines by its `traceId`.
 
-| Logged by | Trace ID | CloudFront's request ID | API Gateway's request ID | X-Ray trace ID | Lambda's request ID |
-|---|---|---|---|---|---|
-| [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#logs) | Yes | Yes | No | No | No |
-| [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#logs) | Yes | Yes | No | No | No |
-| The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | No | No | `requestId` | `xrayTraceId` | No |
-| The domain SDK, and a handler's `log` | `traceId` | `frontdoorRequestId` | `apiRequestId` | `xrayTraceId` | `lambdaRequestId` |
-| A [gateway](/flex-platform/frontdoor/caller-token/#verifying), for a call it verified | No | `frontdoorRequestId` | No | No | No |
-
-A gateway logs `frontdoorRequestId` for each call made with the request's caller token, so it joins
-a domain's request to every gateway call the request made. `apiRequestId` joins a domain's request
-to its line in the access log, whether or not the API traces it with X-Ray. `lambdaRequestId` is the
-ID Lambda's own lines for the domain's function hold. CloudFront's lines hold their own ID as
-`requestId`.
-
-`functionVersion` joins a line to the
-[release](/flex-platform/domains/release-pipeline/#what-a-release-does) that deployed it. The release
-worker logs the same version, and the release table holds it. It logs the release's `environment`
-and `domain` too, under the same names as the SDK's lines. `sdkVersion` shows which release of the
-SDK a function runs.
+`lambdaRequestId` is also the ID Lambda's own lines for the domain's function hold. `sdkVersion`
+shows which release of the SDK a function runs.
 
 ## A handler's own lines
 

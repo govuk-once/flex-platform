@@ -352,7 +352,9 @@ The function answers with a 503 if a read fails, or if the table holds no key in
 The function never answers with an empty set. A caller could keep an empty set for an hour, and
 take it to mean there is nothing to seal to.
 
-The function logs each 503 as an error, and logs nothing for a good answer:
+The function logs each 503 as an error, and logs nothing for a good answer. Each line is in the
+platform's [telemetry layout](/flex-platform/reference/telemetry/), with the invocation's
+`lambdaRequestId` and the function's `functionVersion` at its top:
 
 | Event | Means |
 |---|---|
@@ -441,7 +443,9 @@ The function's role, `frontdoor-<environment>-jwks-invalidation`, may:
   path, so the function names the path;
 - write to its own log group, `/flex/frontdoor/<environment>/jwks-invalidation`.
 
-The function logs one line each time it runs:
+The function logs one line each time it runs, in the platform's
+[telemetry layout](/flex-platform/reference/telemetry/), with the invocation's `lambdaRequestId`
+and the function's `functionVersion` at its top:
 
 | Event | Level | Means |
 |---|---|---|

@@ -45,6 +45,7 @@ A link on the site such as `/flex-platform/gateways/overview/#a-request` is the 
 | The driver contract, and writing a driver | `drivers/contract.md`, `drivers/writing-a-driver.mdx` |
 | The openapi-rest driver | `drivers/openapi-rest/` |
 | Environment variables and the secret | `reference/environment.md` |
+| The layout of every platform log line, its IDs, and following a request | `reference/telemetry.md` |
 | Releasing packages, the record, candidates | `start/releasing.md` |
 | The accounts and why they are split, stages, stacks, and the rules for stacks | `infrastructure/overview.mdx` |
 | The CDK app's config and its checks | `infrastructure/config.md` |

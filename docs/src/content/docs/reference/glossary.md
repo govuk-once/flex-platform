@@ -192,6 +192,12 @@ A user in a stage's test user pool. Software signs in as this user with a genera
 test an environment from outside the platform. See
 [Test users](/flex-platform/infrastructure/overview/#test-users).
 
+## Trace ID
+
+The ID of one request, which the Frontdoor gives it and every later part of the platform logs as
+`traceId`. A caller reads it from `x-correlation-id`. See
+[Telemetry](/flex-platform/reference/telemetry/).
+
 ## Upstream
 
 The system a gateway calls. It holds data a domain needs. It can be another team's API, an

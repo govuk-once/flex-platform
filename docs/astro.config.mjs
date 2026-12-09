@@ -134,6 +134,7 @@ export default defineConfig({
           items: [
             "reference/packages",
             "reference/environment",
+            "reference/telemetry",
             "reference/design-constraints",
             "reference/glossary",
           ],
