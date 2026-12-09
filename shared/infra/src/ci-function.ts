@@ -58,9 +58,10 @@ export interface CiFunctionProps {
  * who may release what: the token's issuer and audience, and each domain's repository.
  *
  * Its role may write a bundle's key in the code bucket: it signs each upload a pipeline makes, and
- * a signature carries no more than the signer's own permission. It may record each version a
- * pipeline uploads and read one back, look for a bundle, to release only one that was uploaded,
- * put a release on the release worker's queue, and read how a release went.
+ * a signature carries no more than the signer's own permission. It may never read a bundle, only
+ * the tags of one, which hold what GuardDuty's scan found. It may record each version a pipeline
+ * uploads and read one back, look for a bundle by listing its key, to release only one that was
+ * uploaded, put a release on the release worker's queue, and read how a release went.
  *
  * The URL admits CloudFront alone from outside the account (see `cloudFrontFunctionUrl`). The
  * function relies on the token it verifies, never on where a request came from.
@@ -103,17 +104,21 @@ export class CiFunction extends Construct {
       logGroupName: CI_LOG_GROUP_NAME,
       policyName: "Ci",
       statements: [
-        // PutObject, to sign each upload. GetObject for HeadObject, which S3 authorises as a
-        // read, to find the version of a bundle to release. An upload's signature covers its
-        // method, so no address the function signs reads a bundle.
+        // To sign each upload, and to answer what GuardDuty has tagged a release's bundle, by
+        // reading the tags of that version. Nothing else of an object: the function reads no
+        // bundle, so no address it signs could.
         new PolicyStatement({
-          actions: ["s3:GetObject", "s3:PutObject"],
+          actions: ["s3:GetObjectVersionTagging", "s3:PutObject"],
           resources: [bundles],
         }),
-        // Without it, S3 refuses to say an object is missing, rather than saying so.
+        // To find the version of a bundle to release, by listing the versions of its key. A
+        // listing shows an object whatever GuardDuty has tagged it, so a bundle is found as soon
+        // as it is uploaded. Held to a listing that asks for keys of a bundle's shape: the
+        // function asks with a bundle's whole key as the prefix.
         new PolicyStatement({
-          actions: ["s3:ListBucket"],
+          actions: ["s3:ListBucketVersions"],
           resources: [bucket],
+          conditions: { StringLike: { "s3:prefix": bundleKey("*", "*") } },
         }),
         new PolicyStatement({
           actions: ["sqs:SendMessage"],
@@ -136,7 +141,7 @@ export class CiFunction extends Construct {
         {
           id: `AwsSolutions-IAM5[Resource::${bundles}]`,
           reason:
-            "A bundle's key holds its domain and its hash, which no stack knows. The grant is held to keys of that shape, and the function signs one only for the domain a pipeline is allowed for.",
+            "A bundle's key holds its domain and its hash, which no stack knows. The grant is held to writing keys of that shape and reading their tags, and the function signs one only for the domain a pipeline is allowed for.",
         },
       ],
       code: buildCiFunction({

@@ -167,6 +167,52 @@ describe("waitForRelease", () => {
     expect(time.slept).toEqual([5_000, 5_000]);
   });
 
+  // A step can take minutes, such as a bundle's scan, so the wait says where the release is.
+  it("says where a release under way is, once each time that changes", async () => {
+    const lines: string[] = [];
+    const { fetch } = network(
+      asked(
+        STATE("queued"),
+        STATE("queued"),
+        STATE("releasing"),
+        STATE("releasing", { step: "check-scan" }),
+        json(500, { message: "Internal server error" }),
+        STATE("releasing", { step: "check-scan" }),
+        STATE("releasing", { step: "create-function" }),
+        STATE("released", { functionVersion: "3", moved: true }),
+      ),
+    );
+
+    await waitForRelease(RELEASE_ID, {
+      ...options(fetch),
+      progress: (line) => lines.push(line),
+    });
+
+    expect(lines).toEqual([
+      "The release is queued",
+      "The platform is releasing it",
+      "The platform is releasing it, at step check-scan",
+      "The platform is releasing it, at step create-function",
+    ]);
+  });
+
+  it("says nothing of a step that isn't a short code", async () => {
+    const lines: string[] = [];
+    const { fetch } = network(
+      asked(
+        STATE("releasing", { step: "check\nscan::error::x" }),
+        STATE("released", { functionVersion: "3", moved: true }),
+      ),
+    );
+
+    await waitForRelease(RELEASE_ID, {
+      ...options(fetch),
+      progress: (line) => lines.push(line),
+    });
+
+    expect(lines).toEqual(["The platform is releasing it"]);
+  });
+
   it("uses a token again until it is about to expire", async () => {
     const time = clock();
     // Good for 70 seconds, so for the first 10: it isn't used in its last minute.
@@ -269,8 +315,8 @@ describe("waitForRelease", () => {
         STATE("queued"),
         STATE("releasing"),
         json(500, { message: "Internal server error" }),
-        STATE("releasing"),
-        STATE("releasing"),
+        STATE("releasing", { step: "check-scan" }),
+        STATE("releasing", { step: "check-scan" }),
       ),
     );
 
@@ -281,7 +327,7 @@ describe("waitForRelease", () => {
       }),
     ).rejects.toMatchObject({
       message:
-        "The release isn't live after 0 minutes: it is still releasing. It may yet finish",
+        "The release isn't live after 0 minutes: it is still releasing, at step check-scan. It may yet finish",
     });
     expect(sent).toHaveLength(6);
     expect(time.slept).toEqual([5_000, 5_000, 5_000, 5_000]);

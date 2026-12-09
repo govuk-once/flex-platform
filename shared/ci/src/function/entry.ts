@@ -7,7 +7,11 @@ import { createReleaseTable } from "@repo/shared-release";
 import { createArtefactFinder, createVersionClaim } from "./artefacts.ts";
 import { createAuthoriser, createPublishCheck } from "./authorise.ts";
 import { createCiHandler } from "./handler.ts";
-import { createBundleFinder, createReleaseQueue } from "./release-queue.ts";
+import {
+  createBundleFinder,
+  createReleaseQueue,
+  createScanFinder,
+} from "./release-queue.ts";
 import { createUploadSigner } from "./sign-upload.ts";
 import { createTokenVerifier } from "./token.ts";
 import type { CiConfig } from "./types.ts";
@@ -41,5 +45,6 @@ export const handler = createCiHandler({
     table: releases,
   }),
   findRelease: (key) => releases.get(key),
+  findScan: createScanFinder(CI_CONFIG.uploads),
   now: () => Date.now(),
 });

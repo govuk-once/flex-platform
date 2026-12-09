@@ -268,7 +268,8 @@ describe("ReleaseWorker", () => {
       ],
       [["dynamodb:GetItem", "dynamodb:UpdateItem"], TABLE_ARN],
       [
-        ["s3:GetObject", "s3:GetObjectVersion"],
+        // The last to read what GuardDuty tagged the version, which the release waits for.
+        ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectVersionTagging"],
         `arn:aws:s3:::${BUCKET}/*/bundle/*.zip`,
       ],
       ["sts:AssumeRole", TARGET.deployRoleArn],

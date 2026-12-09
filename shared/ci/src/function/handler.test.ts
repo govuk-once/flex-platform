@@ -1,5 +1,9 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
-import type { ReleaseRecord, ReleaseRequest } from "@repo/shared-release";
+import type {
+  ReleaseRecord,
+  ReleaseRequest,
+  ScanStatus,
+} from "@repo/shared-release";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -46,6 +50,10 @@ const artefacts = new Map<string, Artefact>();
 
 // Each release recorded, by its environment, domain and ID.
 const releases = new Map<string, ReleaseRecord>();
+
+// What GuardDuty has tagged a version of a bundle, by its key and version, or that the tag
+// can't be read.
+const scans = new Map<string, ScanStatus | "refused">();
 
 const VERSION_ID = "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY";
 
@@ -122,6 +130,12 @@ function handler(documents?: Record<string, unknown>) {
       Promise.resolve(
         releases.get(`${key.environment}/${key.domain}/${key.id}`),
       ),
+    findScan: (key, versionId) => {
+      const scan = scans.get(`${key}?versionId=${versionId}`);
+      return scan === "refused"
+        ? Promise.reject(new TypeError("SYNTHETIC"))
+        : Promise.resolve(scan);
+    },
     now: () => {
       const reading = now;
       now += 7;
@@ -175,6 +189,7 @@ describe("createCiHandler", () => {
     objects.clear();
     artefacts.clear();
     releases.clear();
+    scans.clear();
     vi.spyOn(console, "log").mockImplementation((line: string) => {
       logged.push(JSON.parse(line) as LogLine);
     });
@@ -675,6 +690,62 @@ describe("createCiHandler", () => {
       reason: "superseded",
     });
     expect(JSON.parse(response.body)).not.toHaveProperty("functionVersion");
+    // The bundle has no tag, so the answer has no scan.
+    expect(JSON.parse(response.body)).not.toHaveProperty("scanStatus");
+  });
+
+  // The table holds no scan. The tag is read from the version of the bundle the release is for.
+  it("answers what GuardDuty has tagged the release's bundle, read as the answer is made", async () => {
+    const { handle } = handler();
+    releases.set(`development/example/${RELEASE_ID}`, {
+      ...ASKED,
+      status: "refused",
+      step: "check-scan",
+      reason: "threats-found",
+    });
+    scans.set(`${KEY}?versionId=${ASKED.versionId}`, "THREATS_FOUND");
+
+    const response = await handle(
+      functionUrlEvent({ method: "GET", path: `${RELEASES}/${RELEASE_ID}` }),
+    );
+
+    expect(JSON.parse(response.body)).toMatchObject({
+      status: "refused",
+      step: "check-scan",
+      reason: "threats-found",
+      scanStatus: "THREATS_FOUND",
+    });
+    expect(logged).toEqual([
+      expect.objectContaining({
+        telemetry: {
+          event: "ci_release_status",
+          details: expect.objectContaining({
+            status: "refused",
+            scanStatus: "THREATS_FOUND",
+          }) as unknown,
+        },
+      }),
+    ]);
+  });
+
+  // An answer with no scan would read as a bundle not yet scanned.
+  it("fails the answer when the bundle's tag can't be read, so the pipeline asks again", async () => {
+    const { handle } = handler();
+    releases.set(`development/example/${RELEASE_ID}`, RECORD);
+    scans.set(`${KEY}?versionId=${RECORD.versionId}`, "refused");
+
+    const response = await handle(
+      functionUrlEvent({ method: "GET", path: `${RELEASES}/${RELEASE_ID}` }),
+    );
+
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain("released");
+    expect(logged).toEqual([
+      expect.objectContaining({
+        level: "ERROR",
+        telemetry: expect.objectContaining({ event: "ci_failed" }) as unknown,
+      }),
+    ]);
   });
 
   // Every release is recorded, where it was asked for or promoted to.

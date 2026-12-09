@@ -107,10 +107,49 @@ describe("createReleaseHandler", () => {
             functionVersion: "1",
             created: true,
             moved: true,
+            scanStatus: "NO_THREATS_FOUND",
           },
         },
       },
     ]);
+  });
+
+  // What the pipeline API answers with while the release runs, so a pipeline sees where it is.
+  it("records each step as it starts, and no step on a release that succeeded", async () => {
+    captureLogs();
+    const table = new FakeTable(queuedRecord());
+
+    await handlerWith(
+      fakeAws(new FakeLambda()).aws,
+      table,
+    )(event(messageFor()));
+
+    expect(table.steps).toEqual([
+      "check-order",
+      "check-scan",
+      "check-bundle",
+      "read-network",
+      "read-function",
+      "create-function",
+      "check-code",
+      "publish-version",
+      "move-alias",
+    ]);
+    expect(table.record).not.toHaveProperty("step");
+  });
+
+  it("releases all the same when no step can be recorded", async () => {
+    captureLogs();
+    const table = new FakeTable(queuedRecord());
+    table.failures.set("progress", new TypeError("SYNTHETIC"));
+
+    const response = await handlerWith(
+      fakeAws(new FakeLambda()).aws,
+      table,
+    )(event(messageFor()));
+
+    expect(response).toEqual({ batchItemFailures: [] });
+    expect(table.record).toMatchObject({ status: "released" });
   });
 
   it("gives the release's waits what is left of the worker's time, less the time to record how it went", async () => {
@@ -310,6 +349,9 @@ describe("createReleaseHandler", () => {
       step: "create-function",
       reason: "TooManyRequestsException",
     });
+    // The scan was read before the release stopped, so the log line still says what it found.
+    // The record never does: the bundle's tag is the record.
+    expect(table.record).not.toHaveProperty("scanStatus");
     expect(logs).toEqual([
       expect.objectContaining({
         level: "ERROR",
@@ -318,6 +360,7 @@ describe("createReleaseHandler", () => {
           details: expect.objectContaining({
             step: "create-function",
             reason: "TooManyRequestsException",
+            scanStatus: "NO_THREATS_FOUND",
             frames: expect.any(Array) as unknown,
           }) as unknown,
         },
@@ -348,6 +391,72 @@ describe("createReleaseHandler", () => {
         }) as unknown,
       }),
     ]);
+  });
+
+  it("lets go of a release whose bundle GuardDuty flagged, recording what it found, and makes nothing of it", async () => {
+    const logs = captureLogs();
+    const lambda = new FakeLambda();
+    const table = new FakeTable(queuedRecord());
+    const { aws, read } = fakeAws(lambda, { tag: "THREATS_FOUND" });
+
+    const response = await handlerWith(aws, table)(event(messageFor()));
+
+    expect(response).toEqual({ batchItemFailures: [] });
+    expect(table.record).toEqual(
+      queuedRecord({
+        status: "refused",
+        attempts: 1,
+        updatedAt: NOW,
+        step: "check-scan",
+        reason: "threats-found",
+      }),
+    );
+    expect(logs).toEqual([
+      expect.objectContaining({
+        level: "ERROR",
+        telemetry: {
+          event: "release_refused",
+          details: expect.objectContaining({
+            step: "check-scan",
+            reason: "threats-found",
+            scanStatus: "THREATS_FOUND",
+          }) as unknown,
+        },
+      }),
+    ]);
+    expect(read).toEqual([]);
+    expect(lambda.calls).toEqual(["getAlias"]);
+  });
+
+  it("gives a release whose bundle has no tag yet back to the queue, logging no scan", async () => {
+    const logs = captureLogs();
+    const table = new FakeTable(queuedRecord());
+
+    const response = await handlerWith(
+      fakeAws(new FakeLambda(), { tag: null }).aws,
+      table,
+    )(event(messageFor()));
+
+    expect(response).toEqual({
+      batchItemFailures: [{ itemIdentifier: MESSAGE_ID }],
+    });
+    expect(table.record).toEqual(
+      queuedRecord({
+        status: "failed",
+        attempts: 1,
+        updatedAt: NOW,
+        step: "check-scan",
+        reason: "scan-pending",
+      }),
+    );
+    expect(logs).toEqual([
+      expect.objectContaining({
+        telemetry: expect.objectContaining({
+          event: "release_failed",
+        }) as unknown,
+      }),
+    ]);
+    expect(JSON.stringify(logs)).not.toContain("scanStatus");
   });
 
   // A domain that releases quickly sees releases superseded, and nothing is wrong.

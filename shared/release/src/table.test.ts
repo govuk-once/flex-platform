@@ -133,6 +133,43 @@ describe("createReleaseTable", () => {
   });
 
   // Lambda says what is released, so that is recorded over whatever another writer left.
+  it("says which step an attempt is on, only while the release is releasing", async () => {
+    const { table, sent } = setUp();
+
+    await expect(table.progress(KEY, "check-scan", 2500)).resolves.toBe(true);
+
+    expect(sent[0]?.input).toEqual({
+      TableName: TABLE,
+      Key: ITEM_KEY,
+      UpdateExpression: "SET #step = :step, #updatedAt = :now",
+      ConditionExpression: "#status = :releasing",
+      ExpressionAttributeNames: {
+        "#status": "status",
+        "#step": "step",
+        "#updatedAt": "updatedAt",
+      },
+      ExpressionAttributeValues: {
+        ":step": { S: "check-scan" },
+        ":releasing": { S: "releasing" },
+        ":now": { N: "2500" },
+      },
+    });
+  });
+
+  // Another writer recorded an outcome since, which a step never goes over.
+  it("is false for a step it can't record, and throws anything else", async () => {
+    await expect(
+      setUp(() => {
+        throw conditionFailed();
+      }).table.progress(KEY, "check-scan", 2500),
+    ).resolves.toBe(false);
+    await expect(
+      setUp(() => {
+        throw new TypeError("SYNTHETIC");
+      }).table.progress(KEY, "check-scan", 2500),
+    ).rejects.toThrow(TypeError);
+  });
+
   it("records a release as released over anything but released", async () => {
     const { table, sent } = setUp();
 
@@ -151,8 +188,9 @@ describe("createReleaseTable", () => {
     expect(sent[0]?.input).toEqual({
       TableName: TABLE,
       Key: ITEM_KEY,
+      // A release that succeeded stopped nowhere, so the step it was last on goes.
       UpdateExpression:
-        "SET #status = :status, #updatedAt = :updatedAt, #functionVersion = :functionVersion, #created = :created, #moved = :moved",
+        "SET #status = :status, #updatedAt = :updatedAt, #functionVersion = :functionVersion, #created = :created, #moved = :moved REMOVE #step, #reason",
       ConditionExpression: "attribute_exists(id) AND #status <> :status",
       ExpressionAttributeNames: {
         "#status": "status",
@@ -160,6 +198,8 @@ describe("createReleaseTable", () => {
         "#functionVersion": "functionVersion",
         "#created": "created",
         "#moved": "moved",
+        "#step": "step",
+        "#reason": "reason",
       },
       ExpressionAttributeValues: {
         ":status": { S: "released" },

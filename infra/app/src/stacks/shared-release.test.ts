@@ -335,6 +335,39 @@ describe("SharedReleaseStack", () => {
     });
   });
 
+  // The bucket's policy names the role by its ARN, built from its name, and the role is made
+  // with that name: the same, or GuardDuty could neither scan a bundle nor tag one.
+  it("scans the bucket with GuardDuty, as the one role the bucket lets tag an object or read one not tagged clean", () => {
+    const built = Template.fromStack(build());
+    const name = `shared-domain-code-${PROD.shared.account}`;
+    const scanner = `arn:aws:iam::${PROD.shared.account}:role/shared-domain-code-scan`;
+
+    built.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "shared-domain-code-scan",
+    });
+    built.hasResourceProperties("AWS::GuardDuty::MalwareProtectionPlan", {
+      ProtectedResource: { S3Bucket: { BucketName: name } },
+    });
+    for (const Sid of [
+      "DenyWritingTheTestObjectButGuardDuty",
+      "DenyTaggingButGuardDuty",
+      "DenyReadsUnlessScannedClean",
+    ]) {
+      built.hasResourceProperties("AWS::S3::BucketPolicy", {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Sid,
+              Condition: Match.objectLike({
+                ArnNotEquals: { "aws:PrincipalArn": scanner },
+              }),
+            }),
+          ]),
+        },
+      });
+    }
+  });
+
   // Code enters the stage only where an environment publishes.
   it("builds the function with which environments take an upload", () => {
     const code = bundle();

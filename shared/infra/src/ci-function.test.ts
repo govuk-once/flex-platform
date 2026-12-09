@@ -108,9 +108,9 @@ describe("CiFunction", () => {
       "logs:PutLogEvents",
       "kms:Encrypt",
       "kms:GenerateDataKey*",
-      "s3:GetObject",
+      "s3:GetObjectVersionTagging",
       "s3:PutObject",
-      "s3:ListBucket",
+      "s3:ListBucketVersions",
       "sqs:SendMessage",
       "dynamodb:GetItem",
       "dynamodb:PutItem",
@@ -122,8 +122,8 @@ describe("CiFunction", () => {
   });
 
   // The signature on an upload carries the role's permission and no more, so this is the most
-  // any upload can do: write a key shaped like a bundle's. Never delete.
-  it("may write and read only keys shaped like a bundle's, in the code bucket, and list it", () => {
+  // any upload can do: write a key shaped like a bundle's. Never read or delete.
+  it("may write only keys shaped like a bundle's, in the code bucket, and read only their tags", () => {
     const template = Template.fromStack(build().stack);
 
     template.hasResourceProperties("AWS::IAM::Role", {
@@ -133,19 +133,42 @@ describe("CiFunction", () => {
             Statement: Match.arrayWith([
               {
                 Effect: "Allow",
-                Action: ["s3:GetObject", "s3:PutObject"],
+                Action: ["s3:GetObjectVersionTagging", "s3:PutObject"],
                 Resource: `arn:aws:s3:::${BUCKET}/*/bundle/*.zip`,
-              },
-              {
-                Effect: "Allow",
-                Action: "s3:ListBucket",
-                Resource: `arn:aws:s3:::${BUCKET}`,
               },
             ]),
           },
         },
       ],
     });
+    // Neither `s3:GetObject` nor `s3:GetObjectVersion`, which read a bundle.
+    expect(JSON.stringify(template.toJSON())).not.toMatch(
+      /"s3:GetObject(Version)?"/,
+    );
+  });
+
+  // A listing shows an object whatever its scan found, so the function finds a bundle as soon as
+  // it is uploaded. It lists with a bundle's whole key as the prefix.
+  it("may list the versions of keys shaped like a bundle's, and nothing else of the bucket", () => {
+    const template = Template.fromStack(build().stack);
+
+    template.hasResourceProperties("AWS::IAM::Role", {
+      Policies: [
+        {
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              {
+                Effect: "Allow",
+                Action: "s3:ListBucketVersions",
+                Resource: `arn:aws:s3:::${BUCKET}`,
+                Condition: { StringLike: { "s3:prefix": "*/bundle/*.zip" } },
+              },
+            ]),
+          },
+        },
+      ],
+    });
+    expect(JSON.stringify(template.toJSON())).not.toContain('"s3:ListBucket"');
   });
 
   it("may record a release in the release table, change one and read one, and in no other table", () => {

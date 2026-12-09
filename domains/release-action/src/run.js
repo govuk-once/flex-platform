@@ -131,6 +131,7 @@ async function release(io) {
     ...options,
     waitMs: inputs.waitMs,
     intervalMs: ASK_EVERY_MS,
+    progress: io.print,
     ...clock,
     ...(io.sleep !== undefined && { sleep: io.sleep }),
   });

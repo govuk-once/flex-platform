@@ -41,7 +41,10 @@ export interface ReleaseRecord extends ReleaseRequest {
   readonly updatedAt: number;
   /** How many times the worker has claimed it. */
   readonly attempts: number;
-  /** The step that stopped it, for a release that failed or was refused at one. */
+  /**
+   * The step an attempt is on, while the release is `releasing`, and the step that stopped it,
+   * for a release that failed or was refused at one.
+   */
   readonly step?: string;
   /** A fixed code for why it stopped. Never an error's text. */
   readonly reason?: string;
@@ -81,6 +84,11 @@ export interface ReleaseTable {
    * is done changes nothing. `false` for a final release.
    */
   claim(key: ReleaseKey, now: number): Promise<boolean>;
+  /**
+   * Says which step the attempt is on. Only over `releasing`, so never over an outcome: for a
+   * release in any other status it changes nothing, and says so with `false`.
+   */
+  progress(key: ReleaseKey, step: string, now: number): Promise<boolean>;
   /**
    * Records how the release went. `released` is what Lambda says, so it is recorded over anything
    * but `released`. Any other outcome is recorded only over `from`, the status its writer left the
@@ -206,6 +214,33 @@ export function createReleaseTable(
       }
     },
 
+    progress: async (key, step, now) => {
+      try {
+        await client.send(
+          new UpdateItemCommand({
+            TableName: tableName,
+            Key: keyOf(key),
+            UpdateExpression: "SET #step = :step, #updatedAt = :now",
+            ConditionExpression: "#status = :releasing",
+            ExpressionAttributeNames: {
+              "#status": "status",
+              "#step": "step",
+              "#updatedAt": "updatedAt",
+            },
+            ExpressionAttributeValues: {
+              ":step": { S: step },
+              ":releasing": { S: "releasing" },
+              ":now": { N: String(now) },
+            },
+          }),
+        );
+        return true;
+      } catch (error) {
+        if (error instanceof ConditionalCheckFailedException) return false;
+        throw error;
+      }
+    },
+
     abandon: async (key, now) => {
       try {
         await client.send(
@@ -255,14 +290,22 @@ export function createReleaseTable(
         new UpdateItemCommand({
           TableName: tableName,
           Key: keyOf(key),
-          UpdateExpression: `SET ${assignments}`,
+          // A release that succeeded stopped nowhere: the step it was last on goes.
+          UpdateExpression:
+            outcome.status === "released"
+              ? `SET ${assignments} REMOVE #step, #reason`
+              : `SET ${assignments}`,
           ConditionExpression:
             outcome.status === "released"
               ? "attribute_exists(id) AND #status <> :status"
               : "#status = :from",
-          ExpressionAttributeNames: Object.fromEntries(
-            names.map((name) => [`#${name}`, name]),
-          ),
+          ExpressionAttributeNames: {
+            ...Object.fromEntries(names.map((name) => [`#${name}`, name])),
+            ...(outcome.status === "released" && {
+              "#step": "step",
+              "#reason": "reason",
+            }),
+          },
           ExpressionAttributeValues: {
             ...Object.fromEntries(
               Object.entries(set).map(([name, value]) => [`:${name}`, value]),

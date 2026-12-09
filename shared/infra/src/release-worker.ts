@@ -77,7 +77,7 @@ export interface ReleaseWorkerProps {
  * they were asked for, one at a time, while other domains' run alongside. A release that fails is
  * given back and tried again, and after a few tries is moved to the dead-letter queue.
  *
- * Its role may read a bundle, by version, and assume the deploy role of each domain it releases,
+ * Its role may read a bundle and its tags, by version, and assume the deploy role of each domain it releases,
  * and nothing in a domain account itself. What a release may do there is the deploy role's to say.
  *
  * Anything in the account that IAM allows can invoke the function, and a function's policy can't
@@ -173,9 +173,14 @@ export class ReleaseWorker extends Construct {
           actions: RELEASE_WORKER_ACTIONS,
           resources: [props.releaseTable.arn],
         }),
-        // To hash a bundle, by version, before anything is made of it.
+        // To read what GuardDuty tagged a bundle's version, then hash the version, before
+        // anything is made of it. The bucket refuses the read of one that isn't tagged clean.
         new PolicyStatement({
-          actions: ["s3:GetObject", "s3:GetObjectVersion"],
+          actions: [
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:GetObjectVersionTagging",
+          ],
           resources: [bundles],
         }),
         ...(deployRoles.length === 0

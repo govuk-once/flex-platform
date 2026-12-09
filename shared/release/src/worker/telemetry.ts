@@ -1,9 +1,11 @@
 // One log line per release, in the pipeline API's shape. Every value is a fixed code, an ID AWS,
 // GitHub or the pipeline API issued, a name from the table, a bundle's version or hash, a function
-// version, or a source location. Never an AWS error's message, which can quote a request, or a message the
-// worker couldn't read.
+// version, GuardDuty's word for a scan, or a source location. Never an AWS error's message, which
+// can quote a request, or a message the worker couldn't read.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+
+import type { ScanStatus } from "../scan-status.ts";
 
 export type ReleaseEventName =
   | "release_done"
@@ -36,6 +38,8 @@ export interface ReleaseDetails {
   readonly attempts?: number;
   readonly step?: string;
   readonly reason?: string;
+  /** What GuardDuty tagged the bundle, for an attempt that read the tag. */
+  readonly scanStatus?: ScanStatus;
   /** The function version `live` points at, once released. */
   readonly functionVersion?: string;
   readonly created?: boolean;

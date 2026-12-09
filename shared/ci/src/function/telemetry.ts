@@ -59,6 +59,8 @@ export interface OutcomeDetails {
   readonly releaseId?: string;
   /** Where the release table has the release. */
   readonly status?: string;
+  /** What GuardDuty has tagged the release's bundle. */
+  readonly scanStatus?: string;
 }
 
 export function logOutcome(

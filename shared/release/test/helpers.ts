@@ -216,15 +216,38 @@ export class FakeLambda implements FunctionApi {
   }
 }
 
-/** AWS, as the worker sees it: the bucket holds a bundle with `held` for its hash. */
+/**
+ * AWS, as the worker sees it: the bucket holds a bundle with `held` for its hash, which GuardDuty
+ * tagged `tag`, clean unless a test says. `null` is a bundle with no tag yet.
+ */
 export function fakeAws(
   lambda: FakeLambda,
-  options: { held?: string; network?: Network; failNetwork?: Error } = {},
+  options: {
+    held?: string;
+    tag?: string | null;
+    failScan?: Error;
+    network?: Network;
+    failNetwork?: Error;
+  } = {},
 ) {
   const assumed: string[] = [];
   const read: string[] = [];
+  /** Each wait for the tag: the object version, and the time the wait was held to. */
+  const scans: { object: string; timeLeft: TimeLeft }[] = [];
   const timeLimits: TimeLeft[] = [];
   const aws: ReleaseAws = {
+    scanTag: (bucket, key, versionId, timeLeft) => {
+      scans.push({
+        object: `${bucket}/${key}?versionId=${versionId}`,
+        timeLeft,
+      });
+      if (options.failScan !== undefined) {
+        return Promise.reject(options.failScan);
+      }
+      return Promise.resolve(
+        options.tag === null ? undefined : (options.tag ?? "NO_THREATS_FOUND"),
+      );
+    },
     bundleSha256: (bucket, key, versionId) => {
       read.push(`${bucket}/${key}?versionId=${versionId}`);
       return Promise.resolve(options.held ?? SHA256);
@@ -241,7 +264,7 @@ export function fakeAws(
       };
     },
   };
-  return { aws, assumed, read, timeLimits };
+  return { aws, assumed, read, scans, timeLimits };
 }
 
 /** A release's time to wait for Lambda, which the fakes never use up. */
@@ -332,6 +355,18 @@ export class FakeTable implements ReleaseTable {
     return Promise.resolve(true);
   }
 
+  /** Each step an attempt said it was on, in order. */
+  readonly steps: string[] = [];
+
+  progress(key: ReleaseKey, step: string, now: number): Promise<boolean> {
+    this.call("progress");
+    const record = this.records.get(this.keyOf(key));
+    if (record?.status !== "releasing") return Promise.resolve(false);
+    this.steps.push(step);
+    this.records.set(this.keyOf(key), { ...record, step, updatedAt: now });
+    return Promise.resolve(true);
+  }
+
   abandon(key: ReleaseKey, now: number): Promise<boolean> {
     this.call("abandon");
     const record = this.records.get(this.keyOf(key));
@@ -365,8 +400,14 @@ export class FakeTable implements ReleaseTable {
     if (record === undefined || !recorded) {
       throw new Error("The condition failed");
     }
+    // A release that succeeded stopped nowhere.
+    const kept: Mutable<ReleaseRecord> = { ...record };
+    if (outcome.status === "released") {
+      delete kept.step;
+      delete kept.reason;
+    }
     this.records.set(this.keyOf(key), {
-      ...record,
+      ...kept,
       updatedAt: now,
       ...(outcome.status === "released"
         ? outcome
