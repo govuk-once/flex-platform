@@ -17,7 +17,7 @@ import { isScalar } from "@repo/utils/is-scalar";
 import { startTimer } from "@repo/utils/start-timer";
 
 import { logCacheLoadsTo } from "./cache-timing.ts";
-import type { VerifyCallerToken } from "./caller-token.ts";
+import type { VerifyCallerToken } from "./caller-token-checks.ts";
 import {
   createDriverContext,
   type DeadlineProvider,
@@ -29,7 +29,7 @@ import { GatewayError, isDeclaredError } from "./errors.ts";
 import { type CompiledPath, compilePaths } from "./field-path.ts";
 import type { Invocation } from "./invocation.ts";
 import { readCallIds } from "./invocation.ts";
-import { createLogger, pickFields } from "./logging.ts";
+import { type GatewayLogger, pickFields } from "./log-fields.ts";
 import { resolvePolicy } from "./policy.ts";
 import type { CompiledBinding } from "./secure.ts";
 import { compileBindings, fillSecureBindings } from "./secure.ts";
@@ -56,7 +56,8 @@ export interface HandlerDeps<TOps extends AnyOperations = AnyOperations> {
   readonly execute: ExecuteFn;
   // Verifies the caller token, before anything else is done for the call.
   readonly verifyCallerToken: VerifyCallerToken;
-  readonly environment: string;
+  // Where the handler logs: `createLogger(config.id, environment)` when deployed.
+  readonly logger: GatewayLogger;
 }
 
 export type GatewayHandler = (
@@ -250,13 +251,13 @@ export function createHandler<const TOps extends AnyOperations>(
   if (typeof deps.verifyCallerToken !== "function") {
     throw new TypeError("Gateway handler has no verifyCallerToken function");
   }
-  if (typeof deps.environment !== "string" || deps.environment.length === 0) {
-    throw new TypeError("Gateway handler has no environment");
+  if (typeof deps.logger?.child !== "function") {
+    throw new TypeError("Gateway handler has no logger");
   }
 
   const operations = compileOperations(config, deps.validators);
   const declaredMeta = compileMeta(deps.meta);
-  const gatewayLogger = createLogger(config.id, deps.environment);
+  const gatewayLogger = deps.logger;
 
   const policy = resolvePolicy(config.policy);
 

@@ -29,7 +29,8 @@
 //   client/
 //     rpc.ts            the call contract, as types
 //     index.ts          the contract and a client typed by it, which the package is built from
-//     package/          the package a domain installs: package.json, index.js and index.d.ts
+//     mock.ts           a client answered in process by the gateway's mock, the package's `./mock`
+//     package/          the package a domain installs: package.json, its modules and declarations
 
 export const CONFIG_FILE = "gateway.config.ts";
 
@@ -52,6 +53,7 @@ export const ENTRY_MODULE = "entry.js";
 export const BUNDLE_MODULE = "bundle.mjs";
 export const CONTRACT_MODULE = "rpc.ts";
 export const CLIENT_ENTRY_MODULE = "index.ts";
+export const CLIENT_MOCK_MODULE = "mock.ts";
 export const PACKAGE_DIR = "package";
 export const MANIFEST_FILE = "manifest.json";
 export const MOCK_CONFIG_MODULE = "config.js";

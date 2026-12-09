@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./in-process": "./src/in-process.ts"
   },
   "scripts": {
     "lint": "eslint src/",

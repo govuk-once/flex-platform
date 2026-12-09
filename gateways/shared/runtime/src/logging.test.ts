@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compilePaths } from "./field-path.ts";
-import {
-  createStartupLog,
-  createStartupLogger,
-  pickFields,
-} from "./logging.ts";
+import { pickFields } from "./log-fields.ts";
+import { createStartupLog, createStartupLogger } from "./logging.ts";
 
 const compile = (paths: string[]) => compilePaths(paths);
 
