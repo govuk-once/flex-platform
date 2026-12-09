@@ -58,6 +58,7 @@ describe("createAuthoriser", () => {
           name: "development",
           publishes: true,
           domains: ["example", "other"],
+          testing: null,
         },
       ],
       domains: [

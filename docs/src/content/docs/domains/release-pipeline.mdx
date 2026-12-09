@@ -14,7 +14,8 @@ tables it records in, the malware scan of each bundle, and the workers that rele
 ## The pipeline API
 
 A domain's pipeline uploads and releases its code through an API of the platform's, never through
-AWS itself, so it holds no AWS credentials. The API answers under `/ci`, at the apex of the stage's
+AWS itself, so it holds no AWS credentials. Its tests ask the same API for
+[test users](#test-users). The API answers under `/ci`, at the apex of the stage's
 shared zone, behind a CloudFront distribution of its own.
 
 ### The distribution
@@ -93,10 +94,11 @@ request, in order, it:
 2. **Finds the route.** It answers a path that matches no route with a 404. It answers a route's
    path with a method the route doesn't take with a 405, and an `Allow` header naming the methods
    it does take. Both come after the token, so a caller without one learns nothing of the routes.
-   There are three:
+   There are four:
    - `POST /ci/environments/<environment>/domains/<domain>/uploads`
    - `POST /ci/environments/<environment>/domains/<domain>/releases`
    - `GET /ci/environments/<environment>/domains/<domain>/releases/<release ID>`
+   - `POST /ci/environments/<environment>/domains/<domain>/test-users`
 
    Each route is a method, a path and its handler, in `shared/ci/src/function/routes/`. Every
    route's path names an environment and a domain, and the router refuses to start with one that
@@ -121,23 +123,26 @@ request, in order, it:
 4. **Checks the environment publishes,** for an upload or a release. New code enters a stage only
    where an environment's `release` is `"publish"`. Anywhere else, the API answers with a 409,
    `This environment takes no uploads` or `This environment takes no releases`. The pipeline is
-   allowed, so the API tells it why.
-5. **Reads the body.** It reads the body only now, for a pipeline that is allowed. Either body holds
+   allowed, so the API tells it why. For test users, it checks instead that the environment
+   trusts them, and answers a 409, `This environment has no test users`, where it doesn't.
+5. **Reads the body.** It reads the body only now, for a pipeline that is allowed. Each body holds
    nothing else, and the API answers anything else with a 400.
    - For an upload, the body is
      `{ "version": "<major.minor.patch>", "sha256": "<64 lowercase hex digits>", "size": <bytes> }`.
      It holds a [version](/flex-platform/domains/releasing/#versions), and a size from 1 byte to 250 MB, the most Lambda unzips a
      function's code to.
    - For a release, the body is `{ "version": "<major.minor.patch>" }`.
+   - For test users, the body is `{ "count": <1 to 5> }`.
 6. **Acts on the request.** For an upload, it claims the version, signs the upload, and answers 200
    with [where to send the bundle](/flex-platform/domains/releasing/#uploading-a-bundle). For a release, it queues the release of a
    bundle that was uploaded, and answers 202. See [releasing a bundle](/flex-platform/domains/releasing/#releasing-a-bundle). For a
-   `GET` of a release, it answers with [how the release went](/flex-platform/domains/releasing/#how-a-release-went).
+   `GET` of a release, it answers with [how the release went](/flex-platform/domains/releasing/#how-a-release-went). For test users, it makes
+   them and answers 201. See [test users](#test-users).
 
 `buildCiFunction` bakes these into the function when the stage is synthesized:
 
 - the issuer and the audience;
-- the environments, and whether each publishes;
+- the environments, whether each publishes, and where each trusts test users;
 - each domain's repository;
 - the bucket;
 - the artefacts and release tables' names;
@@ -159,9 +164,41 @@ run, and the commit the job runs for. Each route adds more:
   queued release, it adds the object's S3 version.
 - A release's status adds the release's ID, once it has a release ID's form, and where the table
   has the release.
+- A request for test users adds how many were made.
 
-The function never logs the token, or the address it signed an upload for. It never logs anything a
+The function never logs the token, the address it signed an upload for, or a test user's name or
+token. It never logs anything a
 repository's admin can write, such as the repository's name or an environment's.
+
+### Test users
+
+A domain's [tests](/flex-platform/domains/testing/) ask for test users to run against an
+environment as. The environment must trust
+test users: its config's `testing` names the stage's
+[test user pool](/flex-platform/infrastructure/overview/#test-users). For each user asked for, the
+function:
+
+1. creates a user in the pool, named `ci-<domain>-` and 24 random hex digits, with no invitation;
+2. gives it a password of 384 random bits, as permanent;
+3. signs it in with `InitiateAuth`, through the pool's client.
+
+It answers with the environment's Frontdoor and an access token for each user, never stored by a
+cache:
+
+```json
+{
+  "frontdoor": "https://<the environment's Frontdoor>",
+  "tokens": ["<access token>", "<access token>"]
+}
+```
+
+Each user is new, so no two requests share one, and a domain's stored state for one run's users is
+never another's. No password is stored or returned, so nobody signs in as the user again, and its
+token is the only way to act as it. The function's role may make a user and set its password in
+the stage's pool, and nothing else there. Nothing removes a test user.
+
+`buildCiFunction` bakes each environment's Frontdoor, and the pool's ID and client ID from its
+`testing.userIssuer`, into the function.
 
 ## The code bucket
 

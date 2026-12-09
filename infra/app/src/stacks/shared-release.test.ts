@@ -385,6 +385,38 @@ describe("SharedReleaseStack", () => {
     ).toEqual([true, false, false]);
   });
 
+  it("builds the function with where each environment trusts test users, and lets its role make them there", () => {
+    const code = bundle();
+    const [dev] = PROD.environments;
+    const template = Template.fromStack(build());
+
+    expect(code).toMatch(
+      new RegExp(
+        String.raw`name: "dev",[^}]+testing: \{\s+frontdoor: "https://${dev.frontdoor.zone.name.replaceAll(".", String.raw`\.`)}",\s+userPoolId: "eu-west-2_testusers",\s+clientId: "testusersclient"`,
+      ),
+    );
+    expect(code.match(/testing: null/g)).toHaveLength(2);
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "shared-ci",
+      Policies: [
+        {
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              {
+                Effect: "Allow",
+                Action: [
+                  "cognito-idp:AdminCreateUser",
+                  "cognito-idp:AdminSetUserPassword",
+                ],
+                Resource: `arn:aws:cognito-idp:eu-west-2:${PROD.shared.account}:userpool/eu-west-2_testusers`,
+              },
+            ]),
+          },
+        },
+      ],
+    });
+  });
+
   // AWS generates the host, and the distribution's stack is in another region, where
   // CloudFormation can write no parameter for this one.
   it("writes the URL's host to the distribution's region, for its stack to read", () => {

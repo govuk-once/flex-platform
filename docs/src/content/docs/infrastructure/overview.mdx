@@ -270,8 +270,10 @@ pool named in `issuers`. The same setting deploys a mock beside every gateway, b
 and mock gateways come as a set. An environment that real users reach has `testing: null`. See
 [config](/flex-platform/infrastructure/config/).
 
-- **Only an administrator creates a user.** There is no sign-up, no hosted sign-in, no account
-  recovery and no MFA.
+- **Only an administrator or the pipeline API creates a user.** There is no sign-up, no hosted
+  sign-in, no account recovery and no MFA. The
+  [pipeline API](/flex-platform/domains/release-pipeline/#test-users) makes a new user, named
+  `ci-<domain>-` and random digits, for each test user a domain's tests ask for.
 - **Every password is generated,** and the pool refuses one shorter than 64 characters. The pool's
   client, also `shared-test-users`, allows `USER_PASSWORD_AUTH` and refresh, and no other flow. So
   a test user signs in only with Cognito's public `InitiateAuth`, which needs no AWS credentials.
