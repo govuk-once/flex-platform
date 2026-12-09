@@ -3,6 +3,7 @@
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
+import { fieldsOf } from "./body.ts";
 import type { FunctionUrlEvent } from "./types.ts";
 
 /**
@@ -10,9 +11,6 @@ import type { FunctionUrlEvent } from "./types.ts";
  * it usefully exceeds.
  */
 export const MAX_BUNDLE_BYTES = 250 * 1024 * 1024;
-
-// The request's body is at most three short fields. Far longer is not one.
-const MAX_BODY_LENGTH = 1024;
 
 // A SHA-256 in hex, in lowercase, so one bundle has one key.
 export interface Bundle {
@@ -76,40 +74,10 @@ const UPLOAD_FIELDS: ReadonlySet<string> = new Set([
 
 const RELEASE_FIELDS: ReadonlySet<string> = new Set(["version"]);
 
-// The body's fields, if it is a JSON object of short length that names no others.
-function fieldsOf(
-  event: FunctionUrlEvent,
-  allowed: ReadonlySet<string>,
-): ReadonlyMap<string, unknown> | "body" {
-  const body = bodyText(event);
-  if (body === undefined || body.length > MAX_BODY_LENGTH) return "body";
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return "body";
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return "body";
-  }
-  // Own fields only: `JSON.parse` gives an object whose prototype answers to other names.
-  const fields = new Map<string, unknown>(Object.entries(parsed));
-  if ([...fields.keys()].some((name) => !allowed.has(name))) return "body";
-  return fields;
-}
-
 function isVersion(value: unknown): value is string {
   return typeof value === "string" && isBundleVersion(value);
 }
 
 function isSha256(value: unknown): value is string {
   return typeof value === "string" && isSha256Hex(value);
-}
-
-function bodyText(event: FunctionUrlEvent): string | undefined {
-  if (event.body === undefined) return undefined;
-  return event.isBase64Encoded === true
-    ? Buffer.from(event.body, "base64").toString("utf8")
-    : event.body;
 }

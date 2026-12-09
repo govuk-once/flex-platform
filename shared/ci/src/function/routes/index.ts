@@ -1,6 +1,7 @@
 import type { RouteDefinition } from "../router.ts";
 import { release } from "./release.ts";
 import { status } from "./status.ts";
+import { testUsers } from "./test-users.ts";
 import { upload } from "./upload.ts";
 
 /**
@@ -22,5 +23,10 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "GET",
     path: "/ci/environments/{environment}/domains/{domain}/releases/{releaseId}",
     handle: status,
+  },
+  {
+    method: "POST",
+    path: "/ci/environments/{environment}/domains/{domain}/test-users",
+    handle: testUsers,
   },
 ];

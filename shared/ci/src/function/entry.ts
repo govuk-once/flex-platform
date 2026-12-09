@@ -13,6 +13,7 @@ import {
   createScanFinder,
 } from "./release-queue.ts";
 import { createUploadSigner } from "./sign-upload.ts";
+import { createTestingLookup, createTestUserMaker } from "./test-users.ts";
 import { createTokenVerifier } from "./token.ts";
 import type { CiConfig } from "./types.ts";
 
@@ -46,5 +47,8 @@ export const handler = createCiHandler({
   }),
   findRelease: (key) => releases.get(key),
   findScan: createScanFinder(CI_CONFIG.uploads),
+  testing: createTestingLookup(CI_CONFIG),
+  // The stage's test user pool is in the shared account's region, as the function is.
+  createTestUsers: createTestUserMaker({ region: CI_CONFIG.uploads.region }),
   now: () => Date.now(),
 });
