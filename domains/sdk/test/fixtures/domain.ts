@@ -14,10 +14,12 @@ import {
   TodoSchema,
   UpdateTodoSchema,
 } from "./schemas.ts";
+import { createStoreClient } from "./store.ts";
 
 const domain = defineDomain({
   name: "domain-a",
   description: "Domain for my todos",
+  gateways: { store: createStoreClient },
   routes: {
     "GET /v1/todos": {
       handler: listTodos,

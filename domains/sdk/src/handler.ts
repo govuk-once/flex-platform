@@ -2,7 +2,11 @@ import type { Logger } from "pino";
 import type { input, output, ZodType } from "zod";
 
 import type { ServerErrorStatusCode } from "./http.ts";
-import type { RegisteredRouteKey, RegisteredRoutes } from "./register.ts";
+import type {
+  RegisteredGateways,
+  RegisteredRouteKey,
+  RegisteredRoutes,
+} from "./register.ts";
 import type { ResponsesOf, StatusCodesOf } from "./types.ts";
 
 // Never a key a domain uses. It carries the key a handler was typed for, without existing at
@@ -52,6 +56,8 @@ export interface RequestContext {
   readonly log: Logger;
   /** Aborts when the request's deadline passes. Pass it to anything that can be stopped. */
   readonly signal: AbortSignal;
+  /** The client of each gateway the configuration declares, by the name it gives the gateway. */
+  readonly gateways: RegisteredGateways;
 }
 
 /** What a handler is called with for a route, given the route's configuration. */

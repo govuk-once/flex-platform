@@ -296,9 +296,9 @@ describe("defineDomain", () => {
     );
   });
 
-  it("takes a name, a description and routes, and no function settings", () => {
+  it("takes a name, a description, its gateways and routes, and no function settings", () => {
     expectTypeOf<keyof DomainConfig>().toEqualTypeOf<
-      "name" | "description" | "routes"
+      "name" | "description" | "gateways" | "routes"
     >();
   });
 });

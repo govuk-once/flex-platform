@@ -1098,6 +1098,11 @@ import { createMockFixtureClient } from "${name}/mock";
 const fixture = createFixtureClient();
 // The mock is the client's own type, so a domain is given either.
 export const either: typeof fixture = createMockFixtureClient();
+// Each function carries its gateway's id, so nothing that is handed one is told it.
+export const ids: readonly ["fixture", "fixture"] = [
+  createFixtureClient.gatewayId,
+  createMockFixtureClient.gatewayId,
+];
 
 export async function created(email: string): Promise<string | undefined> {
   const response: CreateUserResponse = await fixture.createUser({
@@ -1214,7 +1219,7 @@ export const named = () => createFixtureClient({ functionName: "other" });
           await reason(called({})),
           await reason(called({})),
         ];
-        console.log(JSON.stringify({ operations: Object.keys(fixture), response, failures }));
+        console.log(JSON.stringify({ gatewayId: createFixtureClient.gatewayId, operations: Object.keys(fixture), response, failures }));
       `;
       try {
         // What a domain's function is given, and nothing from this machine's own AWS settings.
@@ -1236,6 +1241,7 @@ export const named = () => createFixtureClient({ functionName: "other" });
         );
 
         expect(JSON.parse(stdout)).toEqual({
+          gatewayId: "fixture",
           operations: ["createUser"],
           response: { ok: true, outcome: "created", data: { id: "u-1" } },
           failures: ["function_error", "invoke_failed"],
@@ -1275,6 +1281,7 @@ export const named = () => createFixtureClient({ functionName: "other" });
         );
         const [chosen, other, unchosen] = JSON.parse(process.argv[1]);
         console.log(JSON.stringify([
+          createMockFixtureClient.gatewayId,
           await called(chosen, "a@b.test"),
           await called(chosen, "taken@example.test"),
           // JSON leaves out the field, as it would going to the gateway.
@@ -1298,6 +1305,7 @@ export const named = () => createFixtureClient({ functionName: "other" });
       );
 
       expect(JSON.parse(stdout)).toEqual([
+        "fixture",
         {
           ok: true,
           outcome: "created",

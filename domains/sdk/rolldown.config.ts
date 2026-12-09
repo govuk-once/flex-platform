@@ -4,10 +4,11 @@
 // copy of each, and every gateway call has the caller context the SDK sets. The dependencies stay
 // imports too, installed beside the SDK, as Pino loads modules of its own.
 //
-// Four entries: the index, the `flex` command, and `lambda` and `openapi`, which only the command
-// uses: it bundles `lambda` into a domain's function, and `openapi` with the domain's module to
-// build its document. Only the index is exported. Code the entries share is in shared chunks, so a
-// domain's function holds one copy.
+// Five entries: the index, `testing`, the `flex` command, and `lambda` and `openapi`, which only the
+// command uses: it bundles `lambda` into a domain's function, and `openapi` with the domain's module
+// to build its document. The index and `testing` are exported. Nothing the index or `lambda`
+// imports imports `testing`, so the harness never reaches a domain's function. Code the entries
+// share is in shared chunks, so a domain's function holds one copy.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -42,6 +43,7 @@ export default defineConfig({
   cwd: import.meta.dirname,
   input: {
     index: source("index.ts"),
+    testing: source("testing", "index.ts"),
     flex: source("bin", "flex.ts"),
     lambda: source("lambda", "handler.ts"),
     openapi: source("openapi", "document.ts"),
@@ -53,14 +55,14 @@ export default defineConfig({
   external: (id) =>
     deps.some((name) => id === name || id.startsWith(`${name}/`)),
   plugins: [
-    // Declarations for the index alone, from each module's own annotations. The compiler emits
-    // none for a file it reaches through node_modules, which is how the workspace links its
-    // packages.
+    // Declarations for the exported entries alone, from each module's own annotations. The
+    // compiler emits none for a file it reaches through node_modules, which is how the workspace
+    // links its packages.
     dts({
       generator: "oxc",
       tsconfig: false,
       cwd: import.meta.dirname,
-      entry: ["src/index.ts"],
+      entry: ["src/index.ts", "src/testing/index.ts"],
     }),
     {
       name: "manifest",
@@ -76,6 +78,10 @@ export default defineConfig({
               type: "module",
               exports: {
                 ".": { types: "./index.d.ts", default: "./index.js" },
+                "./testing": {
+                  types: "./testing.d.ts",
+                  default: "./testing.js",
+                },
               },
               bin: { flex: "./flex.js" },
               files: sortedNames(Object.keys(bundle)),
