@@ -2,6 +2,7 @@ import type {
   CloudFrontResponse,
   ViewerRequestEvent,
 } from "@repo/cloudfront-function";
+import { loadViewerRequestFunction } from "@repo/cloudfront-function/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -20,19 +21,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-type Handler = (event: ViewerRequestEvent) => unknown;
-
-// Loads the built code as a module: the bundle as CloudFront receives it, with the export it had
-// removed put back so the test can call it. A data: URL needs no file, and a module loaded from
-// one can still import built-ins such as crypto.
-async function load(code: string): Promise<Handler> {
-  const source = `${code}\nexport { handler };\n`;
-  const module = (await import(
-    `data:text/javascript,${encodeURIComponent(source)}`
-  )) as { handler: Handler };
-  return module.handler;
-}
 
 // Tokens for the built function, which reads the real clock.
 function liveToken(payload: Record<string, unknown> = {}): string {
@@ -55,18 +43,25 @@ describe("buildViewerRequestFunction", () => {
     expect(code).not.toMatch(/\bexport\b/);
   });
 
-  it("runs, passing a pipeline's request on under an ID", async () => {
-    const handler = await load(buildViewerRequestFunction(CONFIG));
+  it("runs, passing a pipeline's request on under an ID that it writes to the access log", async () => {
+    const { handler, accessLog } = await loadViewerRequestFunction(
+      buildViewerRequestFunction(CONFIG),
+    );
     const event = eventWith(liveToken());
 
     expect(handler(event)).toBe(event.request);
     expect(event.request.headers["x-correlation-id"]?.value).toMatch(
       /^1-[0-9a-f]{8}-[0-9a-f]{24}$/,
     );
+    expect(accessLog).toEqual([
+      event.request.headers["x-correlation-id"]?.value,
+    ]);
   });
 
   it("refuses a token that has expired by the real clock", async () => {
-    const handler = await load(buildViewerRequestFunction(CONFIG));
+    const { handler } = await loadViewerRequestFunction(
+      buildViewerRequestFunction(CONFIG),
+    );
     const result = handler(
       eventWith(liveToken({ exp: Math.floor(Date.now() / 1000) - 1 })),
     ) as CloudFrontResponse;
@@ -75,7 +70,7 @@ describe("buildViewerRequestFunction", () => {
   });
 
   it("bakes in the issuer and the audience it was built with", async () => {
-    const other = await load(
+    const { handler: other } = await loadViewerRequestFunction(
       buildViewerRequestFunction({
         issuer: "https://issuer.example",
         audience: "https://other.flex-shared.example/ci",
@@ -92,7 +87,9 @@ describe("buildViewerRequestFunction", () => {
     expect((other(ours) as CloudFrontResponse).statusCode).toBe(401);
     expect(other(theirs)).toBe(theirs.request);
 
-    const built = await load(buildViewerRequestFunction(CONFIG));
+    const { handler: built } = await loadViewerRequestFunction(
+      buildViewerRequestFunction(CONFIG),
+    );
     expect(
       (
         built(

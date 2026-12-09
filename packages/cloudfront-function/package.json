@@ -5,10 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/function/index.ts",
-    "./build": "./src/build/build.ts"
+    "./access-log": "./src/function/access-log.ts",
+    "./build": "./src/build/build.ts",
+    "./testing": "./test/index.ts"
   },
   "scripts": {
-    "lint": "eslint src/",
+    "lint": "eslint src/ test/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

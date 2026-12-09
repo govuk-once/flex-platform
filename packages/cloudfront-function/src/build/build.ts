@@ -44,7 +44,8 @@ export function buildCloudFrontFunction({
       "rest-argument": true,
       "template-literal": true,
     },
-    external: ["crypto"],
+    // The runtime provides both modules.
+    external: ["cloudfront", "crypto"],
     define: defined,
     legalComments: "none",
     // Identifiers stay as written, so the runtime still finds handler by name.

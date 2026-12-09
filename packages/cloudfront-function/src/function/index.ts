@@ -5,6 +5,7 @@ export type {
   CloudFrontResponse,
   FieldValue,
   ViewerRequestEvent,
+  ViewerRequestOptions,
 } from "./event.ts";
 export { isJsonRequest } from "./json-request.ts";
 export { removePlatformHeaders } from "./platform-headers.ts";

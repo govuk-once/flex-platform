@@ -1,4 +1,7 @@
-import type { CloudFrontResponse } from "@repo/cloudfront-function";
+import type {
+  CloudFrontResponse,
+  ViewerRequestOptions,
+} from "@repo/cloudfront-function";
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +15,7 @@ import {
   token,
   viewerRequestEvent,
 } from "../../test/helpers.ts";
+import type { ViewerRequestConfig } from "./types.ts";
 import { viewerRequest } from "./viewer-request.ts";
 
 const TRACE_ID = traceIdFor(REQUEST_ID, NOW);
@@ -19,9 +23,11 @@ const TRACE_ID = traceIdFor(REQUEST_ID, NOW);
 const RELEASES = "/ci/environments/development/domains/example/releases";
 
 let logLines: string[];
+let accessLog: string[];
 
 beforeEach(() => {
   logLines = [];
+  accessLog = [];
   vi.spyOn(console, "log").mockImplementation((line: string) => {
     logLines.push(line);
   });
@@ -31,8 +37,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const OPTIONS: ViewerRequestOptions<ViewerRequestConfig> = {
+  config: CONFIG,
+  nowSeconds: NOW,
+  writeAccessLog: (value) => {
+    accessLog.push(value);
+  },
+};
+
 function run(...args: Parameters<typeof viewerRequestEvent>) {
-  return viewerRequest(viewerRequestEvent(...args), CONFIG, NOW);
+  return viewerRequest(viewerRequestEvent(...args), OPTIONS);
 }
 
 function loggedEvents(): unknown[] {
@@ -94,7 +108,7 @@ describe("viewerRequest", () => {
     });
     const before = structuredClone(event.request);
 
-    const result = viewerRequest(event, CONFIG, NOW);
+    const result = viewerRequest(event, OPTIONS);
 
     expect(result).toEqual({
       ...before,
@@ -106,6 +120,7 @@ describe("viewerRequest", () => {
     expect(loggedEvents()).toEqual([
       telemetry("viewer_request_token_validated"),
     ]);
+    expect(accessLog).toEqual([TRACE_ID]);
     expect(logLines.join("")).not.toContain(token());
   });
 
@@ -312,6 +327,7 @@ describe("viewerRequest", () => {
 
     expect(result).toEqual(response);
     expect(loggedEvents()).toEqual([telemetry(event, reason)]);
+    expect(accessLog).toEqual([TRACE_ID]);
     expect(logLines.join("")).not.toContain(token());
   });
 

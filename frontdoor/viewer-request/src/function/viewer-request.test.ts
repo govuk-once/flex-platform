@@ -1,4 +1,7 @@
-import type { CloudFrontResponse } from "@repo/cloudfront-function";
+import type {
+  CloudFrontResponse,
+  ViewerRequestOptions,
+} from "@repo/cloudfront-function";
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,15 +13,18 @@ import {
   token,
   viewerRequestEvent,
 } from "../../test/helpers.ts";
+import type { ViewerRequestConfig } from "./types.ts";
 import { viewerRequest } from "./viewer-request.ts";
 
 const TRACE_ID = traceIdFor(REQUEST_ID, NOW);
 const AUTHORIZATION = `Bearer ${token()}`;
 
 let logLines: string[];
+let accessLog: string[];
 
 beforeEach(() => {
   logLines = [];
+  accessLog = [];
   vi.spyOn(console, "log").mockImplementation((line: string) => {
     logLines.push(line);
   });
@@ -28,8 +34,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const OPTIONS: ViewerRequestOptions<ViewerRequestConfig> = {
+  config: CONFIG,
+  nowSeconds: NOW,
+  writeAccessLog: (value) => {
+    accessLog.push(value);
+  },
+};
+
 function run(...args: Parameters<typeof viewerRequestEvent>) {
-  return viewerRequest(viewerRequestEvent(...args), CONFIG, NOW);
+  return viewerRequest(viewerRequestEvent(...args), OPTIONS);
 }
 
 function loggedEvents(): unknown[] {
@@ -93,7 +107,7 @@ describe("viewerRequest", () => {
     });
     const before = structuredClone(event.request);
 
-    const result = viewerRequest(event, CONFIG, NOW);
+    const result = viewerRequest(event, OPTIONS);
 
     expect(result).toEqual({
       ...before,
@@ -105,6 +119,7 @@ describe("viewerRequest", () => {
     expect(loggedEvents()).toEqual([
       telemetry("viewer_request_token_validated"),
     ]);
+    expect(accessLog).toEqual([TRACE_ID]);
   });
 
   // A caller who chose the trace could tie requests together, or force every one to be sampled.
@@ -235,6 +250,10 @@ describe("viewerRequest", () => {
       authorization: AUTHORIZATION,
       "x-flex-mock-gateways": "udp",
     };
+    const withMocks = {
+      ...OPTIONS,
+      config: { ...CONFIG, mockGateways: true },
+    };
 
     it("is refused where the environment has no mock gateways", () => {
       expect(run({ headers: choosing })).toEqual(BAD_REQUEST);
@@ -254,11 +273,7 @@ describe("viewerRequest", () => {
 
     it("is passed on where the environment has them, for Lambda@Edge to judge", () => {
       const event = viewerRequestEvent({ headers: choosing });
-      const result = viewerRequest(
-        event,
-        { ...CONFIG, mockGateways: true },
-        NOW,
-      );
+      const result = viewerRequest(event, withMocks);
 
       expect(result).toBe(event.request);
       expect(event.request.headers["x-flex-mock-gateways"]).toEqual({
@@ -271,7 +286,7 @@ describe("viewerRequest", () => {
       const event = viewerRequestEvent({
         headers: { ...choosing, "x-flex-secure": "forged" },
       });
-      viewerRequest(event, { ...CONFIG, mockGateways: true }, NOW);
+      viewerRequest(event, withMocks);
 
       expect(Object.keys(event.request.headers).sort()).toEqual([
         "authorization",
@@ -368,6 +383,7 @@ describe("viewerRequest", () => {
 
     expect(result).toEqual(response);
     expect(loggedEvents()).toEqual([telemetry(event, reason)]);
+    expect(accessLog).toEqual([TRACE_ID]);
     expect(logLines.join("")).not.toContain(token());
   });
 

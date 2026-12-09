@@ -3,6 +3,7 @@ import type {
   CloudFrontResponse,
   FieldValue,
   ViewerRequestEvent,
+  ViewerRequestOptions,
 } from "@repo/cloudfront-function";
 import {
   badRequest,
@@ -35,14 +36,17 @@ import type { ViewerRequestConfig } from "./types.ts";
 // alone: Lambda@Edge holds the keys.
 export function viewerRequest(
   event: ViewerRequestEvent,
-  config: ViewerRequestConfig,
-  nowSeconds: number,
+  options: ViewerRequestOptions<ViewerRequestConfig>,
 ): CloudFrontRequest | CloudFrontResponse {
   const request = event.request;
   const headers = request.headers;
 
   const frontdoorRequestId = event.context.requestId;
-  const traceId = traceIdFor(frontdoorRequestId, nowSeconds);
+  const traceId = traceIdFor(frontdoorRequestId, options.nowSeconds);
+
+  // Before any check, so the access log's record of every request holds its trace ID, refused or
+  // not.
+  options.writeAccessLog(traceId);
   // Read before the caller's x-flex- headers are removed: where there are no mocks to choose, a
   // request that names some is refused, not answered as if it hadn't.
   const choosesMocks = headers[MOCK_GATEWAYS_HEADER] !== undefined;
@@ -51,7 +55,7 @@ export function viewerRequest(
   // choose: Lambda@Edge decides whether the caller may choose.
   removePlatformHeaders(
     headers,
-    config.mockGateways
+    options.config.mockGateways
       ? [SEALED_HEADER, MOCK_GATEWAYS_HEADER]
       : [SEALED_HEADER],
   );
@@ -68,13 +72,17 @@ export function viewerRequest(
 
   const rejection = isRepeated(headers.authorization)
     ? ({ event: "viewer_request_token_invalid", reason: "repeated" } as const)
-    : checkToken(headers.authorization?.value, config.issuers, nowSeconds);
+    : checkToken(
+        headers.authorization?.value,
+        options.config.issuers,
+        options.nowSeconds,
+      );
   if (rejection) {
     logEvent(rejection.event, requestIds, rejection.reason);
     return unauthorized(traceId);
   }
 
-  if (choosesMocks && !config.mockGateways) {
+  if (choosesMocks && !options.config.mockGateways) {
     logEvent("viewer_request_mock_gateways_rejected", requestIds);
     return badRequest(traceId);
   }

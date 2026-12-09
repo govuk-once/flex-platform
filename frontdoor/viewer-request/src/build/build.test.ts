@@ -1,7 +1,5 @@
-import type {
-  CloudFrontResponse,
-  ViewerRequestEvent,
-} from "@repo/cloudfront-function";
+import type { CloudFrontResponse } from "@repo/cloudfront-function";
+import { loadViewerRequestFunction } from "@repo/cloudfront-function/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -21,19 +19,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Handler = (event: ViewerRequestEvent) => unknown;
-
-// Loads the built code as a module: the bundle as CloudFront receives it, with the export it had
-// removed put back so the test can call it. A data: URL needs no file, and a module loaded from
-// one can still import built-ins such as crypto.
-async function load(code: string): Promise<Handler> {
-  const source = `${code}\nexport { handler };\n`;
-  const module = (await import(
-    `data:text/javascript,${encodeURIComponent(source)}`
-  )) as { handler: Handler };
-  return module.handler;
-}
-
 // Tokens for the built function, which reads the real clock.
 function liveToken(payload: Record<string, unknown> = {}): string {
   return token({}, { exp: Math.floor(Date.now() / 1000) + 3600, ...payload });
@@ -49,8 +34,10 @@ describe("buildViewerRequestFunction", () => {
     expect(code).not.toMatch(/\bexport\b/);
   });
 
-  it("runs, passing a valid request on under an ID", async () => {
-    const handler = await load(buildViewerRequestFunction(CONFIG));
+  it("runs, passing a valid request on under an ID that it writes to the access log", async () => {
+    const { handler, accessLog } = await loadViewerRequestFunction(
+      buildViewerRequestFunction(CONFIG),
+    );
     const event = viewerRequestEvent({
       headers: { authorization: `Bearer ${liveToken()}` },
     });
@@ -59,10 +46,15 @@ describe("buildViewerRequestFunction", () => {
     expect(event.request.headers["x-correlation-id"]?.value).toMatch(
       /^1-[0-9a-f]{8}-[0-9a-f]{24}$/,
     );
+    expect(accessLog).toEqual([
+      event.request.headers["x-correlation-id"]?.value,
+    ]);
   });
 
   it("keeps a sealed value, and refuses one that isn't five parts", async () => {
-    const handler = await load(buildViewerRequestFunction(CONFIG));
+    const { handler } = await loadViewerRequestFunction(
+      buildViewerRequestFunction(CONFIG),
+    );
     const event = (sealed: string) =>
       viewerRequestEvent({
         headers: {
@@ -94,7 +86,9 @@ describe("buildViewerRequestFunction", () => {
         },
       ],
     };
-    const handler = await load(buildViewerRequestFunction(config));
+    const { handler } = await loadViewerRequestFunction(
+      buildViewerRequestFunction(config),
+    );
     const result = handler(
       viewerRequestEvent({
         headers: { authorization: `Bearer ${liveToken({ iss: ISSUER })}` },

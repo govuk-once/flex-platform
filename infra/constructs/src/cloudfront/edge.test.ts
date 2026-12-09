@@ -138,6 +138,50 @@ describe("deliverAccessLogs", () => {
     });
   });
 
+  // Naming any field replaces CloudFront's defaults, so this list is checked against AWS's by hand.
+  it("delivers CloudFront's default fields, in its order, then the trace ID the viewer request function writes", () => {
+    const template = Template.fromStack(build().stack);
+
+    template.hasResourceProperties("AWS::Logs::Delivery", {
+      RecordFields: [
+        "date",
+        "time",
+        "x-edge-location",
+        "sc-bytes",
+        "c-ip",
+        "cs-method",
+        "cs(Host)",
+        "cs-uri-stem",
+        "sc-status",
+        "cs(Referer)",
+        "cs(User-Agent)",
+        "cs-uri-query",
+        "cs(Cookie)",
+        "x-edge-result-type",
+        "x-edge-request-id",
+        "x-host-header",
+        "cs-protocol",
+        "cs-bytes",
+        "time-taken",
+        "x-forwarded-for",
+        "ssl-protocol",
+        "ssl-cipher",
+        "x-edge-response-result-type",
+        "cs-protocol-version",
+        "fle-status",
+        "fle-encrypted-fields",
+        "c-port",
+        "time-to-first-byte",
+        "x-edge-detailed-result-type",
+        "sc-content-type",
+        "sc-content-len",
+        "sc-range-start",
+        "sc-range-end",
+        "viewer-request-log-data",
+      ],
+    });
+  });
+
   // The account's resource policy is what lets the delivery service write.
   it("lets the delivery service write to that log group, for this source alone", () => {
     const { stack } = build();

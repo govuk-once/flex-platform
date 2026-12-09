@@ -27,6 +27,12 @@ export interface ViewerRequestEvent {
   request: CloudFrontRequest;
 }
 
+export interface ViewerRequestOptions<Config> {
+  readonly config: Config;
+  readonly nowSeconds: number;
+  readonly writeAccessLog: (value: string) => void;
+}
+
 export interface CloudFrontResponse {
   statusCode: number;
   headers: Record<string, { value: string }>;
