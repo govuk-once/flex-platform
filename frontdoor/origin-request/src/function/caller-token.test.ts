@@ -342,6 +342,28 @@ describe("createCallerTokenSigner", () => {
     ).toBe(true);
   });
 
+  it("signs the mock gateways a test user requested, and adds the claim only when there is one", async () => {
+    const sign = createCallerTokenSigner({
+      loadKey,
+      derivePushId: () => Promise.resolve("push-id"),
+      audience: "flex:sandbox:gateways",
+      now: () => NOW,
+    });
+    const payload = async (mockGateways: readonly string[]) => {
+      const token = await sign({
+        pairwiseId: "pairwise-id",
+        jti: "request-id",
+        mockGateways,
+      });
+      return decode(token.split(".")[1] ?? "");
+    };
+
+    expect(await payload(["udp", "dvla"])).toMatchObject({
+      mockGateways: ["udp", "dvla"],
+    });
+    expect(await payload([])).not.toHaveProperty("mockGateways");
+  });
+
   it("signs nothing without the caller's push ID", async () => {
     const sign = createCallerTokenSigner({
       loadKey,

@@ -110,7 +110,7 @@ describe("buildViewerRequestFunction", () => {
       clientIds: [`client-${i}`],
     }));
 
-    expect(() => buildViewerRequestFunction({ issuers })).toThrow(
+    expect(() => buildViewerRequestFunction({ ...CONFIG, issuers })).toThrow(
       /The function is \d+ bytes; CloudFront allows 10240/,
     );
   });

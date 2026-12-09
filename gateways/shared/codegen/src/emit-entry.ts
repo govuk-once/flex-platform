@@ -24,6 +24,7 @@ import {
   createStartupLog,
   readCallerTokenVerifier,
   readUpstreamOptions,
+  verifyingMockChoice,
 } from "@repo/gateway-runtime";
 
 import config from "${CONFIG_MODULE}";
@@ -42,7 +43,12 @@ const gateway = createHandler(config, {
   validators,
   meta,
   execute,
-  verifyCallerToken: readCallerTokenVerifier(),
+  // A test user who chose the gateway's mock is refused, rather than answered by the upstream.
+  verifyCallerToken: verifyingMockChoice(
+    readCallerTokenVerifier(),
+    config.id,
+    "gateway",
+  ),
 });
 
 // The deadline is all that varies per invocation, and the platform reports it.

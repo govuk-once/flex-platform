@@ -177,6 +177,65 @@ describe("connect", () => {
     expect(sent).toMatchObject([{ body: { secure } }]);
   });
 
+  // The function each call invoked, by its name and alias.
+  const invoked = (sent: readonly Sent[]) =>
+    sent.map(({ path }) =>
+      decodeURIComponent(
+        path.replace(/^\/2015-03-31\/functions\/(.*)\/invocations$/, "$1"),
+      ),
+    );
+
+  it("invokes the gateway's mock when its caller chose it", async () => {
+    const { client, sent } = stubbed(
+      answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+    );
+    await withCallerContext(
+      { deadline: Date.now() + 60_000, mockGateways: ["fixture"] },
+      () => client.getUser({ id: "u1" }),
+    );
+
+    expect(invoked(sent)).toEqual(["gateway-sandbox-fixture-mock:live"]);
+  });
+
+  it("invokes the gateway when its caller chose no mocks", async () => {
+    const { client, sent } = stubbed(
+      answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+    );
+    await withCallerContext(
+      { deadline: Date.now() + 60_000, mockGateways: [] },
+      () => client.getUser({ id: "u1" }),
+    );
+
+    expect(invoked(sent)).toEqual([FUNCTION]);
+  });
+
+  it("invokes the gateway when its caller chose another gateway's mock", async () => {
+    const { client, sent } = stubbed(
+      answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+    );
+    await withCallerContext(
+      { deadline: Date.now() + 60_000, mockGateways: ["another-gateway"] },
+      () => client.getUser({ id: "u1" }),
+    );
+
+    expect(invoked(sent)).toEqual([FUNCTION]);
+  });
+
+  it("asks for the environment once, whether it invokes the gateway or its mock", async () => {
+    const { client, asked } = stubbed(
+      answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+    );
+    const deadline = Date.now() + 60_000;
+    await withCallerContext({ deadline, mockGateways: ["fixture"] }, () =>
+      client.getUser({ id: "u1" }),
+    );
+    await withCallerContext({ deadline, mockGateways: [] }, () =>
+      client.getUser({ id: "u2" }),
+    );
+
+    expect(asked.count).toBe(1);
+  });
+
   it("stops waiting at its caller's deadline", async () => {
     const { client, sent } = stubbed();
     const error = await failure(

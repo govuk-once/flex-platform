@@ -151,6 +151,8 @@ export interface CallerTokenClaims {
   readonly pairwiseId: string;
   /** The request's ID, CloudFront's, so a gateway call traces to the request that made it. */
   readonly jti: string;
+  /** The gateways whose mocks a test user chose. Signed only with one in it. */
+  readonly mockGateways?: readonly string[];
 }
 
 export type SignCallerToken = (claims: CallerTokenClaims) => Promise<string>;
@@ -178,7 +180,7 @@ export function createCallerTokenSigner(
   options: CallerTokenSignerOptions,
 ): SignCallerToken {
   const now = options.now ?? Date.now;
-  return async ({ pairwiseId, jti }) => {
+  return async ({ pairwiseId, jti, mockGateways = [] }) => {
     // Together, so a cold start waits for the slower of the two reads, not for both.
     const [{ kid, key }, pushId] = await Promise.all([
       options.loadKey(),
@@ -193,6 +195,7 @@ export function createCallerTokenSigner(
       iat,
       exp: iat + CALLER_TOKEN_TTL_SECONDS,
       jti,
+      ...(mockGateways.length > 0 && { mockGateways }),
     })}`;
     const signature = sign(null, Buffer.from(input), key).toString("base64url");
     return `${input}.${signature}`;

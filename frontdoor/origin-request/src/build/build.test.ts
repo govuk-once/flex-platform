@@ -32,6 +32,7 @@ const CONFIG: OriginRequestConfig = {
   privateKeysTable: "frontdoor-sandbox-caller-token-private-keys",
   sealingPrivateKeysTable: "frontdoor-sandbox-sealing-private-keys",
   pushIdSecret: "frontdoor-sandbox-push-id-secret",
+  mockGateways: null,
 };
 
 const directories: string[] = [];
@@ -188,5 +189,35 @@ describe("buildOriginRequestFunction", () => {
     expect(() => buildOriginRequestFunction({ ...CONFIG, routes })).toThrow(
       /route/,
     );
+  });
+
+  it("bakes in who may choose mock gateways, and which", () => {
+    const code = buildOriginRequestFunction({
+      ...CONFIG,
+      mockGateways: { issuer: ISSUERS[0]?.issuer ?? "", gatewayIds: ["udp"] },
+    });
+
+    expect(code).toMatch(/gatewayIds: \["udp"\]/);
+  });
+
+  it("refuses test users from an issuer it doesn't trust", () => {
+    expect(() =>
+      buildOriginRequestFunction({
+        ...CONFIG,
+        mockGateways: { issuer: UNREACHABLE_ISSUER, gatewayIds: ["udp"] },
+      }),
+    ).toThrow(/is not one the function trusts/);
+  });
+
+  it("refuses a gateway that isn't a name a gateway can have", () => {
+    expect(() =>
+      buildOriginRequestFunction({
+        ...CONFIG,
+        mockGateways: {
+          issuer: ISSUERS[0]?.issuer ?? "",
+          gatewayIds: ["udp,dvla"],
+        },
+      }),
+    ).toThrow(/is not a name a gateway can have/);
   });
 });

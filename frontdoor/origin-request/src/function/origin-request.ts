@@ -7,7 +7,12 @@ import { authorizationToken } from "./authorization.ts";
 import type { SignCallerToken } from "./caller-token.ts";
 import { forward } from "./forward.ts";
 import {
+  chosenMockGateways,
+  type MockGatewaysRefusal,
+} from "./mock-gateways.ts";
+import {
   badRequest,
+  forbidden,
   internalError,
   methodNotAllowed,
   notFound,
@@ -24,6 +29,7 @@ import { requestTraceId } from "./trace-id.ts";
 import type {
   CloudFrontRequest,
   CloudFrontResultResponse,
+  MockGatewaysConfig,
   OriginRequestEvent,
 } from "./types.ts";
 import type { Unseal } from "./unseal.ts";
@@ -34,6 +40,7 @@ export interface OriginRequestOptions {
   readonly sign: SignRequest;
   readonly signCallerToken: SignCallerToken;
   readonly unseal: Unseal;
+  readonly mockGateways: MockGatewaysConfig | null;
 }
 
 // Verify the token, route the request to its domain, sign the caller token, unseal a sealed value
@@ -98,6 +105,15 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
         return notFound(ids.traceId);
       }
 
+      // After the route, so the answer to a choice says nothing about which domains exist. Anyone
+      // but a test user is refused, not ignored, so nobody believes a mock answered who didn't.
+      const mocks = chosenMockGateways(
+        request.headers,
+        verified.issuer,
+        options.mockGateways,
+      );
+      if ("refused" in mocks) return refusedMockChoice(mocks.refused, ids);
+
       // What needs no key first, so a value the edge would never unseal costs no read.
       const sealedValues = request.headers[SEALED_HEADER] ?? [];
       let sealed: SealedValue | undefined;
@@ -119,6 +135,7 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
         options.signCallerToken({
           pairwiseId: verified.pairwiseId,
           jti: config.requestId,
+          mockGateways: mocks.gatewayIds,
         }),
         sealed === undefined ? undefined : options.unseal(sealed),
       ]);
@@ -150,6 +167,18 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
       return internalError(ids.traceId);
     }
   };
+}
+
+// Only a test user may choose, so anyone else is forbidden. Any other refusal is a choice that
+// can't be made.
+function refusedMockChoice(
+  reason: MockGatewaysRefusal,
+  ids: RequestIds,
+): CloudFrontResultResponse {
+  logOutcome("origin_request_mock_gateways_rejected", ids, { reason });
+  return reason === "not_a_test_user"
+    ? forbidden(ids.traceId)
+    : badRequest(ids.traceId);
 }
 
 function saysJson(request: CloudFrontRequest): boolean {

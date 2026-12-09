@@ -143,7 +143,8 @@ from its fixtures. Anywhere else, the stack holds no part of the mock.
 
 Everything else is as for [the gateway's function](#the-lambda-function). The mock reads no secret
 and reaches no upstream, so it is given neither a secret nor a target, and it runs isolated. It
-verifies the caller token as the gateway does.
+verifies the caller token as the gateway does, and refuses as `UNAUTHENTICATED` a caller whose
+token doesn't [choose it](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways).
 
 Its role, `gateway-<environment>-<id>-mock-execution`, may write to its own log group, create and
 remove the function's network interfaces as the gateway's role does, and scan the edge's public

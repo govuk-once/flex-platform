@@ -9,7 +9,8 @@ export type ViewerRequestEventName =
   | "viewer_request_token_expired"
   | "viewer_request_path_rejected"
   | "viewer_request_content_type_rejected"
-  | "viewer_request_sealed_rejected";
+  | "viewer_request_sealed_rejected"
+  | "viewer_request_mock_gateways_rejected";
 
 // Holds each line to one of the function's own events.
 export function logEvent(

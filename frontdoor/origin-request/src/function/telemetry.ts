@@ -13,6 +13,7 @@ export type OriginRequestEventName =
   | "origin_request_content_type_rejected"
   | "origin_request_query_rejected"
   | "origin_request_sealed_rejected"
+  | "origin_request_mock_gateways_rejected"
   | "origin_request_token_missing"
   | "origin_request_token_invalid"
   | "origin_request_token_expired"

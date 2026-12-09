@@ -23,6 +23,8 @@ export interface TokenRejection {
 /** Who a verified token is for: its `username`, which the platform calls the pairwise ID. */
 export interface VerifiedCaller {
   readonly pairwiseId: string;
+  /** The `iss` of the token, which matched a trusted issuer exactly. */
+  readonly issuer: string;
 }
 
 export type VerifyToken = (
@@ -63,9 +65,11 @@ export function createTokenVerifier(
   return async (token) => {
     const verified = await verify(token);
     if ("reason" in verified) return verified;
-    const { username } = verified.payload;
+    const { username, iss } = verified.payload;
     // The claim checks have already held it to a string that isn't empty.
     if (typeof username !== "string") return { reason: "username" };
-    return { pairwiseId: username };
+    // The verifier chose the signing keys by this claim, so it is always a trusted issuer.
+    if (typeof iss !== "string") return { reason: "issuer" };
+    return { pairwiseId: username, issuer: iss };
   };
 }
