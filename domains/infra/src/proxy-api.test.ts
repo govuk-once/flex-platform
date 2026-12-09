@@ -212,7 +212,7 @@ describe("ProxyApi", () => {
         "Fn::GetAtt": [expect.stringMatching(/^DomainAccessLogs/), "Arn"],
       });
       expect(JSON.parse(setting.Format)).toEqual({
-        requestId: "$context.requestId",
+        apiRequestId: "$context.requestId",
         xrayTraceId: "$context.xrayTraceId",
         requestTime: "$context.requestTime",
         httpMethod: "$context.httpMethod",
@@ -222,6 +222,8 @@ describe("ProxyApi", () => {
         responseLatency: "$context.responseLatency",
         integrationLatency: "$context.integrationLatency",
         errorResponseType: "$context.error.responseType",
+        environment: "sandbox",
+        domain: "domain-a",
       });
     });
 

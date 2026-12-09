@@ -4,23 +4,20 @@
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 
 // The two IDs that join this line to the rest of the request: the trace ID every later hop logs,
-// and the request ID in CloudFront's own logs. Only this line holds both.
+// and CloudFront's ID for the request, which its own logs hold.
 export interface RequestIds {
   readonly traceId: string;
-  readonly requestId: string;
+  readonly frontdoorRequestId: string;
 }
 
-// The event is one of a function's own fixed names. Details are the IDs and a fixed reason code,
-// never text from the request.
+// The event is one of a function's own fixed names. The details are a fixed reason code, never
+// text from the request.
 export function logOutcome(
   event: string,
-  ids: RequestIds,
+  requestIds: RequestIds,
   reason?: string,
 ): void {
-  const details: Record<string, string> = {
-    traceId: ids.traceId,
-    requestId: ids.requestId,
-  };
+  const details: Record<string, string> = {};
   if (reason !== undefined) details.reason = reason;
-  logTelemetry("INFO", event, details);
+  logTelemetry("INFO", event, details, requestIds);
 }

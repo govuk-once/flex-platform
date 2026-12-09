@@ -30,8 +30,18 @@ function captureLogs() {
   return lines;
 }
 
+const LAMBDA_FIELDS = {
+  lambdaRequestId: "lambda-request-1",
+  functionVersion: "$LATEST",
+};
+
 function handlerWith(table: FakeTable) {
-  return createDeadLetterHandler({ table, now: () => NOW });
+  const handler = createDeadLetterHandler({ table, now: () => NOW });
+  return (sqsEvent: SqsEvent) =>
+    handler(sqsEvent, {
+      awsRequestId: LAMBDA_FIELDS.lambdaRequestId,
+      functionVersion: LAMBDA_FIELDS.functionVersion,
+    });
 }
 
 afterEach(() => {
@@ -69,6 +79,8 @@ describe("createDeadLetterHandler", () => {
       expect(logs).toEqual([
         expect.objectContaining({
           level: "ERROR",
+          environment: "development",
+          domain: "example",
           telemetry: {
             event: "release_abandoned",
             details: expect.objectContaining({
@@ -164,6 +176,7 @@ describe("createDeadLetterHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
         telemetry: {
           event: logged,
           details: { messageId: MESSAGE_ID, durationMs: 0 },

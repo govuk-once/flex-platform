@@ -42,6 +42,14 @@ import {
   type Unseal,
 } from "./unseal.ts";
 
+const CONTEXT = { awsRequestId: "lambda-request-1", functionVersion: "7" };
+const IDS = {
+  traceId: TRACE_ID,
+  frontdoorRequestId: REQUEST_ID,
+  lambdaRequestId: "lambda-request-1",
+  functionVersion: "7",
+};
+
 const HOST = "udp.development.flex-domain00.once.service.gov.uk";
 const ROUTES = new Map([["udp", HOST]]);
 
@@ -90,14 +98,17 @@ function handlerWith(
   const { fetcher } = fakeFetcher({
     [jwksUri(ISSUER)]: jwks([{ kid: KID, key: ISSUER_KEY }]),
   });
-  return createOriginRequestHandler({
+  const handler = createOriginRequestHandler({
     verifyToken: verifyToken ?? createTokenVerifier(ISSUERS, fetcher),
     routes: ROUTES,
     sign,
     signCallerToken: signToken,
     unseal,
     mockGateways,
+    now: () => Date.now(),
   });
+
+  return (event: OriginRequestEvent) => handler(event, CONTEXT);
 }
 
 function asRequest(
@@ -223,12 +234,13 @@ describe("createOriginRequestHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...IDS,
+        domain: "udp",
         telemetry: {
           event: "origin_request_forwarded",
           details: {
-            traceId: TRACE_ID,
-            requestId: REQUEST_ID,
-            domain: "udp",
+            durationMs: 0,
+            keysFetchMs: 0,
             unsealed: false,
           },
         },
@@ -261,9 +273,10 @@ describe("createOriginRequestHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...IDS,
         telemetry: {
           event: "origin_request_mock_gateways_rejected",
-          details: { traceId: TRACE_ID, requestId: REQUEST_ID, reason },
+          details: { durationMs: 0, reason },
         },
       },
     ];
@@ -380,9 +393,10 @@ describe("createOriginRequestHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...IDS,
         telemetry: {
           event: "origin_request_route_unknown",
-          details: { traceId: TRACE_ID, requestId: REQUEST_ID },
+          details: { durationMs: 0, keysFetchMs: 0 },
         },
       },
     ]);
@@ -400,9 +414,10 @@ describe("createOriginRequestHandler", () => {
         {
           level: "INFO",
           message: "telemetry",
+          ...IDS,
           telemetry: {
             event,
-            details: { traceId: TRACE_ID, requestId: REQUEST_ID },
+            details: { durationMs: 0, keysFetchMs: 0 },
           },
         },
       ];
@@ -554,9 +569,10 @@ describe("createOriginRequestHandler", () => {
         {
           level: "INFO",
           message: "telemetry",
+          ...IDS,
           telemetry: {
             event: "origin_request_query_rejected",
-            details: { traceId: TRACE_ID, requestId: REQUEST_ID, reason },
+            details: { durationMs: 0, keysFetchMs: 0, reason },
           },
         },
       ]);
@@ -645,15 +661,24 @@ describe("createOriginRequestHandler", () => {
     ],
   ])("answers %s (%s) with the app's 401", async (event, reason, request) => {
     const response = await handlerWith()(request);
+    // Only a token the header holds reaches the verifier, which fetches the issuer's keys for it.
+    const verified = !["no-header", "no-token", "repeated", "scheme"].includes(
+      reason,
+    );
 
     expect(response).toEqual(UNAUTHORIZED);
     expect(loggedLines()).toEqual([
       {
         level: "INFO",
         message: "telemetry",
+        ...IDS,
         telemetry: {
           event,
-          details: { traceId: TRACE_ID, requestId: REQUEST_ID, reason },
+          details: {
+            durationMs: 0,
+            ...(verified && { keysFetchMs: 0 }),
+            reason,
+          },
         },
       },
     ]);
@@ -686,25 +711,40 @@ describe("createOriginRequestHandler", () => {
       signCallerToken,
       unseal: unsealNothing,
       mockGateways: null,
+      now: () => Date.now(),
     });
 
-    const response = await handler(originRequestEvent());
+    const response = await handler(originRequestEvent(), CONTEXT);
 
     expect(response).toEqual(INTERNAL_ERROR);
     expect(loggedLines()).toEqual([
       {
         level: "ERROR",
         message: "telemetry",
+        ...IDS,
         telemetry: {
           event: "origin_request_failed",
           details: {
-            traceId: TRACE_ID,
-            requestId: REQUEST_ID,
+            durationMs: 0,
+            keysFetchMs: 0,
             frames: expect.any(Array) as unknown,
           },
         },
       },
     ]);
+  });
+
+  it("says how long fetching the issuer's keys took only for the request they were fetched for", async () => {
+    const handler = handlerWith();
+
+    await handler(originRequestEvent());
+    await handler(originRequestEvent());
+
+    const [fetched, held] = loggedLines() as {
+      telemetry: { details: Record<string, unknown> };
+    }[];
+    expect(fetched?.telemetry.details).toHaveProperty("keysFetchMs", 0);
+    expect(held?.telemetry.details).not.toHaveProperty("keysFetchMs");
   });
 
   it("logs where an error was thrown, and nothing it says", async () => {
@@ -777,11 +817,12 @@ describe("createOriginRequestHandler", () => {
         {
           level: "INFO",
           message: "telemetry",
+          ...IDS,
           telemetry: {
             event: "origin_request_sealed_rejected",
             details: {
-              traceId: TRACE_ID,
-              requestId: REQUEST_ID,
+              durationMs: 0,
+              keysFetchMs: 0,
               reason,
               ...(sealingKeyId !== undefined && { sealingKeyId }),
             },
@@ -817,12 +858,13 @@ describe("createOriginRequestHandler", () => {
         {
           level: "INFO",
           message: "telemetry",
+          ...IDS,
+          domain: "udp",
           telemetry: {
             event: "origin_request_forwarded",
             details: {
-              traceId: TRACE_ID,
-              requestId: REQUEST_ID,
-              domain: "udp",
+              durationMs: 0,
+              keysFetchMs: 0,
               unsealed: true,
               sealingKeyId: KEY.kid,
             },

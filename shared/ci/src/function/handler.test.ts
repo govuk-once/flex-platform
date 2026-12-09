@@ -27,10 +27,12 @@ import { createAuthoriser, createPublishCheck } from "./authorise.ts";
 import { createCiHandler } from "./handler.ts";
 import { createUploadSigner } from "./sign-upload.ts";
 import { createTokenVerifier } from "./token.ts";
+import type { FunctionUrlEvent } from "./types.ts";
 
 interface LogLine {
   level: string;
   message: string;
+  traceId: string;
   telemetry: { event: string; details: Record<string, unknown> };
 }
 
@@ -142,7 +144,10 @@ function handler(documents?: Record<string, unknown>) {
       return reading;
     },
   });
-  return { handle, fetched: fake.fetched };
+  return {
+    handle: (event: FunctionUrlEvent) => handle(event, CONTEXT),
+    fetched: fake.fetched,
+  };
 }
 
 // The version in these tests, recorded for the bundle, which is in the bucket.
@@ -170,11 +175,16 @@ const STAGING = {
   },
 };
 
-const REQUEST = {
+const CONTEXT = { awsRequestId: LAMBDA_REQUEST_ID, functionVersion: "$LATEST" };
+const REQUEST_IDS = {
   traceId: TRACE_ID,
-  requestId: LAMBDA_REQUEST_ID,
-  durationMs: 7,
+  lambdaRequestId: LAMBDA_REQUEST_ID,
+  functionVersion: "$LATEST",
 };
+
+const TIMINGS = { durationMs: 7, keysFetchMs: 0 };
+const TIMINGS_KEYS_HELD = { durationMs: 7 };
+const TARGET = { environment: "development", domain: "example" };
 
 function body(message: string, type: string): string {
   return JSON.stringify({ message, type });
@@ -230,13 +240,13 @@ describe("createCiHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...REQUEST_IDS,
+        ...TARGET,
         telemetry: {
           event: "ci_upload_signed",
           details: {
-            ...REQUEST,
+            ...TIMINGS,
             ...CALLER,
-            environment: "development",
-            domain: "example",
             version: VERSION,
             key: KEY,
             size: BUNDLE.size,
@@ -293,10 +303,8 @@ describe("createCiHandler", () => {
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_upload_present",
       details: {
-        ...REQUEST,
+        ...TIMINGS,
         ...CALLER,
-        environment: "development",
-        domain: "example",
         version: VERSION,
         key: KEY,
         size: BUNDLE.size,
@@ -347,10 +355,8 @@ describe("createCiHandler", () => {
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_upload_version_taken",
       details: {
-        ...REQUEST,
+        ...TIMINGS_KEYS_HELD,
         ...CALLER,
-        environment: "development",
-        domain: "example",
         version: VERSION,
         key: `example/bundle/${other}.zip`,
         size: BUNDLE.size,
@@ -384,10 +390,8 @@ describe("createCiHandler", () => {
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_upload_not_accepted",
       details: {
-        ...REQUEST,
+        ...TIMINGS,
         ...CALLER,
-        environment: "staging",
-        domain: "example",
       },
     });
     expect(signed).toEqual([]);
@@ -414,10 +418,8 @@ describe("createCiHandler", () => {
       expect(logged[0]?.telemetry).toEqual({
         event: "ci_upload_invalid",
         details: {
-          ...REQUEST,
+          ...TIMINGS,
           ...CALLER,
-          environment: "development",
-          domain: "example",
           reason,
         },
       });
@@ -478,13 +480,13 @@ describe("createCiHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...REQUEST_IDS,
+        ...TARGET,
         telemetry: {
           event: "ci_release_queued",
           details: {
-            ...REQUEST,
+            ...TIMINGS,
             ...CALLER,
-            environment: "development",
-            domain: "example",
             version: VERSION,
             key: KEY,
             versionId: VERSION_ID,
@@ -511,10 +513,8 @@ describe("createCiHandler", () => {
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_release_version_unknown",
       details: {
-        ...REQUEST,
+        ...TIMINGS,
         ...CALLER,
-        environment: "development",
-        domain: "example",
         version: VERSION,
       },
     });
@@ -539,10 +539,8 @@ describe("createCiHandler", () => {
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_release_bundle_missing",
       details: {
-        ...REQUEST,
+        ...TIMINGS_KEYS_HELD,
         ...CALLER,
-        environment: "development",
-        domain: "example",
         version: VERSION,
         key: KEY,
       },
@@ -605,10 +603,8 @@ describe("createCiHandler", () => {
       expect(logged[0]?.telemetry).toEqual({
         event: "ci_release_invalid",
         details: {
-          ...REQUEST,
+          ...TIMINGS,
           ...CALLER,
-          environment: "development",
-          domain: "example",
           reason,
         },
       });
@@ -656,13 +652,13 @@ describe("createCiHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...REQUEST_IDS,
+        ...TARGET,
         telemetry: {
           event: "ci_release_status",
           details: {
-            ...REQUEST,
+            ...TIMINGS,
             ...CALLER,
-            environment: "development",
-            domain: "example",
             releaseId: RELEASE_ID,
             status: "released",
           },
@@ -790,10 +786,8 @@ describe("createCiHandler", () => {
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_release_status_unknown",
       details: {
-        ...REQUEST,
+        ...TIMINGS,
         ...CALLER,
-        environment: "development",
-        domain: "example",
         releaseId: RELEASE_ID,
       },
     });
@@ -817,10 +811,8 @@ describe("createCiHandler", () => {
       expect(logged[0]?.telemetry).toEqual({
         event: "ci_release_status_unknown",
         details: {
-          ...REQUEST,
+          ...TIMINGS,
           ...CALLER,
-          environment: "development",
-          domain: "example",
           reason: "release-id",
         },
       });
@@ -869,7 +861,10 @@ describe("createCiHandler", () => {
       });
       expect(logged).toEqual([
         expect.objectContaining({
-          telemetry: { event: "ci_token_missing", details: REQUEST },
+          telemetry: {
+            event: "ci_token_missing",
+            details: TIMINGS_KEYS_HELD,
+          },
         }),
       ]);
       expect(fetched).toEqual([]);
@@ -893,7 +888,7 @@ describe("createCiHandler", () => {
       expect.objectContaining({
         telemetry: {
           event: "ci_token_invalid",
-          details: { ...REQUEST, reason: "signature" },
+          details: { ...TIMINGS, reason: "signature" },
         },
       }),
     ]);
@@ -913,7 +908,7 @@ describe("createCiHandler", () => {
     ).resolves.toMatchObject({ statusCode: 401 });
     expect(logged[0]?.telemetry).toEqual({
       event: "ci_token_expired",
-      details: { ...REQUEST, reason: "expired" },
+      details: { ...TIMINGS, reason: "expired" },
     });
   });
 
@@ -952,7 +947,7 @@ describe("createCiHandler", () => {
       );
       expect(logged[0]?.telemetry).toEqual({
         event: "ci_method_rejected",
-        details: { ...REQUEST, ...CALLER },
+        details: { ...TIMINGS, ...CALLER },
       });
     },
   );
@@ -972,7 +967,7 @@ describe("createCiHandler", () => {
       });
       expect(logged[0]?.telemetry).toEqual({
         event: "ci_route_unknown",
-        details: { ...REQUEST, ...CALLER },
+        details: { ...TIMINGS, ...CALLER },
       });
     },
   );
@@ -1041,10 +1036,12 @@ describe("createCiHandler", () => {
       expect(logged).toHaveLength(1);
       expect(logged[0]?.telemetry.event).toBe("ci_forbidden");
       expect(logged[0]?.telemetry.details).toMatchObject({
-        ...REQUEST,
+        ...TIMINGS,
         reason,
       });
       // The path's names are the caller's own until the pipeline is allowed.
+      expect(logged[0]).not.toHaveProperty("environment");
+      expect(logged[0]).not.toHaveProperty("domain");
       expect(logged[0]?.telemetry.details).not.toHaveProperty("environment");
       expect(logged[0]?.telemetry.details).not.toHaveProperty("domain");
     },
@@ -1061,9 +1058,10 @@ describe("createCiHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...REQUEST_IDS,
         telemetry: {
           event: "ci_failed",
-          details: { ...REQUEST, frames: expect.any(Array) as unknown },
+          details: { ...TIMINGS, frames: expect.any(Array) as unknown },
         },
       },
     ]);
@@ -1125,7 +1123,7 @@ describe("createCiHandler", () => {
 
       expect(derived).toMatch(/^1-[0-9a-f]{8}-[0-9a-f]{24}$/);
       expect(response.headers["x-correlation-id"]).toBe(derived);
-      expect(logged[0]?.telemetry.details.traceId).toBe(derived);
+      expect(logged[0]?.traceId).toBe(derived);
     },
   );
 });

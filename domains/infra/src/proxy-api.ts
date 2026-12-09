@@ -199,7 +199,7 @@ export class ProxyApi extends Construct {
         accessLogDestination: new LogGroupLogDestination(accessLogs.logGroup),
         accessLogFormat: AccessLogFormat.custom(
           JSON.stringify({
-            requestId: AccessLogField.contextRequestId(),
+            apiRequestId: AccessLogField.contextRequestId(),
             xrayTraceId: AccessLogField.contextXrayTraceId(),
             requestTime: AccessLogField.contextRequestTime(),
             httpMethod: AccessLogField.contextHttpMethod(),
@@ -209,6 +209,8 @@ export class ProxyApi extends Construct {
             responseLatency: AccessLogField.contextResponseLatency(),
             integrationLatency: AccessLogField.contextIntegrationLatency(),
             errorResponseType: AccessLogField.contextErrorResponseType(),
+            environment,
+            domain,
           }),
         ),
         tracingEnabled: true,

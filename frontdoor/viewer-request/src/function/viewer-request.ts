@@ -41,8 +41,8 @@ export function viewerRequest(
   const request = event.request;
   const headers = request.headers;
 
-  const requestId = event.context.requestId;
-  const traceId = traceIdFor(requestId, nowSeconds);
+  const frontdoorRequestId = event.context.requestId;
+  const traceId = traceIdFor(frontdoorRequestId, nowSeconds);
   // Read before the caller's x-flex- headers are removed: where there are no mocks to choose, a
   // request that names some is refused, not answered as if it hadn't.
   const choosesMocks = headers[MOCK_GATEWAYS_HEADER] !== undefined;
@@ -59,10 +59,10 @@ export function viewerRequest(
   // no X-Amzn-Trace-Id: API Gateway rewrites that header before it checks a signature, so the
   // X-Ray trace starts there.
   headers["x-correlation-id"] = { value: traceId };
-  const ids = { traceId, requestId };
+  const requestIds = { traceId, frontdoorRequestId };
 
   if (!ALLOWED_METHODS.includes(request.method)) {
-    logEvent("viewer_request_method_rejected", ids);
+    logEvent("viewer_request_method_rejected", requestIds);
     return methodNotAllowed(traceId, ALLOWED_METHODS);
   }
 
@@ -70,22 +70,22 @@ export function viewerRequest(
     ? ({ event: "viewer_request_token_invalid", reason: "repeated" } as const)
     : checkToken(headers.authorization?.value, config.issuers, nowSeconds);
   if (rejection) {
-    logEvent(rejection.event, ids, rejection.reason);
+    logEvent(rejection.event, requestIds, rejection.reason);
     return unauthorized(traceId);
   }
 
   if (choosesMocks && !config.mockGateways) {
-    logEvent("viewer_request_mock_gateways_rejected", ids);
+    logEvent("viewer_request_mock_gateways_rejected", requestIds);
     return badRequest(traceId);
   }
 
   if (!isRoutable(request.uri)) {
-    logEvent("viewer_request_path_rejected", ids);
+    logEvent("viewer_request_path_rejected", requestIds);
     return notFound(traceId);
   }
 
   if (!isJsonRequest(request)) {
-    logEvent("viewer_request_content_type_rejected", ids);
+    logEvent("viewer_request_content_type_rejected", requestIds);
     return unsupportedMediaType(traceId);
   }
 
@@ -93,12 +93,12 @@ export function viewerRequest(
   if (sealed !== undefined) {
     const reason = sealedRejection(sealed);
     if (reason !== undefined) {
-      logEvent("viewer_request_sealed_rejected", ids, reason);
+      logEvent("viewer_request_sealed_rejected", requestIds, reason);
       return badRequest(traceId);
     }
   }
 
-  logEvent("viewer_request_token_validated", ids);
+  logEvent("viewer_request_token_validated", requestIds);
   return request;
 }
 

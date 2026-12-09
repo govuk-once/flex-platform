@@ -1,11 +1,13 @@
+import type { InvocationContext } from "@repo/lambda-function";
+
 import type { ReleaseTable } from "../table.ts";
+import type { MessageLog } from "../worker/message.ts";
 import {
   askedFor,
   eachMessage,
   messageLog,
   releaseFor,
 } from "../worker/message.ts";
-import { logRelease } from "../worker/telemetry.ts";
 import type { SqsBatchResponse, SqsEvent } from "../worker/types.ts";
 
 export interface DeadLetterHandlerOptions {
@@ -29,17 +31,25 @@ export interface DeadLetterHandlerOptions {
 // only once the handler returns without giving it back. So a handler that stops after recording
 // leaves the message to come again, and finds the release already given up the next time.
 export function createDeadLetterHandler(options: DeadLetterHandlerOptions) {
-  return (event: SqsEvent): Promise<SqsBatchResponse> =>
-    eachMessage(event, (messageId, body) => giveUp(options, messageId, body));
+  return (
+    event: SqsEvent,
+    context: InvocationContext,
+  ): Promise<SqsBatchResponse> =>
+    eachMessage(event, (messageId, body) =>
+      giveUp(
+        options,
+        messageLog(messageId, { context, now: options.now }),
+        body,
+      ),
+    );
 }
 
 // Whether the message is done with. `false` gives it back to the queue.
 async function giveUp(
   options: DeadLetterHandlerOptions,
-  messageId: string,
+  log: MessageLog,
   body: string,
 ): Promise<boolean> {
-  const log = messageLog(messageId, options.now);
   const found = await releaseFor(options.table, body, log, "abandon");
   if (typeof found === "boolean") return found;
   const { key, record } = found;
@@ -54,11 +64,11 @@ async function giveUp(
   }
   // Final or given up already, such as by the last attempt, or by this worker before it stopped.
   if (!abandoned) {
-    logRelease("INFO", "release_not_abandoned", log.details(asked));
+    log.write("INFO", "release_not_abandoned", asked);
     return true;
   }
-  logRelease("ERROR", "release_abandoned", {
-    ...log.details(asked),
+  log.write("ERROR", "release_abandoned", {
+    ...asked,
     attempts: record.attempts,
     ...(record.step !== undefined && { step: record.step }),
     ...(record.reason !== undefined && { reason: record.reason }),

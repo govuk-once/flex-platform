@@ -37,9 +37,18 @@ function captureLogs() {
   return lines;
 }
 
+const LAMBDA_FIELDS = {
+  lambdaRequestId: "lambda-request-1",
+  functionVersion: "$LATEST",
+};
+
 // Lambda's context, with this much of the worker's time left.
 function contextWith(remainingMs: number) {
-  return { getRemainingTimeInMillis: () => remainingMs };
+  return {
+    awsRequestId: LAMBDA_FIELDS.lambdaRequestId,
+    functionVersion: LAMBDA_FIELDS.functionVersion,
+    getRemainingTimeInMillis: () => remainingMs,
+  };
 }
 
 function handlerWith(aws: ReleaseAws, table: FakeTable) {
@@ -52,10 +61,11 @@ function handlerWith(aws: ReleaseAws, table: FakeTable) {
   return (sqsEvent: SqsEvent) => handler(sqsEvent, contextWith(14 * 60_000));
 }
 
+// What the release is for, which each line about it holds at its top.
+const TARGET = { environment: "development", domain: "example" };
+
 const ASKED = {
   releaseId: RELEASE_ID,
-  environment: "development",
-  domain: "example",
   version: VERSION,
   sha256: SHA256,
   runId: "12345678901",
@@ -98,6 +108,8 @@ describe("createReleaseHandler", () => {
       {
         level: "INFO",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
+        ...TARGET,
         telemetry: {
           event: "release_done",
           details: {
@@ -184,6 +196,7 @@ describe("createReleaseHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
         telemetry: {
           event: "release_unknown",
           details: { messageId: MESSAGE_ID, durationMs: 0 },
@@ -487,6 +500,7 @@ describe("createReleaseHandler", () => {
     expect(logs).toEqual([
       expect.objectContaining({
         level: "INFO",
+        ...TARGET,
         telemetry: expect.objectContaining({
           event: "release_superseded",
           details: expect.objectContaining({
@@ -588,6 +602,7 @@ describe("createReleaseHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
         telemetry: {
           event: "release_invalid",
           details: { messageId: MESSAGE_ID, durationMs: 0 },

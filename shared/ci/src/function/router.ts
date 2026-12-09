@@ -12,7 +12,7 @@ import {
 
 import type { ReleaseTarget } from "./authorise.ts";
 import type { CiOptions } from "./options.ts";
-import type { OutcomeDetails, RequestDetails } from "./telemetry.ts";
+import type { OutcomeDetails, RequestLine } from "./telemetry.ts";
 import type { Pipeline } from "./token.ts";
 import type { FunctionUrlEvent, FunctionUrlResult } from "./types.ts";
 
@@ -27,7 +27,7 @@ export interface RouteContext {
   readonly params: ReadonlyMap<string, string>;
   /** What the log says of the request so far: the caller, and the target. */
   readonly details: OutcomeDetails;
-  readonly request: () => RequestDetails;
+  readonly request: () => RequestLine;
 }
 
 export type RouteHandler = (

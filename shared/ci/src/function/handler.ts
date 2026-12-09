@@ -1,4 +1,6 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
+import type { InvocationContext } from "@repo/lambda-function";
+import { invocationFields } from "@repo/lambda-function";
 import { CI_TOKEN_HEADER } from "@repo/shared-viewer-request";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { heldValue } from "@repo/utils/held-value";
@@ -18,7 +20,8 @@ import {
   type RouteDefinition,
 } from "./router.ts";
 import { ROUTES } from "./routes/index.ts";
-import { logFailure, logOutcome, type RequestDetails } from "./telemetry.ts";
+import type { RequestLine } from "./telemetry.ts";
+import { logFailure, logOutcome } from "./telemetry.ts";
 import type { Pipeline } from "./token.ts";
 import type { FunctionUrlEvent, FunctionUrlResult } from "./types.ts";
 
@@ -35,14 +38,20 @@ export function createCiHandler(
 ) {
   const router = createRouter(routes);
 
-  return async (event: FunctionUrlEvent): Promise<FunctionUrlResult> => {
+  return async (
+    event: FunctionUrlEvent,
+    context: InvocationContext,
+  ): Promise<FunctionUrlResult> => {
     const started = options.now();
-    const { requestId } = event.requestContext;
     const traceId = requestTraceId(event, started);
-    const request = (): RequestDetails => ({
-      traceId,
-      requestId,
+    const requestIds = { traceId, ...invocationFields(context) };
+
+    let keysFetchMs: number | undefined;
+
+    const request = (): RequestLine => ({
+      requestIds,
       durationMs: options.now() - started,
+      keysFetchMs,
     });
 
     try {
@@ -52,7 +61,9 @@ export function createCiHandler(
         return unauthorized(traceId);
       }
 
-      const pipeline = await options.verifyToken(token);
+      const pipeline = await options.verifyToken(token, (durationMs) => {
+        keysFetchMs = (keysFetchMs ?? 0) + durationMs;
+      });
       if ("reason" in pipeline) {
         const outcome =
           pipeline.reason === "expired"

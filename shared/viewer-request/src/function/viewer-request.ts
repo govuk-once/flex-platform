@@ -37,16 +37,16 @@ export function viewerRequest(
   const request = event.request;
   const headers = request.headers;
 
-  const requestId = event.context.requestId;
-  const traceId = traceIdFor(requestId, nowSeconds);
+  const frontdoorRequestId = event.context.requestId;
+  const traceId = traceIdFor(frontdoorRequestId, nowSeconds);
   // The token's header is the one x-flex- header a caller sends. It is checked below.
   removePlatformHeaders(headers, [CI_TOKEN_HEADER]);
   // The edge's ID for the request, which the caller reads and every later hop logs.
   headers["x-correlation-id"] = { value: traceId };
-  const ids = { traceId, requestId };
+  const requestIds = { traceId, frontdoorRequestId };
 
   if (!ALLOWED_METHODS.includes(request.method)) {
-    logEvent("viewer_request_method_rejected", ids);
+    logEvent("viewer_request_method_rejected", requestIds);
     return methodNotAllowed(traceId, ALLOWED_METHODS);
   }
 
@@ -55,28 +55,28 @@ export function viewerRequest(
     ? ({ event: "viewer_request_token_invalid", reason: "repeated" } as const)
     : checkToken(token?.value, config, nowSeconds);
   if (rejection) {
-    logEvent(rejection.event, ids, rejection.reason);
+    logEvent(rejection.event, requestIds, rejection.reason);
     return unauthorized(traceId);
   }
 
   if (!isCiPath(request.uri)) {
-    logEvent("viewer_request_path_rejected", ids);
+    logEvent("viewer_request_path_rejected", requestIds);
     return notFound(traceId);
   }
 
   // Only a POST sends a body. CloudFront signs a GET for the origin with no body's hash.
   if (request.method === "POST") {
     if (!isJsonRequest(request)) {
-      logEvent("viewer_request_content_type_rejected", ids);
+      logEvent("viewer_request_content_type_rejected", requestIds);
       return unsupportedMediaType(traceId);
     }
 
     if (!hasContentHash(request)) {
-      logEvent("viewer_request_content_hash_rejected", ids);
+      logEvent("viewer_request_content_hash_rejected", requestIds);
       return badRequest(traceId);
     }
   }
 
-  logEvent("viewer_request_token_validated", ids);
+  logEvent("viewer_request_token_validated", requestIds);
   return request;
 }

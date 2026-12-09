@@ -3,6 +3,8 @@
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import { isKeyId } from "@repo/frontdoor-shared";
+import type { InvocationContext } from "@repo/lambda-function";
+import { invocationFields } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import type { KeyPolicy } from "./policy.ts";
@@ -26,7 +28,9 @@ export function createHandler(
   policy: KeyPolicy,
   now: () => Date,
 ) {
-  return async (event: unknown): Promise<void> => {
+  return async (event: unknown, context: InvocationContext): Promise<void> => {
+    const lambdaFields = invocationFields(context);
+
     try {
       const at = now();
       const keyId = keyToRevoke(event);
@@ -34,24 +38,34 @@ export function createHandler(
         // Written and logged before the run, which needs KMS: whatever the run then fails at,
         // the key has gone. The run reads the tables again, as the revocation left them.
         const { event: name, ...details } = await revoke(ports, at, keyId);
-        logTelemetry("INFO", name, details);
+        logTelemetry("INFO", name, details, lambdaFields);
       }
       const report = await rotate(ports, policy, at);
       for (const { event: name, ...details } of report.events)
-        logTelemetry("INFO", name, details);
+        logTelemetry("INFO", name, details, lambdaFields);
     } catch (error) {
       if (error instanceof KeyCheckFailed) {
         const { keyId, reason, stored } = error;
-        logTelemetry("ERROR", "key_check_failed", { keyId, reason, stored });
+        logTelemetry(
+          "ERROR",
+          "key_check_failed",
+          { keyId, reason, stored },
+          lambdaFields,
+        );
         throw error;
       }
       // The name is AWS's error code, such as AccessDeniedException, or Error. A message from
       // this package names only key IDs, tables and kinds.
-      logTelemetry("ERROR", "key_rotation_failed", {
-        name: error instanceof Error ? error.name : typeof error,
-        message: error instanceof Error ? error.message : undefined,
-        frames: describeUnexpectedError(error).frames,
-      });
+      logTelemetry(
+        "ERROR",
+        "key_rotation_failed",
+        {
+          name: error instanceof Error ? error.name : typeof error,
+          message: error instanceof Error ? error.message : undefined,
+          frames: describeUnexpectedError(error).frames,
+        },
+        lambdaFields,
+      );
       throw error;
     }
   };

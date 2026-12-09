@@ -3,6 +3,7 @@
 // version, GuardDuty's word for a scan, or a source location. Never an AWS error's message, which
 // can quote a request, or a message the worker couldn't read.
 
+import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 
 import type { ScanStatus } from "../scan-status.ts";
@@ -50,7 +51,8 @@ export interface ReleaseDetails {
 export function logRelease(
   level: "INFO" | "ERROR",
   event: ReleaseEventName,
-  details: ReleaseDetails,
+  lambdaFields: TelemetryFields,
+  { environment, domain, ...details }: ReleaseDetails,
 ): void {
-  logTelemetry(level, event, details);
+  logTelemetry(level, event, details, { ...lambdaFields, environment, domain });
 }

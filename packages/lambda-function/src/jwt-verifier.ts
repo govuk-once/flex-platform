@@ -1,6 +1,8 @@
 // Verifies a JSON Web Token an issuer signed with RS256: the signature against the issuer's
 // published keys, the standard claims, and the claims the caller relies on.
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { backingOff } from "@repo/utils/backing-off";
 import { keptFresh } from "@repo/utils/kept-fresh";
@@ -55,8 +57,15 @@ export interface JwtIssuer<Reason extends string> {
   ) => void;
 }
 
+/**
+ * Told how long each fetch of an issuer's keys that a call made took, in milliseconds. A call that
+ * used the keys the verifier held, or none, is told nothing.
+ */
+export type OnKeysFetched = (durationMs: number) => void;
+
 export type VerifyJwt<Reason extends string> = (
   token: string,
+  onKeysFetched?: OnKeysFetched,
 ) => Promise<
   | { readonly payload: JwtPayload }
   | { readonly reason: JwtRejectionReason | Reason }
@@ -104,6 +113,21 @@ const REJECTIONS: readonly (readonly [
   [JwtNotBeforeError, "not-yet-valid"],
 ];
 
+const onKeysFetchedFor = new AsyncLocalStorage<OnKeysFetched>();
+
+function withFetchTiming(fetcher: Fetcher): Fetcher {
+  return {
+    fetch: async (...args) => {
+      const started = performance.now();
+      try {
+        return await fetcher.fetch(...args);
+      } finally {
+        onKeysFetchedFor.getStore()?.(performance.now() - started);
+      }
+    },
+  };
+}
+
 // The library's parser of an issuer's keys, which it gives only as a cache's own.
 const { jwksParser: parseKeys } = new SimpleJwksCache();
 
@@ -124,25 +148,33 @@ export function createJwtVerifier<Reason extends string>(
     ]),
   );
 
-  return async (token) => {
-    // The library decodes leniently. Only the canonical encoding is verified, so a token has one
-    // form, and anything before this that reads or counts tokens sees the one verified.
-    const segments = token.split(".");
-    if (segments.length !== 3 || !segments.every(isCanonicalBase64url)) {
-      return { reason: "malformed" };
-    }
-    try {
-      const { iss } = decomposeUnverifiedJwt(token).payload;
-      const verify = iss === undefined ? undefined : verifiers.get(iss);
-      if (!verify) return { reason: "issuer" };
-      return { payload: await verify(token) };
-    } catch (error) {
-      const reason = rejectionReason(error);
-      if (reason === undefined) throw error;
-      // A claim check's reason is one of the caller's own.
-      return { reason: reason as JwtRejectionReason | Reason };
-    }
-  };
+  return (token, onKeysFetched = () => undefined) =>
+    onKeysFetchedFor.run(onKeysFetched, () => verifyToken(verifiers, token));
+}
+
+async function verifyToken<Reason extends string>(
+  verifiers: ReadonlyMap<string, (token: string) => Promise<JwtPayload>>,
+  token: string,
+): ReturnType<VerifyJwt<Reason>> {
+  // The library decodes leniently. Only the canonical encoding is verified, so a token has one
+  // form, and anything before this that reads or counts tokens sees the one verified.
+  const segments = token.split(".");
+  if (segments.length !== 3 || !segments.every(isCanonicalBase64url)) {
+    return { reason: "malformed" };
+  }
+  try {
+    const { iss } = decomposeUnverifiedJwt(token).payload;
+    const verify = iss === undefined ? undefined : verifiers.get(iss);
+    if (!verify) return { reason: "issuer" };
+
+    return { payload: await verify(token) };
+  } catch (error) {
+    const reason = rejectionReason(error);
+    if (reason === undefined) throw error;
+
+    // A claim check's reason is one of the caller's own.
+    return { reason: reason as JwtRejectionReason | Reason };
+  }
 }
 
 function issuerVerifier<Reason extends string>(
@@ -152,7 +184,7 @@ function issuerVerifier<Reason extends string>(
   // The cache parses the keys after its fetcher answers. They are parsed inside the back-off as
   // well, so an answer that isn't keys counts as a fetch that failed.
   const keys = new SimpleJwksCache({
-    fetcher: backingOff(fetcher, KEYS_BACKOFF_MS, parseKeys),
+    fetcher: backingOff(withFetchTiming(fetcher), KEYS_BACKOFF_MS, parseKeys),
   });
   const keysAreFresh = keptFresh((uri) => keys.getJwks(uri), KEYS_MAX_AGE_MS);
   const reject = (reason: Reason): never => {

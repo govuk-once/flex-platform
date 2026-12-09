@@ -6,6 +6,7 @@ import type { TrustedIssuer } from "@repo/frontdoor-shared";
 import {
   createJwtVerifier,
   type JwtRejectionReason,
+  type OnKeysFetched,
 } from "@repo/lambda-function";
 import type { Fetcher } from "aws-jwt-verify/https";
 
@@ -29,6 +30,7 @@ export interface VerifiedCaller {
 
 export type VerifyToken = (
   token: string,
+  onKeysFetched?: OnKeysFetched,
 ) => Promise<TokenRejection | VerifiedCaller>;
 
 // `fetcher` replaces the network in tests.
@@ -62,8 +64,8 @@ export function createTokenVerifier(
     fetcher,
   );
 
-  return async (token) => {
-    const verified = await verify(token);
+  return async (token, onKeysFetched) => {
+    const verified = await verify(token, onKeysFetched);
     if ("reason" in verified) return verified;
     const { username, iss } = verified.payload;
     // The claim checks have already held it to a string that isn't empty.

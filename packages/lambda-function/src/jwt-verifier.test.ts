@@ -163,4 +163,27 @@ describe("createJwtVerifier", () => {
 
     expect(fetched).toEqual([KEYS_URI, KEYS_URI]);
   });
+
+  it("tells a call how long the fetches it made took, and a call that used held keys nothing", async () => {
+    const verify = createJwtVerifier([TRUSTED], fakeFetcher().fetcher);
+
+    const first: number[] = [];
+    const second: number[] = [];
+
+    await verify(token(), (durationMs) => first.push(durationMs));
+    await verify(token(), (durationMs) => second.push(durationMs));
+
+    expect(first).toEqual([expect.any(Number)]);
+    expect(second).toEqual([]);
+  });
+
+  it("tells a call of a fetch that failed", async () => {
+    const verify = createJwtVerifier([TRUSTED], fakeFetcher({}).fetcher);
+    const fetches: number[] = [];
+
+    await expect(
+      verify(token(), (durationMs) => fetches.push(durationMs)),
+    ).rejects.toThrow();
+    expect(fetches).toEqual([expect.any(Number)]);
+  });
 });
