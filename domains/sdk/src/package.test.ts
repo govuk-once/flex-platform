@@ -30,7 +30,9 @@ const FIXTURES = path.join(ROOT, "test", "fixtures");
 
 // Where the compiler is shown the built declarations: inside this package, so their imports of the
 // peers resolve to its own copies, as a domain's resolve to the domain's.
-const PUBLISHED = path.join(ROOT, "published", "index.d.ts");
+const PUBLISHED_DIR = path.join(ROOT, "published");
+const PUBLISHED = path.join(PUBLISHED_DIR, "index.d.ts");
+const PUBLISHED_TESTING = path.join(PUBLISHED_DIR, "testing.d.ts");
 
 // A domain's own settings, as strict as the workspace's.
 const COMPILER_OPTIONS: ts.CompilerOptions = {
@@ -50,9 +52,11 @@ interface Problem {
   readonly message: string;
 }
 
-// Compiled beside the fixture domain: two mistakes the published types must still refuse.
+// Compiled beside the fixture domain: two mistakes the published types must still refuse, and a
+// test of the domain through the harness.
 const WRONG_HANDLER = "wrong-handler.ts";
 const OWN_ENTRY = "own-entry.ts";
+const DOMAIN_TEST = "domain-test.ts";
 
 const MODULES: Readonly<Record<string, string>> = {
   [OWN_ENTRY]: `
@@ -74,6 +78,23 @@ export const mistake = defineDomain({
     "POST /v1/todos": { handler: getTodo, responses: { 201: TodoSchema } },
   },
 });
+`,
+  [DOMAIN_TEST]: `
+import { createTestClient } from "@govuk-once/flex-domain-sdk/testing";
+
+import domain from "./domain.ts";
+import { createStoreClient } from "./store.ts";
+
+// A stand-in for a gateway's mock, which a client package's \`./mock\` exports.
+const createMockStoreClient = createStoreClient;
+
+export const response = createTestClient(domain, {
+  gateways: { store: createMockStoreClient },
+  callers: ["bob"],
+}).then((client) => client.as("bob").get("/v1/todos"));
+
+// @ts-expect-error every gateway the domain declares needs its mock
+export const unmocked = createTestClient(domain);
 `,
 };
 
@@ -116,14 +137,40 @@ describe("the published package", () => {
     await rm(dist, { recursive: true, force: true });
   });
 
+  // The built declarations a module names: the package's entries by name, and the declarations'
+  // own chunks, which are only in memory.
+  function published(
+    specifier: string,
+    containingFile: string,
+  ): string | undefined {
+    if (specifier === manifest.name) return PUBLISHED;
+    if (specifier === `${manifest.name}/testing`) return PUBLISHED_TESTING;
+    if (
+      path.dirname(containingFile) === PUBLISHED_DIR &&
+      specifier.startsWith("./")
+    ) {
+      return path.join(PUBLISHED_DIR, specifier.replace(/\.js$/, ".d.ts"));
+    }
+    return undefined;
+  }
+
   // Compiles the fixture domain, and any modules given beside it, with the package's name resolved
   // to the built declarations. Returns the compiler's problems, and fails if anything in src/ was
   // read, so the declarations alone are what typed the domain.
   async function compile(
     extra: Readonly<Record<string, string>>,
   ): Promise<Problem[]> {
+    const declarations = (await readdir(dist)).filter((name) =>
+      name.endsWith(".d.ts"),
+    );
+
     const virtual = new Map<string, string>([
-      [PUBLISHED, await read("index.d.ts")],
+      ...(await Promise.all(
+        declarations.map(async (name): Promise<[string, string]> => [
+          path.join(PUBLISHED_DIR, name),
+          await read(name),
+        ]),
+      )),
       ...Object.entries(extra).map(([name, source]): [string, string] => [
         path.join(FIXTURES, name),
         source,
@@ -153,11 +200,13 @@ describe("the published package", () => {
       options,
       containingSourceFile,
     ) =>
-      literals.map((literal) =>
-        literal.text === manifest.name
+      literals.map((literal) => {
+        const builtFile = published(literal.text, containingFile);
+
+        return builtFile !== undefined
           ? {
               resolvedModule: {
-                resolvedFileName: PUBLISHED,
+                resolvedFileName: builtFile,
                 extension: ts.Extension.Dts,
                 isExternalLibraryImport: true,
               },
@@ -174,8 +223,8 @@ describe("the published package", () => {
                 literal,
                 options,
               ),
-            ),
-      );
+            );
+      });
 
     const program = ts.createProgram({
       rootNames: [path.join(FIXTURES, "domain.ts"), ...virtual.keys()],
@@ -218,6 +267,8 @@ describe("the published package", () => {
 
   it("types a domain with its declarations alone", () => {
     const refused = [WRONG_HANDLER, OWN_ENTRY];
+
+    expect(problems.filter(({ file }) => file === DOMAIN_TEST)).toEqual([]);
 
     expect(problems.filter(({ file }) => !refused.includes(file))).toEqual([]);
   });
@@ -328,6 +379,9 @@ describe("the published package", () => {
         modules.filter((name) => name.startsWith(path.join(ROOT, "src"))),
       ).toEqual([]);
       expect(code).not.toContain(repo);
+      // The harness is the testing entry's alone, and never reaches a domain's function.
+      expect(code).not.toContain("flex:test:gateways");
+      expect(await read("testing.js")).toContain("flex:test:gateways");
     } finally {
       await rm(repo, { recursive: true, force: true });
     }
@@ -350,9 +404,11 @@ describe("the published package", () => {
       type: "module",
       exports: {
         ".": { types: "./index.d.ts", default: "./index.js" },
+        "./testing": { types: "./testing.d.ts", default: "./testing.js" },
       },
       bin: { flex: "./flex.js" },
       files: [
+        "app.js",
         "check-domain.js",
         "flex.js",
         "index.d.ts",
@@ -361,6 +417,9 @@ describe("the published package", () => {
         "lambda.js",
         "openapi.js",
         "responses.js",
+        "testing.d.ts",
+        "testing.js",
+        "types.d.ts",
       ],
       sideEffects: false,
       dependencies: manifest.dependencies,

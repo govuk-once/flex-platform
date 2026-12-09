@@ -3,7 +3,7 @@ title: Domain configuration
 description: The fields of a domain's configuration, the rules each is held to, and the problems it reports.
 ---
 
-A domain declares its name and routes in `src/domain.ts`, with `defineDomain` from the
+A domain declares its name, the gateways it calls and its routes in `src/domain.ts`, with `defineDomain` from the
 [domain SDK](/flex-platform/domains/overview/#domain-sdk). The SDK uses this configuration to:
 
 - type each [handler](/flex-platform/domains/handlers/);
@@ -18,6 +18,7 @@ The platform reads nothing from it, and sets the
 
 ```ts title="src/domain.ts"
 import { defineDomain } from "@govuk-once/flex-domain-sdk";
+import { createUdpClient } from "@govuk-once/flex-gateway-udp-client";
 
 import { getTodo } from "./routes/get-todo.ts";
 import { listTodos } from "./routes/list-todos.ts";
@@ -31,6 +32,7 @@ import {
 
 const domain = defineDomain({
   name: "domain-a",
+  gateways: { udp: createUdpClient },
   routes: {
     "GET /v1/todos": {
       handler: listTodos,
@@ -55,7 +57,7 @@ declare module "@govuk-once/flex-domain-sdk" {
 }
 ```
 
-The `Register` declaration is what types a handler by its route's key.
+The `Register` declaration is what types a handler by its route's key, and its gateways' clients.
 [`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) builds the domain's
 function from the default export.
 
@@ -68,7 +70,25 @@ with five routes, their schemas and their handlers.
 |---|---|
 | `name` | 1 to 32 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen |
 | `description` | Optional. What the domain does, shown in its OpenAPI document. Not blank |
+| `gateways` | Optional. Each gateway the domain calls, under the name its handlers use: see [Gateways](#gateways) |
 | `routes` | At least one route, keyed by its [route key](#route-keys) |
+
+## Gateways
+
+`gateways` names each gateway the domain calls, as the function its
+[client package](/flex-platform/codegen/overview/#the-client-package) exports, such as
+`createUdpClient`. A [handler](/flex-platform/domains/handlers/#the-handlers-context) is given each
+one's client under the same name, as `gateways.udp`.
+
+The function carries its gateway's id, so the configuration never states it. Each name is the
+domain's own choice, and two names can't be given to the same gateway.
+
+The SDK makes each client once, as the function starts, and every request's handler is given the
+same one. A client names its gateway's function on its first call, not as it is made. See
+[Calling gateways](/flex-platform/domains/calling-gateways/).
+
+A [test](/flex-platform/domains/testing/) replaces each function with its gateway's mock, under the
+same name.
 
 ## Route keys
 
@@ -202,14 +222,15 @@ rest as `src/domain.ts` is imported:
 - path and query fields that can't be read from text;
 - two keys for one route;
 - an `operationId` that isn't camel case, or is used twice;
-- a blank `description`.
+- a blank `description`;
+- a gateway that isn't a client package's function, or two names for one gateway.
 
 It also checks what the types hold, in case a configuration bypassed them. It throws an error
 that lists every problem, each written as `<field>: <problem>, <fix>`:
 
 ```text
 The domain's configuration is not valid:
-  - function: unknown field, must be one of: name, description, routes
+  - function: unknown field, must be one of: name, description, gateways, routes
   - name: invalid format, must be 1 to 32 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen
   - routes["GET /v1/todos"].body: not allowed, a GET route takes no body
   - routes: duplicate routes, parameter names do not tell apart: "GET /v1/todos/{id}", "GET /v1/todos/{todoId}"

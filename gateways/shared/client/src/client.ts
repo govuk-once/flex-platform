@@ -56,6 +56,15 @@ export type GatewayClient<TOperations extends ContractOperations<TOperations>> =
     ) => Promise<TOperations[TName]["response"]>;
   };
 
+/**
+ * What a gateway's client package exports: a function that creates the gateway's client, carrying
+ * the gateway's id, so whatever is handed one knows which gateway it calls without being told.
+ */
+export type GatewayClientFactory<
+  TOperations extends ContractOperations<TOperations>,
+  TGatewayId extends string = string,
+> = (() => GatewayClient<TOperations>) & { readonly gatewayId: TGatewayId };
+
 /** The Lambda client's settings, which only this package's tests give. Retries are always off. */
 export type LambdaSettings = Omit<
   LambdaClientConfig,

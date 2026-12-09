@@ -52,7 +52,9 @@ always match the configuration.
 The gateway's [client package](/flex-platform/codegen/overview/#the-client-package) has a second
 entry, `./mock`. Its function, such as `createMockUdpClient`, creates a client of the same type as
 `createUdpClient`, which the mock answers in the domain's own process. It invokes nothing and needs
-no environment:
+no environment. A domain's tests reach it through the SDK's
+[test harness](/flex-platform/domains/testing/), which sets the caller context and makes each
+caller's token. Used directly, it is called as the client is:
 
 ```ts
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
