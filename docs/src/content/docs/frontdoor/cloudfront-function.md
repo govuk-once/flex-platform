@@ -17,8 +17,10 @@ The function runs these steps in order:
 1. **Gives the request its ID.** It derives an ID in AWS X-Ray's trace ID format from the time
    and CloudFront's request ID, such as `1-5759e988-bd862e3fe1be46a994272793`. It sets the ID as
    `x-correlation-id`. The app reads that header, and every later part of the platform that has it
-   [logs it as `traceId`](/flex-platform/reference/telemetry/#following-a-request). The function removes any `X-Amzn-Trace-Id`, `traceparent` or `tracestate` the caller sent, and replaces any
-   `x-correlation-id`. A caller who chose the trace could tie requests together, or force every
+   [logs it as `traceId`](/flex-platform/reference/telemetry/#following-a-request). It also writes
+   the ID to the request's access log record, as `viewer-request-log-data`, before any check. The
+   function removes any `X-Amzn-Trace-Id`, `traceparent` or `tracestate` the caller sent, and
+   replaces any `x-correlation-id`. A caller who chose the trace could tie requests together, or force every
    one to be sampled. The edge records no X-Ray span, and the X-Ray trace starts at API Gateway
    ([why](/flex-platform/frontdoor/lambda-edge/#signing)).
 2. **Removes every `x-flex-` header** the caller sent but `x-flex-sealed`. Only the platform sets
@@ -113,8 +115,8 @@ The function writes one log line for every request, in the platform's
 [telemetry layout](/flex-platform/reference/telemetry/). The line names the outcome, such as
 `viewer_request_token_validated` or `viewer_request_method_rejected`, and may hold a fixed reason
 code in its details. It holds `traceId` and `frontdoorRequestId`, CloudFront's ID for the request,
-at its top, and never text from the request. This line is the one place both IDs appear together,
-so it joins CloudFront's own logs to the rest of the request.
+at its top, and never text from the request. The request's access log record holds both IDs too,
+as `x-edge-request-id` and `viewer-request-log-data`.
 
 CloudFront writes a function's logs to `/aws/cloudfront/function/<function name>` in us-east-1,
 whichever edge ran it. CloudFront would create that group itself, with no retention. So the stack
@@ -137,7 +139,7 @@ The function's code comes from three packages:
 
 - `@repo/cloudfront-function` holds what is particular to a CloudFront Function: the event's
   types, the checks of a repeated header and of a JSON body, the removal of the headers a caller
-  may not send, the refusals, and the log line.
+  may not send, the refusals, the log line, and the write to the access log.
 - `@repo/cloudfront-js-utils` holds the generic functions it uses: the trace ID, the encoding
   check, the decoding of a token's segments, the shape of an RS256 token, the check of a path,
   the rule a name follows, and what counts as a JSON content type.
@@ -157,12 +159,15 @@ doesn't have:
 - timers and `process`;
 - `for...of`;
 - any `console` method but a one-argument `log`;
-- any import but `crypto` and the packages the function's lint config names.
+- any import but the runtime's `cloudfront` and `crypto` modules, and the packages the function's
+  lint config names.
 
 These rules are `@repo/eslint-config`'s `cloudfrontFunction` preset.
 `@repo/cloudfront-js-utils`, `@repo/frontdoor-shared` and the function code in
 `@repo/cloudfront-function` all use it throughout.
 
-The package's tests run the built bundle in Node, which proves the bundling and the behaviour. The
-lint rules keep to what CloudFront's runtime has. Every request runs the function, so the first
-request after a deploy proves the runtime accepts the bundle.
+The package's tests run the built bundle in Node, which proves the bundling and the behaviour.
+Node has no `cloudfront` module, so they load it through `loadViewerRequestFunction`, from
+`@repo/cloudfront-function/testing`, which stands in for it. The lint rules keep to what
+CloudFront's runtime has. Every request runs the function, so the first request after a deploy
+proves the runtime accepts the bundle.
