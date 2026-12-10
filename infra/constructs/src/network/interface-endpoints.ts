@@ -41,10 +41,22 @@ export interface InterfaceEndpointsProps {
   /** The roles the `sts` endpoint may assume, by ARN, which may be in an upstream's account. */
   readonly assumableRoles: readonly string[];
   /**
+   * The secrets a gateway's schedule may write through the `secretsmanager` endpoint, by ARN or
+   * pattern: those a gateway's stack creates in this account. Never an upstream's.
+   */
+  readonly writableSecrets: readonly string[];
+  /**
    * The roles in this account that may call the `secretsmanager`, `sts` and `dynamodb` endpoints,
    * as a name pattern such as `gateway-dev-*-execution`.
    */
   readonly gatewayRoles: string;
+  /**
+   * The roles a gateway's schedules run as, as a name pattern such as
+   * `gateway-schedule-dev-*-execution`. They may read what a gateway's role may, and write the
+   * secrets named, through the `secretsmanager` endpoint, and call no other endpoint. Each role's
+   * own policy holds it to its gateway's secret.
+   */
+  readonly scheduleRoles: string;
   /** The private APIs the `execute-api` endpoint may invoke, and who may invoke them. */
   readonly invokableApis: PrivateApiAccess;
 }
@@ -57,7 +69,8 @@ export interface InterfaceEndpointsProps {
  * name and any action but its own. One with no resource to name refuses everything.
  *
  * - `lambda`: invoking the functions named.
- * - `secretsmanager`: reading the secrets named, as a gateway's role.
+ * - `secretsmanager`: reading the secrets named, as a gateway's role or a schedule's, and writing
+ *   those named as writable, as a schedule's role alone.
  * - `sts`: assuming the roles named, as a gateway's role.
  * - `dynamodb`: scanning the tables named, as a gateway's role.
  * - `execute-api`: invoking the private APIs named, as a principal of an account named with them.
@@ -99,6 +112,7 @@ export class InterfaceEndpoints extends Construct {
 
     const stack = Stack.of(this);
     const gatewayRoles = roleArn(stack, props.gatewayRoles);
+    const scheduleRoles = roleArn(stack, props.scheduleRoles);
     const functions = functionArn(stack, props.invokableFunctions);
 
     this.lambda = this.endpoint(
@@ -116,11 +130,18 @@ export class InterfaceEndpoints extends Construct {
       props,
       "SecretsManager",
       InterfaceVpcEndpointAwsService.SECRETS_MANAGER,
-      this.inAccount({
-        actions: ["secretsmanager:GetSecretValue"],
-        resources: [...props.readableSecrets],
-        principals: gatewayRoles,
-      }),
+      [
+        ...this.inAccount({
+          actions: ["secretsmanager:GetSecretValue"],
+          resources: [...props.readableSecrets],
+          principals: [gatewayRoles, scheduleRoles],
+        }),
+        ...this.inAccount({
+          actions: ["secretsmanager:PutSecretValue"],
+          resources: [...props.writableSecrets],
+          principals: scheduleRoles,
+        }),
+      ],
     );
     this.sts = this.endpoint(
       props,
@@ -204,7 +225,7 @@ export class InterfaceEndpoints extends Construct {
     actions: string[];
     resources: string[];
     /** The roles that may call it, by ARN pattern, where not every one in the account may. */
-    principals?: string;
+    principals?: string | readonly string[];
   }): PolicyStatement[] {
     if (resources.length === 0) return [];
     return [
@@ -215,7 +236,10 @@ export class InterfaceEndpoints extends Construct {
         conditions: {
           StringEquals: { "aws:PrincipalAccount": Stack.of(this).account },
           ...(principals !== undefined && {
-            ArnLike: { "aws:PrincipalArn": principals },
+            ArnLike: {
+              "aws:PrincipalArn":
+                typeof principals === "string" ? principals : [...principals],
+            },
           }),
         },
       }),

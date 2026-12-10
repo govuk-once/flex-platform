@@ -1,4 +1,8 @@
-import { gatewayAliasPattern, gatewayRolePattern } from "@repo/gateway-infra";
+import {
+  gatewayAliasPattern,
+  gatewayRolePattern,
+  scheduleRolePattern,
+} from "@repo/gateway-infra";
 import {
   accountOf,
   DnsFirewall,
@@ -151,10 +155,22 @@ export class NetworkStack extends Stack {
           ),
         ),
       ),
+      // A gateway's schedule may write only a secret a gateway's stack creates, never an
+      // upstream's.
+      writableSecrets: sortedNames(
+        new Set(
+          domainAccount.gateways
+            .filter(({ secret }) => secret === "create")
+            .map((gateway) =>
+              endpointSecretArn(environment, domainAccount, gateway),
+            ),
+        ),
+      ),
       assumableRoles: sortedNames(
         new Set(domainAccount.gateways.flatMap(({ roleArns }) => roleArns)),
       ),
       gatewayRoles: gatewayRolePattern(environment.name),
+      scheduleRoles: scheduleRolePattern(environment.name),
       invokableApis: privateApiAccess(domainAccount.gateways),
     });
     // The names the SDK calls the endpoints at, and every name the account's gateways resolve.

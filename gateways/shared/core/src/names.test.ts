@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertGatewayId,
+  assertScheduleName,
   gatewayFunctionName,
   gatewayFunctionPrefix,
 } from "./names.ts";
@@ -76,5 +77,30 @@ describe("assertGatewayId", () => {
 
   it.each(INVALID_NAMES)("refuses %j", (id) => {
     expect(() => assertGatewayId(id)).toThrow(/The gateway id .* must be/);
+  });
+});
+
+describe("assertScheduleName", () => {
+  it.each(["tidy", "rotateCredentials", "a1", "a".repeat(24)])(
+    "accepts %s",
+    (name) => {
+      expect(() => {
+        assertScheduleName(name);
+      }).not.toThrow();
+    },
+  );
+
+  it.each([
+    "",
+    "Tidy",
+    "1tidy",
+    "rotate-credentials",
+    "rotate_credentials",
+    "../tidy",
+    "a".repeat(25),
+  ])("refuses %j", (name) => {
+    expect(() => {
+      assertScheduleName(name);
+    }).toThrow(/must be 1 to 24 letters and digits/);
   });
 });

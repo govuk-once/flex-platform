@@ -2,7 +2,7 @@ import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { executionRoleName, ROLE_NAME_LENGTH } from "@repo/domain-infra";
 import type { TrustedIssuer } from "@repo/frontdoor-shared";
 import { gatewayFunctionName } from "@repo/gateway-core";
-import { gatewayRoleName } from "@repo/gateway-infra";
+import { gatewayRoleName, holdsScheduleNames } from "@repo/gateway-infra";
 import {
   dnsAllowlist,
   NETWORK_REGION,
@@ -87,6 +87,13 @@ export function validateStages(stages: readonly StageConfig[]): void {
       if (environment.name === SHARED_TARGET) {
         throw new Error(
           `${stage.name}: no environment may be named ${SHARED_TARGET}, which is the target that builds the shared account's stacks`,
+        );
+      }
+      // Its gateways' names would hold every other environment's schedules', which domains may
+      // invoke and the network's endpoints let through as a gateway's.
+      if (holdsScheduleNames(environment.name)) {
+        throw new Error(
+          `${stage.name}: no environment may be named schedule, or start schedule-, since its gateways' names would hold every gateway schedule's`,
         );
       }
       checkNames(

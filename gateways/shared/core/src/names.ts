@@ -46,5 +46,22 @@ export function gatewayFunctionName(
   return name;
 }
 
+/**
+ * The rule for a schedule's name, which is the last part of its function's and its roles' names,
+ * after the gateway's id. An id may hold hyphens, so a name holds none, and the two split one way.
+ * The length leaves room for the rest of a role's name in IAM's 64 characters.
+ */
+export const SCHEDULE_NAME: RegExp = /^[a-z][A-Za-z\d]*$/;
+export const SCHEDULE_NAME_LENGTH = 24;
+
+/** Refuses a name that cannot name a schedule's function and roles. */
+export function assertScheduleName(name: string): void {
+  if (!SCHEDULE_NAME.test(name) || name.length > SCHEDULE_NAME_LENGTH) {
+    throw new Error(
+      `The schedule name ${JSON.stringify(name)} must be 1 to ${SCHEDULE_NAME_LENGTH} letters and digits, starting with a lowercase letter.`,
+    );
+  }
+}
+
 /** The one alias of a gateway's function, which every client invokes. */
 export const GATEWAY_FUNCTION_ALIAS = "live";

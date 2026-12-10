@@ -116,6 +116,15 @@ describe("validateStages", () => {
       ).toThrow("platform-dev: no environment may be named shared");
     });
 
+    it.each(["schedule", "schedule-dev"])(
+      "refuses an environment named %s, whose gateways' names would hold every schedule's",
+      (name) => {
+        expect(() => validateStages([withEnvironment({ name })])).toThrow(
+          "platform-dev: no environment may be named schedule, or start schedule-",
+        );
+      },
+    );
+
     it("refuses an invalid domain account name", () => {
       const domainAccounts = [domainAccount("sandbox", "Main", "100000000003")];
       expect(() =>

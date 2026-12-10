@@ -42,6 +42,8 @@ export interface UpstreamNames {
 export const UPSTREAM_SECRET =
   "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/consumer-AbCdEf";
 export const UPSTREAM_ACCOUNT = "200000000001";
+// Every secret a gateway's stack creates in the account.
+export const OWN_SECRETS = `arn:aws:secretsmanager:eu-west-2:${ACCOUNT}:secret:gateway-sandbox-*`;
 export const UPSTREAM_ROLE = `arn:aws:iam::${UPSTREAM_ACCOUNT}:role/udp-consumer`;
 /** The upstream's private API, in its account too. */
 export const UPSTREAM_API =
@@ -97,8 +99,10 @@ export function buildNetwork(
     invokableFunctions: "gateway-sandbox-*:live",
     readableTables: [KEYS_TABLE],
     readableSecrets: [UPSTREAM_SECRET],
+    writableSecrets: [OWN_SECRETS],
     assumableRoles: [UPSTREAM_ROLE],
     gatewayRoles: "gateway-sandbox-*-execution",
+    scheduleRoles: "gateway-schedule-sandbox-*-execution",
     invokableApis: {
       apiArns: [UPSTREAM_API],
       callerAccounts: [UPSTREAM_ACCOUNT],

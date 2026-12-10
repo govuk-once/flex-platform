@@ -5,6 +5,7 @@ import {
   ACCOUNT,
   buildNetwork,
   KEYS_TABLE,
+  OWN_SECRETS,
   UPSTREAM_ACCOUNT,
   UPSTREAM_API,
   UPSTREAM_ROLE,
@@ -20,6 +21,7 @@ import { NatAddresses } from "./nat-addresses.ts";
 import { NetworkVpc } from "./vpc.ts";
 
 const GATEWAY_ROLES = `arn:aws:iam::${ACCOUNT}:role/gateway-sandbox-*-execution`;
+const SCHEDULE_ROLES = `arn:aws:iam::${ACCOUNT}:role/gateway-schedule-sandbox-*-execution`;
 
 function endpoint(
   service: string,
@@ -73,8 +75,10 @@ function endpointsStack(invokableApis: PrivateApiAccess) {
     invokableFunctions: "gateway-sandbox-*:live",
     readableTables: [],
     readableSecrets: [],
+    writableSecrets: [],
     assumableRoles: [],
     gatewayRoles: "gateway-sandbox-*-execution",
+    scheduleRoles: "gateway-schedule-sandbox-*-execution",
     invokableApis,
   });
   return stack;
@@ -87,14 +91,8 @@ describe("InterfaceEndpoints", () => {
       "lambda:InvokeFunction",
       `arn:aws:lambda:eu-west-2:${ACCOUNT}:function:gateway-sandbox-*:live`,
     ],
-    [
-      "secretsmanager",
-      "secretsmanager:GetSecretValue",
-      UPSTREAM_SECRET,
-      // Only gateways read secrets, assume roles and read the caller token's public keys, so
-      // nothing else in the account may.
-      GATEWAY_ROLES,
-    ],
+    // Only gateways assume roles and read the caller token's public keys, so nothing else in the
+    // account may, not even a gateway's schedule.
     ["sts", "sts:AssumeRole", UPSTREAM_ROLE, GATEWAY_ROLES],
     // DynamoDB's endpoint has no private DNS.
     ["dynamodb", "dynamodb:Scan", KEYS_TABLE, GATEWAY_ROLES, false],
@@ -229,6 +227,43 @@ describe("InterfaceEndpoints", () => {
         },
       ],
     });
+  });
+
+  it("has a secretsmanager endpoint that lets a gateway's role or a schedule's read, and a schedule's alone write the account's own gateway secrets", () => {
+    Template.fromStack(buildNetwork().stack).hasResourceProperties(
+      "AWS::EC2::VPCEndpoint",
+      {
+        ServiceName: "com.amazonaws.eu-west-2.secretsmanager",
+        VpcEndpointType: "Interface",
+        PrivateDnsEnabled: true,
+        PolicyDocument: {
+          Statement: [
+            {
+              Effect: "Allow",
+              Principal: { AWS: "*" },
+              Action: "secretsmanager:GetSecretValue",
+              Resource: UPSTREAM_SECRET,
+              Condition: {
+                StringEquals: { "aws:PrincipalAccount": ACCOUNT },
+                ArnLike: {
+                  "aws:PrincipalArn": [GATEWAY_ROLES, SCHEDULE_ROLES],
+                },
+              },
+            },
+            {
+              Effect: "Allow",
+              Principal: { AWS: "*" },
+              Action: "secretsmanager:PutSecretValue",
+              Resource: OWN_SECRETS,
+              Condition: {
+                StringEquals: { "aws:PrincipalAccount": ACCOUNT },
+                ArnLike: { "aws:PrincipalArn": SCHEDULE_ROLES },
+              },
+            },
+          ],
+        },
+      },
+    );
   });
 
   it("refuses everything through an endpoint with nothing to name", () => {

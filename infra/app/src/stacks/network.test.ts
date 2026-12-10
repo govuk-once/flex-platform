@@ -109,13 +109,15 @@ describe("NetworkStack", () => {
     });
   });
 
-  it("lets only the account's gateways read their upstreams' secrets and assume their roles, through the endpoints", () => {
+  it("lets only the account's gateways and their schedules read their upstreams' secrets, and only the gateways assume their roles, through the endpoints", () => {
     const template = Template.fromStack(build());
+    const { account } = PROD_ENVIRONMENT.domainAccounts[0];
     const gatewayRoles = {
       ArnLike: {
-        "aws:PrincipalArn": `arn:aws:iam::${PROD_ENVIRONMENT.domainAccounts[0].account}:role/gateway-prod-*-execution`,
+        "aws:PrincipalArn": `arn:aws:iam::${account}:role/gateway-prod-*-execution`,
       },
     };
+    // An upstream's secret is never written, so nothing may write through the endpoint.
     template.hasResourceProperties("AWS::EC2::VPCEndpoint", {
       ServiceName: "com.amazonaws.eu-west-2.secretsmanager",
       PolicyDocument: {
@@ -123,7 +125,14 @@ describe("NetworkStack", () => {
           {
             Action: "secretsmanager:GetSecretValue",
             Resource: UDP.secret,
-            Condition: gatewayRoles,
+            Condition: {
+              ArnLike: {
+                "aws:PrincipalArn": [
+                  `arn:aws:iam::${account}:role/gateway-prod-*-execution`,
+                  `arn:aws:iam::${account}:role/gateway-schedule-prod-*-execution`,
+                ],
+              },
+            },
           },
         ],
       },
@@ -157,6 +166,7 @@ describe("NetworkStack", () => {
     });
     const own = Template.fromStack(stack);
 
+    // The same pattern a schedule may write, as a schedule's role alone.
     own.hasResourceProperties("AWS::EC2::VPCEndpoint", {
       ServiceName: "com.amazonaws.eu-west-2.secretsmanager",
       PolicyDocument: {
@@ -164,6 +174,15 @@ describe("NetworkStack", () => {
           {
             Action: "secretsmanager:GetSecretValue",
             Resource: `arn:aws:secretsmanager:eu-west-2:${main.account}:secret:gateway-prod-*`,
+          },
+          {
+            Action: "secretsmanager:PutSecretValue",
+            Resource: `arn:aws:secretsmanager:eu-west-2:${main.account}:secret:gateway-prod-*`,
+            Condition: {
+              ArnLike: {
+                "aws:PrincipalArn": `arn:aws:iam::${main.account}:role/gateway-schedule-prod-*-execution`,
+              },
+            },
           },
         ],
       },
