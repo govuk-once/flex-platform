@@ -67,3 +67,16 @@ export function candidateVersion(version: string, candidate: number): string {
   }
   return `${formatVersion(parseVersion(version))}-rc.${candidate}`;
 }
+
+// The candidates of a version among the versions published, oldest first: a candidate's number
+// only grows as main does.
+export function candidatesOf(
+  version: string,
+  published: readonly string[],
+): string[] {
+  const prefix = `${formatVersion(parseVersion(version))}-rc.`;
+  const numberOf = (candidate: string) => candidate.slice(prefix.length);
+  return published
+    .filter((v) => v.startsWith(prefix) && /^[1-9]\d*$/.test(numberOf(v)))
+    .toSorted((a, b) => Number(numberOf(a)) - Number(numberOf(b)));
+}

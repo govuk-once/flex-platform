@@ -6,12 +6,18 @@ import { execFile } from "./exec-file.ts";
 import { type Planned, prepare, releaseAll } from "./prepare.ts";
 import { terminalChooser } from "./prompt.ts";
 import {
-  packRelease,
-  pnpmRegistry,
+  type Published,
+  publishFinals,
   publishRelease,
-  type Stage,
+  workspaceRegistry,
 } from "./publish.ts";
-import { candidateNumber, RECORD_FILE, recordAt } from "./record.ts";
+import {
+  candidateNumber,
+  readRecord,
+  RECORD_FILE,
+  recordAt,
+  recordOnMain,
+} from "./record.ts";
 import { SOURCES } from "./sources.ts";
 import { verifyRelease } from "./verify.ts";
 import { buildSources, type Workspace } from "./workspace.ts";
@@ -24,10 +30,12 @@ const workspaceAt = (root: string): Workspace => ({
 
 // The command, run from the workspace root:
 //
-//   release [--all]                                prepare a release, by a person
-//   release verify --base <commit>                 on a pull request, against its base
-//   release pack --out <dir>                       in the pipeline, on main
-//   release publish <dir> --stage merge|production  in the pipeline, on main
+//   release [--all]                 prepare a release, by a person
+//   release verify --base <commit>  on a pull request, against its base
+//   release publish                 in the pipeline, on main
+//   release finals                  in the pipeline, on the commit platform-prod deployed
+//
+// A command takes what it needs as named options, never by position.
 //
 // Exported and free of process handling, so it is exercised as a function; the bin script is the
 // exit code and nothing else.
@@ -84,62 +92,33 @@ async function verifyCommand(root: string, args: string[]): Promise<string> {
     : released.map((name) => `releases ${name}, as recorded`).join("\n");
 }
 
-async function packCommand(root: string, args: string[]): Promise<string> {
-  const { values } = parseArgs({
-    args,
-    options: { out: { type: "string" } },
-  });
-  if (values.out === undefined) {
-    throw new Error("release pack needs --out <dir>.");
-  }
-  const plan = await packRelease(
-    workspaceAt(root),
-    {
-      out: path.resolve(root, values.out),
-      candidate: await candidateNumber(root),
-    },
-    pnpmRegistry(root),
-  );
+function publishedLines({ published, skipped }: Published): string {
   const lines = [
-    ...(["merge", "production"] as const).flatMap((stage) =>
-      plan[stage].map(
-        ({ name, version, tag }) => `${stage}: ${name}@${version} (${tag})`,
-      ),
-    ),
-    ...plan.withheld.map(
-      ({ name, version, reason }) =>
-        `withheld: ${name}@${version}, as ${reason}`,
-    ),
+    ...published.map((spec) => `published ${spec}`),
+    ...skipped.map(({ spec, reason }) => `skipped ${spec}, as ${reason}`),
   ];
   return lines.length === 0 ? "Nothing to publish." : lines.join("\n");
 }
 
 async function publishCommand(root: string, args: string[]): Promise<string> {
-  const { values, positionals } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: { stage: { type: "string" } },
-  });
-  const stage = values.stage;
-  const [dir] = positionals;
-  if (
-    dir === undefined ||
-    positionals.length !== 1 ||
-    (stage !== "merge" && stage !== "production")
-  ) {
-    throw new Error(
-      "release publish needs <dir> and --stage merge|production.",
-    );
-  }
-  const { published, skipped } = await publishRelease(
-    path.resolve(root, dir),
-    stage satisfies Stage,
-    pnpmRegistry(root),
+  parseArgs({ args });
+  return publishedLines(
+    await publishRelease(
+      workspaceAt(root),
+      await candidateNumber(root),
+      await workspaceRegistry(root),
+    ),
   );
-  return [
-    ...published.map((spec) => `published ${spec}`),
-    ...skipped.map((spec) => `already published ${spec}`),
-  ].join("\n");
+}
+
+async function finalsCommand(root: string, args: string[]): Promise<string> {
+  parseArgs({ args });
+  return publishedLines(
+    await publishFinals(
+      { deployed: await readRecord(root), main: await recordOnMain(root) },
+      await workspaceRegistry(root),
+    ),
+  );
 }
 
 export async function main(
@@ -151,7 +130,7 @@ export async function main(
   }
   const [command, ...rest] = argv;
   if (command === "verify") return verifyCommand(root, rest);
-  if (command === "pack") return packCommand(root, rest);
   if (command === "publish") return publishCommand(root, rest);
+  if (command === "finals") return finalsCommand(root, rest);
   return prepareCommand(root, [...argv]);
 }

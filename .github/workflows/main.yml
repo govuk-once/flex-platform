@@ -2,7 +2,8 @@ name: Continuous Deployment
 
 # Runs the shared quality checks on the main branch, then publishes what releases.json records
 # that the registry does not have yet, and deploys platform-dev, then platform-staging, then
-# platform-prod.
+# platform-prod. Once platform-prod has the commit, it publishes each gateway package's final that
+# the registry does not have yet.
 
 on:
   push:
@@ -159,20 +160,62 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # .npmrc names the registry for the scope. Its token is read from the environment when the
-      # registry is used, so the file never holds it. Packing reads the registry, to find what is
-      # missing, and publishing writes to it.
+      # registry is used, so the file never holds it. The release tool reads the registry with the
+      # same token, from the same variable, to find what is missing.
       - name: Authenticate to the registry
         if: steps.head.outputs.newest == 'true'
         run: echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> ~/.npmrc
 
-      - name: Pack what the registry is missing
+      - name: Publish what the registry is missing
         if: steps.head.outputs.newest == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec release pack --out release-out
+        run: pnpm exec release publish
 
-      - name: Publish at merge
-        if: steps.head.outputs.newest == 'true'
+  # A gateway package's final waits for the whole pipeline to deploy its release, so it goes out
+  # once platform-prod has deployed the commit: if any of the deploy's jobs fails, this one is
+  # skipped. Nothing is built. The final is the published candidate's files, under the version
+  # the commit's record holds, so main having moved past the commit changes nothing but this: a
+  # final whose version main's record no longer holds is skipped.
+  publishProd:
+    name: Publish at production
+    if: github.ref == 'refs/heads/main'
+    needs: deployProd
+    # Publish's group, so one run publishes at a time across both jobs, oldest first.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # The commit platform-prod deployed, whose record says which versions it has.
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # As the Publish job does: the token is read from the environment when the registry is used.
+      - name: Authenticate to the registry
+        run: echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> ~/.npmrc
+
+      # Fetches main to read its record as it is now, which needs no credentials of the clone's.
+      - name: Publish the finals
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec release publish release-out --stage merge
+        run: pnpm exec release finals

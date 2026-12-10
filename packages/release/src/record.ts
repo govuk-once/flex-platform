@@ -85,6 +85,13 @@ export async function recordAt(
   return parseRecord((await run("show", file)).stdout);
 }
 
+// The record as main holds it now, on the remote. The clone's own `origin/main` is main as it was
+// when the clone was made, and a run can wait a long time for its turn.
+export async function recordOnMain(root: string): Promise<ReleaseRecord> {
+  await execFile("git", ["fetch", "--quiet", "origin", "main"], { cwd: root });
+  return recordAt(root, "FETCH_HEAD");
+}
+
 // A candidate's number: how many commits HEAD has. Each commit on main holds the one before it,
 // so the number only grows as main does, and is the same each time a commit is packed again. A
 // shallow clone holds too few commits to count.

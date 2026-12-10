@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   bumped,
+  candidatesOf,
   candidateVersion,
   compareVersions,
   nextDerivedVersion,
@@ -72,5 +73,26 @@ describe("candidateVersion", () => {
     expect(() => candidateVersion("0.2.0", n)).toThrow(
       "is not a candidate number.",
     );
+  });
+});
+
+describe("candidatesOf", () => {
+  it("is a version's candidates, oldest first by number", () => {
+    const published = [
+      "0.2.0-rc.1000",
+      "0.2.0-rc.558",
+      "0.2.0",
+      "0.2.1-rc.560",
+      "0.20.0-rc.561",
+      "0.2.0-rc.x",
+      "0.2.0-rc.559",
+    ];
+
+    expect(candidatesOf("0.2.0", published)).toEqual([
+      "0.2.0-rc.558",
+      "0.2.0-rc.559",
+      "0.2.0-rc.1000",
+    ]);
+    expect(candidatesOf("0.3.0", published)).toEqual([]);
   });
 });
