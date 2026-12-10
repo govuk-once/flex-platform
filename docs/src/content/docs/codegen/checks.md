@@ -17,7 +17,8 @@ reports what that stage found. So fixing one stage's problems can uncover the ne
    [compatibility rules](/flex-platform/gateways/compatibility/).
 4. It checks the configuration against the latest schemas: the generic checks, then the
    [driver's](#driver-checks).
-5. It compares the latest version with [what the driver derives](#what-the-driver-derives).
+5. It checks that each schedule runs [its own script](#a-schedules-script).
+6. It compares the latest version with [what the driver derives](#what-the-driver-derives).
 
 Codegen deletes `.gen/` and writes it again only once every stage has passed. A failure while
 writing, such as [two types that need one name](#while-writing), fails the command. It leaves an
@@ -76,6 +77,14 @@ these too, and they are reported with the rest:
 
 The type checker finds most of these first. Codegen repeats them because a configuration can be
 loaded without being typechecked, and the name, the expression and the lengths have no type.
+
+## A schedule's script
+
+Each schedule's script must be the default export of `schedules/<name>.ts`, and the entry's `run`
+must be that same function. A schedule's entry point imports the module, not the configuration, so
+otherwise its bundle could run something other than what the configuration declares. Codegen
+imports each module and compares the functions, and reports every schedule that fails. See
+[where a script lives](/flex-platform/gateways/schedules/#where-a-script-lives).
 
 ## While writing
 

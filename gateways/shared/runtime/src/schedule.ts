@@ -1,4 +1,4 @@
-import type { AnySchedules, ScheduleConfig } from "@repo/gateway-config";
+import type { GrantedScript } from "@repo/gateway-config";
 import type { ScheduleContext } from "@repo/gateway-core";
 import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
@@ -44,7 +44,7 @@ class RanOutOfTime extends Error {}
 // Builds the context the entry's access says, whatever the script expected: a script with no
 // access is given no secret, and one with `"read"` is given no update. The secret's ARN is read
 // only for an entry that grants access.
-function starter(name: string, entry: ScheduleConfig, env: Env): Start {
+function starter(name: string, entry: GrantedScript, env: Env): Start {
   switch (entry.secret) {
     case undefined: {
       const { run } = entry;
@@ -73,32 +73,35 @@ function secretAt(env: Env) {
   return [arn, createSecretsClient(region)] as const;
 }
 
+// One of a gateway's schedules, as its generated entry point gives it: the script it imported from
+// the schedule's own module, and what codegen read from the configuration. The configuration
+// itself isn't imported, so neither the driver nor the operations' handlers reach the bundle.
+export type ScheduleToRun = {
+  readonly gatewayId: string;
+  readonly name: string;
+} & GrantedScript;
+
 // The Lambda handler for one of a gateway's schedules. Everything is checked as the function
-// starts: the schedule is declared with a script, its address is set, and, where it has access,
-// the secret's ARN is in the function's region. Nothing is read from AWS until a run.
-export function createScheduleHandler<TNames extends string>(
-  config: {
-    readonly id: string;
-    readonly schedules?: Readonly<Record<TNames, ScheduleConfig>>;
-  },
-  name: NoInfer<TNames>,
+// starts: the schedule has a script, its address is set, and, where it has access, the secret's
+// ARN is in the function's region. Nothing is read from AWS until a run.
+export function createScheduleHandler(
+  schedule: ScheduleToRun,
   env: Env = process.env,
 ): ScheduleHandler {
-  if (!config.id || typeof config.id !== "string") {
-    throw new Error("Gateway config must have a non-empty string id");
+  const { gatewayId, name } = schedule;
+  // The generated entry point is JavaScript, so nothing has typechecked what it passes.
+  if (!gatewayId || typeof gatewayId !== "string") {
+    throw new TypeError("A schedule needs its gateway's id");
   }
-  // The generated entry point is JavaScript, so nothing has checked the name is declared.
-  const schedules: AnySchedules = config.schedules ?? {};
-  const entry = Object.hasOwn(schedules, name) ? schedules[name] : undefined;
-  if (entry === undefined) {
-    throw new TypeError(`Gateway "${config.id}" has no schedule "${name}"`);
+  if (!name || typeof name !== "string") {
+    throw new TypeError(`A schedule of gateway "${gatewayId}" needs a name`);
   }
-  if (typeof entry.run !== "function") {
+  if (typeof schedule.run !== "function") {
     throw new TypeError(`Schedule "${name}" has no function to run`);
   }
   const target = requiredEnv(SCHEDULE_TARGET_ENV, env);
-  const start = starter(name, entry, env);
-  const logger = createLogger(config.id);
+  const start = starter(name, schedule, env);
+  const logger = createLogger(gatewayId);
 
   return async (_event, invocation): Promise<void> => {
     const log = logger.child({

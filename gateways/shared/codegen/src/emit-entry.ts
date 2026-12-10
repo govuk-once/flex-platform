@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import esbuild from "esbuild";
@@ -72,10 +73,35 @@ const BANNER = [
   "const require = __createRequire(import.meta.url);",
 ].join("\n");
 
+// Each module named is bundled as one that exports nothing but an undefined default. The
+// gateway's configuration imports every schedule's script, which only the schedule's own function
+// runs, so the gateway's bundle leaves each out. A module that imports anything else from one
+// fails the bundle, since esbuild refuses an import the module doesn't export. Compared by real
+// path, as esbuild resolves a module.
+function leavingOut(modules: readonly string[]): esbuild.Plugin {
+  return {
+    name: "leave-out",
+    async setup(build) {
+      const left = new Set(
+        await Promise.all(modules.map((module) => realpath(module))),
+      );
+      build.onLoad({ filter: /\.ts$/ }, (args) =>
+        left.has(args.path)
+          ? { contents: "export default undefined;", loader: "js" }
+          : undefined,
+      );
+    },
+  };
+}
+
 // The deployed artifact: the entry point, the configuration, the validators, the driver and the
 // runtime in one module. Bundling here rather than at deployment means a gateway that cannot be
-// bundled fails generation, where the cause is at hand.
-export async function bundleEntry(runtime: string): Promise<void> {
+// bundled fails generation, where the cause is at hand. A schedule's entry point is bundled the
+// same way, beside it.
+export async function bundleEntry(
+  runtime: string,
+  options: { readonly leaveOut?: readonly string[] } = {},
+): Promise<void> {
   // Resolved here because this is a public entry point of its own, and esbuild takes an absolute
   // working directory.
   const runtimeDir = path.resolve(runtime);
@@ -94,5 +120,6 @@ export async function bundleEntry(runtime: string): Promise<void> {
     // messages and reaches the CLI.
     logLevel: "silent",
     banner: { js: BANNER },
+    plugins: [leavingOut(options.leaveOut ?? [])],
   });
 }

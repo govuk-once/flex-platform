@@ -47,8 +47,10 @@ import {
   CONTRACT_MODULE,
   ENTRY_MODULE,
   GENERATED_DIR,
+  MANIFEST_FILE,
   PACKAGE_DIR,
   RUNTIME_DIR,
+  SCHEDULES_DIR,
   SCHEMAS_DIR,
   VALIDATORS_DIR,
 } from "./layout.ts";
@@ -401,6 +403,8 @@ describe("the generated gateway", () => {
   const contract = path.join(outDir, CLIENT_DIR, CONTRACT_MODULE);
   const bundlePath = path.join(outDir, RUNTIME_DIR, BUNDLE_MODULE);
   const packageDir = path.join(outDir, CLIENT_DIR, PACKAGE_DIR);
+  const schedulesDir = path.join(outDir, SCHEDULES_DIR);
+  const scheduleBundlePath = path.join(schedulesDir, "tidy", BUNDLE_MODULE);
 
   interface LambdaContext {
     getRemainingTimeInMillis(): number;
@@ -411,6 +415,7 @@ describe("the generated gateway", () => {
     context: LambdaContext,
   ) => Promise<EnvelopeResponse>;
   let bundle: string;
+  let scheduleBundle: string;
   let clientModule: string;
   let clientDeclarations: string;
 
@@ -437,6 +442,7 @@ describe("the generated gateway", () => {
     vi.stubEnv("AWS_SECRET_ACCESS_KEY", "SYNTHETIC_SECRET");
 
     bundle = await readFile(bundlePath, "utf-8");
+    scheduleBundle = await readFile(scheduleBundlePath, "utf-8");
     clientModule = await readFile(path.join(packageDir, "index.js"), "utf-8");
     clientDeclarations = await readFile(
       path.join(packageDir, "index.d.ts"),
@@ -462,7 +468,15 @@ describe("the generated gateway", () => {
     const listing = async (...segments: string[]) =>
       (await readdir(path.join(outDir, ...segments))).toSorted();
 
-    expect(await listing()).toEqual([CLIENT_DIR, RUNTIME_DIR].toSorted());
+    expect(await listing()).toEqual(
+      [CLIENT_DIR, RUNTIME_DIR, SCHEDULES_DIR].toSorted(),
+    );
+    expect(await listing(SCHEDULES_DIR)).toEqual(
+      [MANIFEST_FILE, "tidy"].toSorted(),
+    );
+    expect(await listing(SCHEDULES_DIR, "tidy")).toEqual(
+      [ENTRY_MODULE, BUNDLE_MODULE].toSorted(),
+    );
     expect(await listing(RUNTIME_DIR)).toEqual(
       [ENTRY_MODULE, BUNDLE_MODULE, VALIDATORS_DIR].toSorted(),
     );
@@ -499,6 +513,7 @@ describe("the generated gateway", () => {
     await generate(fixtureDir);
 
     expect(await readFile(bundlePath, "utf-8")).toBe(bundle);
+    expect(await readFile(scheduleBundlePath, "utf-8")).toBe(scheduleBundle);
     expect(await readFile(path.join(packageDir, "index.js"), "utf-8")).toBe(
       clientModule,
     );
@@ -507,18 +522,86 @@ describe("the generated gateway", () => {
     );
   }, 60_000);
 
-  it("bundles everything but Node's own builtins", () => {
+  it.each([
+    ["the gateway's", () => bundle],
+    ["a schedule's", () => scheduleBundle],
+  ])("bundles everything but Node's own builtins in %s", (_label, read) => {
     // A gateway that cannot be bundled fails generation, and nothing but a builtin is left for
     // the platform to resolve: what the deployment runs is the version the lockfile pinned.
+    const built = read();
     const imported = [
-      ...bundle.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+"([^"]+)"/gm),
+      ...built.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+"([^"]+)"/gm),
     ]
       .map((match) => match[1] ?? "")
       .filter((specifier) => !specifier.startsWith("node:"));
 
-    expect(bundle.startsWith("// GENERATED FILE.")).toBe(true);
+    expect(built.startsWith("// GENERATED FILE.")).toBe(true);
     expect(imported).toEqual([]);
-    expect(bundle).toMatch(/export\s*\{[^}]*\bhandler\b/);
+    expect(built).toMatch(/export\s*\{[^}]*\bhandler\b/);
+  });
+
+  describe("its schedules", () => {
+    it("lists each in the manifest, with every default applied", async () => {
+      const manifest: unknown = JSON.parse(
+        await readFile(path.join(schedulesDir, MANIFEST_FILE), "utf-8"),
+      );
+      expect(manifest).toEqual({
+        schedules: [
+          {
+            name: "tidy",
+            description: "Logs that it ran",
+            schedule: "cron(0 3 * * ? *)",
+            timeoutSeconds: 60,
+            secret: "none",
+            daily: true,
+          },
+        ],
+      });
+    });
+
+    it("bundles each schedule's script without the configuration, and the gateway without the script", () => {
+      expect(scheduleBundle).toContain("The fixture's schedule ran");
+      // The schedule's description is in the configuration alone, and the answer in the
+      // fixture's driver alone.
+      expect(scheduleBundle).not.toContain("Logs that it ran");
+      expect(scheduleBundle).not.toContain("fixture-request");
+      expect(bundle).toContain("Logs that it ran");
+      expect(bundle).not.toContain("The fixture's schedule ran");
+    });
+
+    it("starts under plain Node with its own target alone, and runs its script", async () => {
+      // The deployed artifact, as the platform runs it, in an environment holding nothing of the
+      // gateway's: no upstream target, no secret and no caller token's keys.
+      const script = `
+        const { handler } = await import(${JSON.stringify(pathToFileURL(scheduleBundlePath).href)});
+        await handler({}, { awsRequestId: "run-1", getRemainingTimeInMillis: () => 30000 });
+      `;
+      const { stdout } = await execFile(
+        process.execPath,
+        ["--input-type=module", "-e", script],
+        {
+          env: {
+            PATH: process.env.PATH,
+            FLEX_SCHEDULE_TARGET: "https://schedule.test",
+          },
+        },
+      );
+      const lines = stdout
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+      expect(lines.map(({ msg }) => msg)).toEqual([
+        "Schedule run started",
+        "The fixture's schedule ran",
+        "Schedule run finished",
+      ]);
+      expect(lines[0]).toMatchObject({
+        name: "fixture",
+        schedule: "tidy",
+        runId: "run-1",
+      });
+    }, 60_000);
   });
 
   it("starts under plain Node and answers an invocation", async () => {

@@ -1,6 +1,7 @@
 import { defineGateway } from "@repo/gateway-config";
 
-import { stub, stubDriver } from "./driver.ts";
+import { stubDriver } from "./driver.ts";
+import tidy from "./schedules/tidy.ts";
 
 // Loaded by the generated entry point the way a real gateway's configuration is.
 export default defineGateway({
@@ -10,11 +11,10 @@ export default defineGateway({
     createUser: { log: { input: ["payload.email"] } },
   },
   schedules: {
-    // Through the stub, so a test decides what a run does.
     tidy: {
-      description: "Runs whatever the stub's schedule is",
+      description: "Logs that it ran",
       schedule: "cron(0 3 * * ? *)",
-      run: (ctx) => stub.schedule(ctx),
+      run: tidy,
     },
   },
 });

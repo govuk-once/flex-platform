@@ -5,12 +5,19 @@
 // gateway.config.ts       the configuration, named the same way for every gateway
 // schemas/                the schemas it is generated from, one file for each version
 //   0001.json             the first version; the highest number is the one generated from
+// schedules/              the script each schedule runs, if the gateway declares any
+//   <name>.ts             the default export is the script; the configuration imports it
 // .gen/
 //   runtime/
 //     entry.js          the handler, wiring the configuration, validators and driver
 //     validators/       compiled input and outcome validators
 //       index.js        what the entry point imports them from
 //     bundle.mjs        entry.js and everything it imports, bundled for deployment
+//   schedules/
+//     manifest.json     every schedule, with its defaults applied; an empty list when none
+//     <name>/
+//       entry.js        the handler, wiring the schedule's script alone
+//       bundle.mjs      entry.js and everything it imports, bundled for deployment
 //   client/
 //     rpc.ts            the call contract, as types
 //     index.ts          the contract and a client typed by it, which the package is built from
@@ -28,6 +35,7 @@ export const GENERATED_DIR = ".gen";
 
 export const RUNTIME_DIR = "runtime";
 export const CLIENT_DIR = "client";
+export const SCHEDULES_DIR = "schedules";
 
 export const VALIDATORS_DIR = "validators";
 export const VALIDATORS_MODULE = "index.js";
@@ -36,7 +44,21 @@ export const BUNDLE_MODULE = "bundle.mjs";
 export const CONTRACT_MODULE = "rpc.ts";
 export const CLIENT_ENTRY_MODULE = "index.ts";
 export const PACKAGE_DIR = "package";
+export const MANIFEST_FILE = "manifest.json";
 
 // The gateway configuration, as the entry point reaches it from inside the runtime directory:
 // up through it and the generated directory.
 export const CONFIG_MODULE = `../../${CONFIG_FILE}`;
+
+// Where a gateway keeps each schedule's script, beside its configuration, one module a schedule.
+export const SCRIPTS_DIR = "schedules";
+
+export function scriptFile(name: string): string {
+  return `${SCRIPTS_DIR}/${name}.ts`;
+}
+
+// A schedule's script, as its entry point reaches it from inside the schedule's own directory: up
+// through it, the schedules directory and the generated directory.
+export function scriptModule(name: string): string {
+  return `../../../${scriptFile(name)}`;
+}

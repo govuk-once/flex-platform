@@ -22,9 +22,9 @@ schedules: {
 |---|---|
 | `description` | Required. What the schedule does, in 1 to 512 characters. |
 | `schedule` | Required. [When it runs](#when-a-schedule-runs), as a cron expression in UTC. |
-| `timeout` | Optional. How long one run may take: a whole number of seconds, from `"1s"` to `"15m"`. |
+| `timeout` | Optional. How long one run may take: a whole number of seconds, from `"1s"` to `"15m"`. `"60s"` when left out. |
 | `secret` | Optional. The access to the gateway's secret that the entry grants its script: `"read"` or `"read-write"`. Left out, it grants none. |
-| `run` | Required. The script: a function of [its context](#a-schedules-script). |
+| `run` | Required. The script: a function of [its context](#a-schedules-script), the default export of [its own module](#where-a-script-lives). |
 
 A schedule's name is letters and digits, starting with a lowercase letter, and 24 characters at
 most. No two names may differ only by case.
@@ -33,19 +33,21 @@ A schedule has nothing to do with the gateway's driver or its operations, so a g
 driver may declare one. [What codegen checks](/flex-platform/codegen/checks/#schedules) lists what
 each entry is held to.
 
-Declaring a schedule doesn't run it. Codegen checks the entry and generates nothing from it, and
-no stack deploys it. [A run](#a-run) describes the runtime's handler for one, which nothing calls
-yet.
+Declaring a schedule doesn't run it yet. Codegen checks the entry, and writes and bundles its
+[entry point](/flex-platform/codegen/entry-point/#a-schedules-entry-point), but no stack deploys
+it.
 
 ## A schedule's script
 
 A script is a function of one argument, its context, and it says which access to the secret it
 was written for by the context it takes:
 
-```ts
+```ts title="schedules/rotateCredentials.ts"
 import type { ScheduleContext } from "@repo/gateway-core";
 
-export async function rotateCredentials(ctx: ScheduleContext<"read-write">): Promise<void> {
+export default async function rotateCredentials(
+  ctx: ScheduleContext<"read-write">,
+): Promise<void> {
   const secret = await ctx.secret.read();
   // …
   await ctx.secret.update({ apiPassword: password });
@@ -98,15 +100,42 @@ Anything else is refused: steps (`/`), names such as `MON` or `JAN`, `L`, `W` an
 `rate(...)` and `at(...)` forms. The subset is small so that the next run can be worked out from
 the expression alone. Accepting more later breaks no configuration.
 
+## Where a script lives
+
+Each schedule's script is the default export of a module of its own, `schedules/<name>.ts` in the
+gateway's package, which the configuration imports:
+
+```ts title="gateway.config.ts"
+import rotateCredentials from "./schedules/rotateCredentials.ts";
+```
+
+A schedule runs in a function of its own, and the two bundles keep apart what each doesn't run:
+
+- A schedule's entry point imports its script's module, never the configuration. So the driver
+  and the operations' handlers stay out of the schedule's bundle.
+- The gateway's bundle holds each script's module as an empty one. So no script reaches the
+  gateway's function, and a module that imports anything else from one fails the bundle.
+
+Codegen refuses a schedule whose module is missing, or whose default export isn't the function its
+entry sets as `run`. So a schedule's bundle runs the script the configuration declares, however
+`run` is written.
+
+Codegen checks a script's own imports no further. A script that imports the configuration, or a
+handler, puts them back into its bundle.
+
+Add `schedules/` to the package's `lint` script: its `tsconfig.json` already typechecks each script
+through the configuration's import.
+
 ## A run
 
-`createScheduleHandler(config, name)`, from `@repo/gateway-runtime/schedule`, is the Lambda
-handler for one schedule. The gateway's own entry point imports only `@repo/gateway-runtime`, so
-none of this reaches the gateway's bundle through the runtime.
+`createScheduleHandler`, from `@repo/gateway-runtime/schedule`, is the Lambda handler for one
+schedule. It takes the gateway's `id`, the schedule's name and its access, which the generated
+entry point writes in, and the script. The gateway's own entry point imports only
+`@repo/gateway-runtime`, so none of this reaches the gateway's bundle through the runtime.
 
 The handler is built as the function starts, and stops it there if:
 
-- the configuration declares no schedule under the name, or the entry has no function to run;
+- it has no gateway `id` or name, or no function to run;
 - `FLEX_SCHEDULE_TARGET` is unset or blank;
 - the entry grants access, and `FLEX_UPSTREAM_SECRET_ARN` is unset or names a secret outside the
   function's region.

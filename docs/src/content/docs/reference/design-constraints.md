@@ -21,6 +21,10 @@ for an integration does not mean that integration is implemented.
      the deployed gateway. Two things load the module, and nothing bundles it:
      - `gateway-schemas`, to write a version;
      - codegen, with the network refused, to check the latest version is still what it derives.
+   - A schedule's entry point imports its script's module, `schedules/<name>.ts`, and never the
+     configuration, and the gateway's bundle holds each script's module as an empty one. So
+     neither function bundles what only the other runs. Codegen checks that the module's default
+     export is the function the entry sets as `run`.
    - Output from either command (a report, or the error that stopped it) contains upstream text.
      It goes out through `printable`, which writes any character that does not display as its code
      point.

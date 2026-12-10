@@ -3,15 +3,19 @@ import path from "node:path";
 
 import { checkDerivation } from "./check-derivation.ts";
 import { checkGateway } from "./check-gateway.ts";
+import { checkScheduleScripts } from "./check-schedule-scripts.ts";
 import { checkVersions } from "./compare-schemas.ts";
 import { bundleClient, emitClient } from "./emit-client.ts";
 import { emitContract } from "./emit-contract.ts";
 import { bundleEntry, emitEntry } from "./emit-entry.ts";
+import { emitSchedules } from "./emit-schedules.ts";
 import { compileValidators, writeValidators } from "./emit-validators.ts";
 import {
   CLIENT_DIR,
   GENERATED_DIR,
   RUNTIME_DIR,
+  SCHEDULES_DIR,
+  scriptFile,
   VALIDATORS_DIR,
 } from "./layout.ts";
 import { loadConfig } from "./load-config.ts";
@@ -46,6 +50,7 @@ export async function generate(gatewayDir: string): Promise<void> {
   const compiled = compileValidators(schemas);
   checkVersions(config.id, versions);
   checkGateway(config, schemas);
+  await checkScheduleScripts(config, dir);
   await checkDerivation(config, versions, dir);
 
   // Everything that can refuse the gateway has run, so what is left is writing and bundling. The
@@ -56,7 +61,13 @@ export async function generate(gatewayDir: string): Promise<void> {
   const runtimeDir = path.join(outDir, RUNTIME_DIR);
   await writeValidators(compiled, path.join(runtimeDir, VALIDATORS_DIR));
   await emitEntry(config.id, runtimeDir);
-  await bundleEntry(runtimeDir);
+  // Each schedule's script runs in the schedule's own function, so the gateway's leaves it out.
+  await bundleEntry(runtimeDir, {
+    leaveOut: Object.keys(config.schedules ?? {}).map((name) =>
+      path.join(dir, scriptFile(name)),
+    ),
+  });
+  await emitSchedules(config, path.join(outDir, SCHEDULES_DIR));
   const clientDir = path.join(outDir, CLIENT_DIR);
   await emitContract(config.id, schemas, clientDir, {
     descriptions: Object.fromEntries(

@@ -45,7 +45,7 @@ type ScheduleFields = {
   readonly description: string;
   // When it runs: `cron(minutes hours day-of-month month day-of-week year)`, in UTC.
   readonly schedule: string;
-  // How long one run may take: a whole number of seconds, and 15m at most.
+  // How long one run may take: a whole number of seconds, and 15m at most. 60s when left out.
   readonly timeout?: string;
 };
 
@@ -54,16 +54,19 @@ type ScheduleFields = {
 // which access it was written for by the context it takes, and the two must be the same: one
 // written to write fails here in an entry that grants "read", and one written to read fails in an
 // entry that grants "read-write". So the configuration, where access is reviewed, says it in
-// full. `run` is a property, not a method, so that its parameter is checked strictly.
-export type ScheduleConfig = ScheduleFields &
-  (
-    | { readonly secret?: never; readonly run: ScheduleScript<"none"> }
-    | { readonly secret: "read"; readonly run: ScheduleScript<"read"> }
-    | {
-        readonly secret: "read-write";
-        readonly run: ScheduleScript<"read-write">;
-      }
-  );
+// full. `run` is a property, not a method, so that its parameter is checked strictly. The script
+// is the default export of `schedules/<name>.ts`, which codegen checks: a schedule's function
+// bundles that module alone, and the gateway's bundle leaves it out.
+export type ScheduleConfig = ScheduleFields & GrantedScript;
+
+// A script, and the access to the secret its entry grants it.
+export type GrantedScript =
+  | { readonly secret?: never; readonly run: ScheduleScript<"none"> }
+  | { readonly secret: "read"; readonly run: ScheduleScript<"read"> }
+  | {
+      readonly secret: "read-write";
+      readonly run: ScheduleScript<"read-write">;
+    };
 
 export type AnySchedules = Readonly<Record<string, ScheduleConfig>>;
 
