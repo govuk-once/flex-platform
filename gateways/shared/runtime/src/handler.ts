@@ -24,10 +24,17 @@ import {
 import { parseEnvelope } from "./envelope.ts";
 import { GatewayError } from "./errors.ts";
 import { type CompiledPath, compilePaths } from "./field-path.ts";
+import type { Invocation } from "./invocation.ts";
+import { readCallIds } from "./invocation.ts";
 import { createLogger, pickFields } from "./logging.ts";
 import { resolvePolicy } from "./policy.ts";
 import type { CompiledBinding } from "./secure.ts";
 import { compileBindings, fillSecureBindings } from "./secure.ts";
+import type {
+  DispatchStep,
+  FinishedCallDetails,
+  GatewayEvent,
+} from "./telemetry.ts";
 
 export interface OperationValidators {
   readonly input: Validator;
@@ -37,7 +44,7 @@ export interface OperationValidators {
 export type AnyOperations = Readonly<Record<string, OperationConfig>>;
 
 // Keyed by the configuration's operations, so a missing or misnamed validator set fails to
-// typecheck. What varies per invocation, the deadline, is passed to the handler instead.
+// typecheck. What varies per invocation is passed to the handler instead, as its `Invocation`.
 export interface HandlerDeps<TOps extends AnyOperations = AnyOperations> {
   readonly validators: { readonly [K in keyof TOps]: OperationValidators };
   // A validator for each thing the gateway may report about an exchange beside its result, by
@@ -46,27 +53,13 @@ export interface HandlerDeps<TOps extends AnyOperations = AnyOperations> {
   readonly execute: ExecuteFn;
   // Verifies the caller token, before anything else is done for the call.
   readonly verifyCallerToken: VerifyCallerToken;
-}
-
-export interface Invocation {
-  readonly deadline: DeadlineProvider;
+  readonly environment: string;
 }
 
 export type GatewayHandler = (
   event: unknown,
   invocation: Invocation,
 ) => Promise<EnvelopeResponse>;
-
-export type DispatchStep =
-  | "envelope"
-  | "token"
-  | "routing"
-  | "bindings"
-  | "input"
-  | "deadline"
-  | "execute"
-  | "outcome"
-  | "response";
 
 export type AnyGatewayConfig = GatewayConfig<DriverDefinition, AnyOperations>;
 
@@ -237,7 +230,7 @@ function recordHealthSignal(
   return { signal };
 }
 
-// Compiles once; the returned handler serves every invocation, each with its own deadline.
+// Compiles once; the returned handler serves every invocation, each with its own deadline and IDs.
 export function createHandler<const TOps extends AnyOperations>(
   config: HandlerConfig<TOps>,
   deps: HandlerDeps<TOps>,
@@ -254,27 +247,53 @@ export function createHandler<const TOps extends AnyOperations>(
   if (typeof deps.verifyCallerToken !== "function") {
     throw new TypeError("Gateway handler has no verifyCallerToken function");
   }
+  if (typeof deps.environment !== "string" || deps.environment.length === 0) {
+    throw new TypeError("Gateway handler has no environment");
+  }
 
   const operations = compileOperations(config, deps.validators);
   const declaredMeta = compileMeta(deps.meta);
-  const logger = createLogger(config.id);
+  const gatewayLogger = createLogger(config.id, deps.environment);
 
   const policy = resolvePolicy(config.policy);
 
+  let invoked = false;
+
   return async (event, invocation): Promise<EnvelopeResponse> => {
+    const started = performance.now();
+
+    const coldStart = !invoked;
+
+    invoked = true;
+
+    const { clientContext, lambdaRequestId, functionVersion } = invocation;
+
+    // Built for this invocation alone, so no ID carries into the next. A verified token adds its
+    // own, and every line from the first step holds what is known by then.
+    const callLogger = gatewayLogger.child({
+      ...readCallIds(clientContext),
+      lambdaRequestId,
+      functionVersion,
+    });
+
+    const finishedCall = (
+      health: Pick<FinishedCallDetails, "signal">,
+    ): FinishedCallDetails => ({
+      durationMs: performance.now() - started,
+      coldStart,
+      ...health,
+    });
+
     // The runtime's own record of how far a request got, logged beside the source locations
     // of an undeclared error so the step and the site locate it together.
     let step: DispatchStep = "envelope";
-    let frontdoorRequestId: string | undefined;
-    const traced = () =>
-      frontdoorRequestId === undefined ? {} : { frontdoorRequestId };
     // Outside the attempt, so what a driver reported before it failed is still to hand.
     const reported: ReportedMeta = new Map();
     // Never throws: what was reported is left out before it fails a call.
     const metaOf = (): { meta?: EnvelopeMeta } => {
       try {
         const meta = acceptedMeta(declaredMeta, reported, (name, where) => {
-          logger.warn(
+          callLogger.warn(
             { operation: loggedOperation(event, operations), metadata: name },
             `Reported metadata left out: ${where}`,
           );
@@ -293,10 +312,14 @@ export function createHandler<const TOps extends AnyOperations>(
       // With the logger, for a read of the keys that fails, which may fail no call.
       const caller = await deps.verifyCallerToken(
         envelope.secure?.token,
-        logger,
+        callLogger,
       );
+
       // A verified token's ID is CloudFront's, so every line from here joins the edge's.
-      frontdoorRequestId = caller.tokenId;
+      callLogger.setBindings({
+        frontdoorRequestId: caller.tokenId,
+        domain: caller.domain,
+      });
 
       // Step 3: Route on operation
       step = "routing";
@@ -344,7 +367,7 @@ export function createHandler<const TOps extends AnyOperations>(
         requestDeadline,
         caller.claims,
         reported,
-        logger.child({ operation: envelope.operation, ...traced() }),
+        callLogger.child({ operation: envelope.operation }),
       );
       const result = await deps.execute(ctx, envelope.operation, input);
 
@@ -370,15 +393,16 @@ export function createHandler<const TOps extends AnyOperations>(
 
       // Step 10: Wrap envelope
       const meta = metaOf();
-      logger.info(
+      callLogger.info(
         {
           operation: envelope.operation,
-          ...traced(),
-          outcome: result.outcome,
-          ...health,
           input: pickFields(input, op.logInput),
           output: pickFields(result.data, op.logOutput),
           ...meta,
+          telemetry: {
+            event: "gateway_call_answered",
+            details: { outcome: result.outcome, ...finishedCall(health) },
+          } satisfies GatewayEvent,
         },
         "response",
       );
@@ -405,8 +429,15 @@ export function createHandler<const TOps extends AnyOperations>(
         // As below: the envelope is returned whatever becomes of the log line.
         const meta = metaOf();
         try {
-          logger.warn(
-            { operation, ...traced(), code: err.code, ...health, ...meta },
+          callLogger.warn(
+            {
+              operation,
+              ...meta,
+              telemetry: {
+                event: "gateway_call_refused",
+                details: { code: err.code, ...finishedCall(health) },
+              } satisfies GatewayEvent,
+            },
             err.message,
           );
         } catch {
@@ -424,13 +455,18 @@ export function createHandler<const TOps extends AnyOperations>(
       // envelope is returned whatever happens here; logging must not become a second failure.
       const meta = metaOf();
       try {
-        logger.error(
+        callLogger.error(
           {
-            err: describeUnexpectedError(err),
-            step,
-            ...traced(),
-            ...health,
+            operation,
             ...meta,
+            telemetry: {
+              event: "gateway_call_failed",
+              details: {
+                step,
+                frames: describeUnexpectedError(err).frames,
+                ...finishedCall(health),
+              },
+            } satisfies GatewayEvent,
           },
           "Unhandled error in dispatcher",
         );

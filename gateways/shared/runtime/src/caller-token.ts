@@ -11,19 +11,20 @@
 // key made ahead of its time verifies nothing yet, and a key that has been replaced verifies
 // nothing a token's life after, whether or not it has been removed.
 
-import { createPublicKey, type KeyObject, verify } from "node:crypto";
+import type { KeyObject } from "node:crypto";
+import { createPublicKey, verify } from "node:crypto";
 
-import {
-  type AttributeValue,
-  DynamoDBClient,
-  ScanCommand,
-} from "@aws-sdk/client-dynamodb";
+import type { AttributeValue } from "@aws-sdk/client-dynamodb";
+import { DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
+import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
-import { SECURE_CLAIMS, type SecureClaims } from "@repo/gateway-core";
+import type { SecureClaims } from "@repo/gateway-core";
+import { SECURE_CLAIMS } from "@repo/gateway-core";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { ownValue } from "@repo/utils/own-value";
-import { type Env, requiredEnv } from "@repo/utils/required-env";
+import type { Env } from "@repo/utils/required-env";
+import { requiredEnv } from "@repo/utils/required-env";
 
 import { AWS_REQUEST_HANDLER } from "./aws-request-handler.ts";
 import { GatewayError } from "./errors.ts";
@@ -70,13 +71,18 @@ export interface VerifiedCaller {
   /** The token's `jti`: CloudFront's ID for the request that made the call. */
   readonly tokenId: string;
   /**
+   * The domain the edge routed that request to. It shows the call was made with a token issued
+   * for that domain's request, not that the domain's own code made it, so it is only logged.
+   */
+  readonly domain: string;
+  /**
    * The gateways whose mocks a test user chose, by id, which the edge signs only for a test user.
    * Empty for every other caller. A gateway's mock answers only a caller who chose it.
    */
   readonly mockGateways: readonly string[];
 }
 
-/** Where a read of the keys that failed is logged: the gateway's own logger. */
+/** Where a read of the keys that failed is logged: the logger of the call that started it. */
 export interface KeyReadLog {
   warn(fields: object, message: string): void;
 }
@@ -190,6 +196,12 @@ function readCaller(payload: Record<string, unknown>): VerifiedCaller {
     throw invalid("token ID");
   }
 
+  const domain = ownValue(payload, "domain");
+
+  if (typeof domain !== "string" || !isPlatformName(domain)) {
+    throw invalid("claim domain");
+  }
+
   const claims: Record<string, string> = {};
   for (const claim of SECURE_CLAIMS) {
     const value = ownValue(payload, claim);
@@ -202,6 +214,7 @@ function readCaller(payload: Record<string, unknown>): VerifiedCaller {
   return {
     claims: claims as SecureClaims,
     tokenId,
+    domain,
     mockGateways: readMockGateways(payload),
   };
 }

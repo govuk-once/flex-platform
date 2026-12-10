@@ -159,7 +159,7 @@ describe("createStartupLog", () => {
       return true;
     });
 
-    createStartupLog("udp").info("Starting without something", {
+    createStartupLog("udp", "development").info("Starting without something", {
       field: "externalId",
       msg: "not the message",
     });
@@ -168,6 +168,8 @@ describe("createStartupLog", () => {
     expect(record).toMatchObject({
       level: 30,
       name: "udp",
+      gateway: "udp",
+      environment: "development",
       msg: "Starting without something",
       driver: { field: "externalId", msg: "not the message" },
     });

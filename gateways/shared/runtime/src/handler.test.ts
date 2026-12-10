@@ -51,6 +51,7 @@ const stubVerifyCallerToken: HandlerDeps["verifyCallerToken"] = (token) => {
       pushId: "push-me",
     },
     tokenId: "request-1",
+    domain: "domain-a",
     mockGateways: [],
   });
 };
@@ -115,6 +116,11 @@ function testConfig(
 
 const NO_DEADLINE = { remainingMs: () => Infinity };
 
+const LAMBDA_IDS = {
+  lambdaRequestId: "lambda-request-1",
+  functionVersion: "7",
+};
+
 // Binds one invocation's deadline so the tests below call handlers with the event alone.
 function createHandler(
   config: AnyGatewayConfig,
@@ -122,7 +128,7 @@ function createHandler(
   deadline = NO_DEADLINE,
 ) {
   const handle = createGatewayHandler(config, deps);
-  return (event: unknown) => handle(event, { deadline });
+  return (event: unknown) => handle(event, { deadline, ...LAMBDA_IDS });
 }
 
 function testDeps(overrides: Partial<HandlerDeps> = {}): HandlerDeps {
@@ -132,6 +138,7 @@ function testDeps(overrides: Partial<HandlerDeps> = {}): HandlerDeps {
     },
     execute: stubExecute,
     verifyCallerToken: stubVerifyCallerToken,
+    environment: "development",
     ...overrides,
   };
 }
@@ -443,10 +450,15 @@ describe("createHandler", () => {
         pid: expect.any(Number) as unknown,
         hostname: expect.any(String) as unknown,
         name: "test-gw",
+        gateway: "test-gw",
+        environment: "development",
+        ...LAMBDA_IDS,
         reason: "AccessDeniedException",
         msg: "The caller token's keys could not be read",
       });
-      expect(call).toMatchObject({ code: "INTERNAL" });
+      expect(call).toMatchObject({
+        telemetry: { details: { code: "INTERNAL" } },
+      });
       expect(capturedOutput()).not.toContain("SYNTHETIC");
     });
 
@@ -612,9 +624,11 @@ describe("createHandler", () => {
       // never reaches the upstream; the next one, on the same handler, has the whole of it.
       const exhausted = await handle(envelope(), {
         deadline: { remainingMs: () => 100 },
+        ...LAMBDA_IDS,
       });
       const roomy = await handle(envelope(), {
         deadline: { remainingMs: () => 10_000 },
+        ...LAMBDA_IDS,
       });
 
       assert.isFalse(exhausted.ok);
@@ -863,7 +877,10 @@ describe("createHandler", () => {
         expect(resp.error).toEqual({ code: "INTERNAL" });
         expect(capturedRecords().at(-1)).toMatchObject({
           msg: "Unhandled error in dispatcher",
-          signal: "unhandled",
+          telemetry: {
+            event: "gateway_call_failed",
+            details: { signal: "unhandled" },
+          },
         });
         expect(capturedOutput()).not.toContain("QQ123456C");
       },
@@ -958,6 +975,17 @@ describe("createHandler", () => {
         ).toThrow(`Gateway handler has no ${name} function`);
       },
     );
+
+    it.each([
+      ["missing", undefined],
+      ["empty", ""],
+    ])("throws when the environment is %s", (_, environment) => {
+      const deps = { ...testDeps(), environment };
+
+      expect(() =>
+        createHandler(testConfig(), deps as unknown as HandlerDeps),
+      ).toThrow("Gateway handler has no environment");
+    });
 
     it("throws on an empty gateway id", () => {
       expect(() =>
@@ -1242,6 +1270,7 @@ describe("outcome lookup hardening", () => {
       },
       execute: stubExecute,
       verifyCallerToken: stubVerifyCallerToken,
+      environment: "development",
     });
     expect(() =>
       createGatewayHandler(config, {
@@ -1251,6 +1280,7 @@ describe("outcome lookup hardening", () => {
         },
         execute: stubExecute,
         verifyCallerToken: stubVerifyCallerToken,
+        environment: "development",
       }),
     ).toThrow(/Missing validators for operation "pong"/);
     createGatewayHandler(config, {
@@ -1262,6 +1292,7 @@ describe("outcome lookup hardening", () => {
       },
       execute: stubExecute,
       verifyCallerToken: stubVerifyCallerToken,
+      environment: "development",
     });
   });
 });
@@ -1290,7 +1321,7 @@ describe("unexpected error logging", () => {
 
     const logged = capturedOutput();
     expect(logged).toContain("Unhandled error in dispatcher");
-    expect(logged).toContain('"err":{"frames":["at ');
+    expect(logged).toContain('"frames":["at ');
     expect(logged).toContain("handler.test.ts");
     expect(logged).toContain('"step":"execute"');
     expect(logged).not.toMatch(/SYNTHETIC_/);
@@ -1313,7 +1344,7 @@ describe("unexpected error logging", () => {
     );
     await handler(envelope());
     const logged = capturedOutput();
-    expect(logged).toContain('"err":{"frames":["at ');
+    expect(logged).toContain('"frames":["at ');
     expect(logged).toContain('"step":"outcome"');
     expect(logged).not.toContain("SYNTHETIC");
   });
@@ -1357,7 +1388,7 @@ describe("unexpected error logging", () => {
       error: { code: "INTERNAL" },
     });
     const logged = capturedOutput();
-    expect(logged).toContain('"err":{"frames":[]}');
+    expect(logged).toContain('"frames":[]');
     expect(logged).toContain('"step":"execute"');
     expect(logged).not.toContain("SYNTHETIC");
   });
@@ -1441,8 +1472,8 @@ describe("createHandler, on what a driver reports beside its result", () => {
       meta: { upstreamRequestId: REQUEST_ID },
     });
     expect(capturedRecords().at(-1)).toMatchObject({
-      code: "UPSTREAM_ERROR",
       meta: { upstreamRequestId: REQUEST_ID },
+      telemetry: { details: { code: "UPSTREAM_ERROR" } },
     });
   });
 
@@ -1595,6 +1626,39 @@ describe("createHandler, on what a driver reports beside its result", () => {
     expect(capturedOutput()).not.toContain("SYNTHETIC-SECRET");
   });
 
+  it("writes what it left out on the call's line, with the call's IDs", async () => {
+    const handle = createGatewayHandler(
+      testConfig(),
+      testDeps({
+        meta,
+        execute: reporting({ upstreamRequestId: "not-a-uuid" }),
+      }),
+    );
+
+    await handle(envelope(), {
+      deadline: NO_DEADLINE,
+      clientContext: {
+        custom: {
+          traceId: "1-6756f1a0-5d3a9c0e7b2f41d8a6c4e913",
+          callId: "0d7e1c5a-3b8f-4e2a-9c61-f5a2d7b40e18",
+        },
+      },
+      ...LAMBDA_IDS,
+    });
+
+    const warned = capturedRecords().find(
+      (record) => record.metadata === "upstreamRequestId",
+    );
+
+    expect(warned).toMatchObject({
+      traceId: "1-6756f1a0-5d3a9c0e7b2f41d8a6c4e913",
+      callId: "0d7e1c5a-3b8f-4e2a-9c61-f5a2d7b40e18",
+      ...LAMBDA_IDS,
+      frontdoorRequestId: "request-1",
+      domain: "domain-a",
+    });
+  });
+
   it.each([
     [
       "one its schema refuses",
@@ -1705,5 +1769,197 @@ describe("createHandler, on what a driver reports beside its result", () => {
     expect(await declared(envelope())).toMatchObject({
       meta: { constructor: "declared" },
     });
+  });
+});
+
+describe("createHandler, on a call's IDs and the line when it finishes", () => {
+  const TRACE_ID = "1-6756f1a0-5d3a9c0e7b2f41d8a6c4e913";
+
+  const CALL_ID = "0d7e1c5a-3b8f-4e2a-9c61-f5a2d7b40e18";
+
+  const INVOCATION = {
+    deadline: NO_DEADLINE,
+    clientContext: { custom: { traceId: TRACE_ID, callId: CALL_ID } },
+    ...LAMBDA_IDS,
+  };
+
+  const IDS = { traceId: TRACE_ID, callId: CALL_ID, ...LAMBDA_IDS };
+
+  const withDriverLine = (execute: HandlerDeps["execute"]) =>
+    testDeps({
+      execute: (ctx, ...rest) => {
+        ctx.log.info("calling the upstream");
+        return execute(ctx, ...rest);
+      },
+    });
+
+  it("logs the caller's IDs, Lambda's, the token's and the domain's on every line, drivers' included", async () => {
+    const handle = createGatewayHandler(
+      testConfig(),
+      withDriverLine(stubExecute),
+    );
+
+    await handle(envelope(), INVOCATION);
+
+    const [driver, finished] = capturedRecords();
+    const expected = {
+      name: "test-gw",
+      gateway: "test-gw",
+      environment: "development",
+      ...IDS,
+      frontdoorRequestId: "request-1",
+      domain: "domain-a",
+      operation: "ping",
+    };
+
+    expect(driver).toMatchObject({ ...expected, msg: "calling the upstream" });
+    expect(finished).toMatchObject({ ...expected, msg: "response" });
+  });
+
+  it.each([
+    ["at the envelope", "not an envelope"],
+    ["at the token", envelope({ secure: { token: "forged" } })],
+  ])(
+    "keeps a call refused %s in its trace, without what only a verified token gives",
+    async (_, event) => {
+      const handle = createGatewayHandler(testConfig(), testDeps());
+
+      await handle(event, INVOCATION);
+
+      const [line] = capturedRecords();
+
+      expect(line).toMatchObject(IDS);
+      expect(line).not.toHaveProperty("frontdoorRequestId");
+      expect(line).not.toHaveProperty("domain");
+    },
+  );
+
+  it("keeps the token's ID and domain on a call refused after the token step", async () => {
+    const handle = createGatewayHandler(testConfig(), testDeps());
+
+    await handle(envelope({ operation: "unknown" }), INVOCATION);
+
+    expect(capturedRecords().at(-1)).toMatchObject({
+      ...IDS,
+      frontdoorRequestId: "request-1",
+      domain: "domain-a",
+      telemetry: {
+        event: "gateway_call_refused",
+        details: { code: "OPERATION_NOT_FOUND" },
+      },
+    });
+  });
+
+  it("answers as before when the caller sent no IDs it can use, and still logs Lambda's", async () => {
+    const handle = createGatewayHandler(testConfig(), testDeps());
+
+    await expect(
+      handle(envelope(), {
+        ...INVOCATION,
+        clientContext: { custom: { traceId: "SYNTHETIC", callId: 7 } },
+      }),
+    ).resolves.toEqual({ ok: true, outcome: "success", data: { id: "123" } });
+
+    const [line] = capturedRecords();
+
+    expect(line).toMatchObject({ lambdaRequestId: "lambda-request-1" });
+    expect(line).not.toHaveProperty("traceId");
+    expect(line).not.toHaveProperty("callId");
+    expect(capturedOutput()).not.toContain("SYNTHETIC");
+  });
+
+  it("carries no ID of one invocation into the next, which sent none", async () => {
+    const handle = createGatewayHandler(testConfig(), testDeps());
+
+    await handle(envelope(), INVOCATION);
+    await handle(envelope({ secure: { token: "forged" } }), {
+      deadline: NO_DEADLINE,
+      lambdaRequestId: "lambda-request-2",
+      functionVersion: "7",
+    });
+
+    const [, second] = capturedRecords();
+
+    expect(second).toMatchObject({ lambdaRequestId: "lambda-request-2" });
+
+    for (const field of ["traceId", "callId", "frontdoorRequestId", "domain"]) {
+      expect(second).not.toHaveProperty(field);
+    }
+  });
+
+  it("logs an answered call with its outcome, its duration, whether it started cold, and its health", async () => {
+    const handle = createGatewayHandler(testConfig(), testDeps());
+
+    await handle(envelope(), INVOCATION);
+    await handle(envelope(), INVOCATION);
+
+    const [first, second] = capturedRecords();
+
+    expect(first).toMatchObject({
+      telemetry: {
+        event: "gateway_call_answered",
+        details: {
+          outcome: "success",
+          durationMs: expect.any(Number) as unknown,
+          coldStart: true,
+          signal: "upstream_success",
+        },
+      },
+    });
+    expect(second).toMatchObject({
+      telemetry: { details: { coldStart: false } },
+    });
+  });
+
+  it("logs a call refused with a declared code", async () => {
+    const handle = createGatewayHandler(
+      testConfig(),
+      testDeps({
+        execute: () =>
+          Promise.reject(new GatewayError("NOT_FOUND", "not found")),
+      }),
+    );
+
+    await handle(envelope(), INVOCATION);
+
+    expect(capturedRecords().at(-1)).toMatchObject({
+      operation: "ping",
+      telemetry: {
+        event: "gateway_call_refused",
+        details: {
+          code: "NOT_FOUND",
+          durationMs: expect.any(Number) as unknown,
+          coldStart: true,
+          signal: "upstream_success",
+        },
+      },
+    });
+  });
+
+  it("logs a call that failed with an undeclared error, with the step and where it was raised", async () => {
+    const handle = createGatewayHandler(
+      testConfig(),
+      testDeps({ execute: () => Promise.reject(new Error("SYNTHETIC")) }),
+    );
+
+    await handle(envelope(), INVOCATION);
+
+    const line = capturedRecords().at(-1);
+
+    expect(line).toMatchObject({
+      ...IDS,
+      operation: "ping",
+      telemetry: {
+        event: "gateway_call_failed",
+        details: {
+          frames: expect.any(Array) as unknown,
+          step: "execute",
+          durationMs: expect.any(Number) as unknown,
+          coldStart: true,
+          signal: "unhandled",
+        },
+      },
+    });
+    expect(capturedOutput()).not.toContain("SYNTHETIC");
   });
 });

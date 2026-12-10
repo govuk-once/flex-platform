@@ -91,6 +91,7 @@ function callerToken(claims: Record<string, unknown> = {}): string {
       iat,
       exp: iat + 60,
       jti: "request-id",
+      domain: "domain-a",
       ...claims,
     },
   )}`;
@@ -339,7 +340,7 @@ describe("generate", () => {
     expect(await readFile(contractPath(), "utf-8")).toContain(
       "readonly email?: string",
     );
-  }, 60_000);
+  });
 
   it("describes each operation in the contract as the configuration describes it", async () => {
     await writeGateway(
@@ -353,7 +354,7 @@ describe("generate", () => {
     expect(await readFile(contractPath(), "utf-8")).toContain(
       "/** Creates a user record */\nexport type CreateUserInput",
     );
-  }, 60_000);
+  });
 
   it("leaves an operation's bound fields out of the contract", async () => {
     await writeGateway(
@@ -367,7 +368,7 @@ describe("generate", () => {
     const contract = await readFile(contractPath(), "utf-8");
     expect(contract).toContain("export type CreateUserInput");
     expect(contract).not.toContain("email");
-  }, 60_000);
+  });
 
   it("emits nothing when a version breaks the one before it", async () => {
     // A caller written against the first version sends `email`, which the second has no field
@@ -448,6 +449,10 @@ describe("the generated gateway", () => {
     getRemainingTimeInMillis(): number;
   }
 
+  const TRACE_ID = "1-6756f1a0-5d3a9c0e7b2f41d8a6c4e913";
+
+  const CALL_ID = "0d7e1c5a-3b8f-4e2a-9c61-f5a2d7b40e18";
+
   let handler: (
     event: unknown,
     context: LambdaContext,
@@ -474,6 +479,7 @@ describe("the generated gateway", () => {
     await generate(fixtureDir);
 
     // The deployment, as the platform supplies it: the entry point reads it while it loads.
+    vi.stubEnv("FLEX_ENVIRONMENT", "development");
     vi.stubEnv("FLEX_UPSTREAM_TARGET", TARGET);
     vi.stubEnv("FLEX_UPSTREAM_SECRET_ARN", SECRET_ARN);
     vi.stubEnv("AWS_REGION", "eu-west-2");
@@ -661,6 +667,7 @@ describe("the generated gateway", () => {
     // dependency reaching for `require`. Nothing stands in for DynamoDB here, so the call
     // carries no token, and is answered before any key is read.
     const script = `
+      process.env.FLEX_ENVIRONMENT = "development";
       process.env.FLEX_UPSTREAM_TARGET = ${JSON.stringify(TARGET)};
       process.env.FLEX_UPSTREAM_SECRET_ARN = ${JSON.stringify(SECRET_ARN)};
       process.env.AWS_REGION = "eu-west-2";
@@ -672,7 +679,12 @@ describe("the generated gateway", () => {
       const { handler } = await import(${JSON.stringify(pathToFileURL(bundlePath).href)});
       const response = await handler(
         ${JSON.stringify({ operation: "createUser", input: { payload: { email: "a@b.test" } } })},
-        { getRemainingTimeInMillis: () => 30000 },
+        {
+          getRemainingTimeInMillis: () => 30000,
+          clientContext: ${JSON.stringify({ custom: { traceId: TRACE_ID, callId: CALL_ID } })},
+          awsRequestId: "lambda-request-id",
+          functionVersion: "7",
+        },
       );
       // Marked, because the handler logs its own line to stdout.
       console.log("RESPONSE " + JSON.stringify(response));
@@ -690,7 +702,22 @@ describe("the generated gateway", () => {
     expect(answer).toBe(
       `RESPONSE ${JSON.stringify({ ok: false, error: { code: "UNAUTHENTICATED" } })}`,
     );
-  }, 60_000);
+
+    // What the invocation and its caller said of the call reaches the gateway's line.
+    const logged: unknown = JSON.parse(
+      stdout.split("\n").find((line) => line.includes('"telemetry":')) ?? "",
+    );
+
+    expect(logged).toMatchObject({
+      gateway: "fixture",
+      environment: "development",
+      traceId: TRACE_ID,
+      callId: CALL_ID,
+      lambdaRequestId: "lambda-request-id",
+      functionVersion: "7",
+      telemetry: { event: "gateway_call_refused" },
+    });
+  });
 
   it("reads the caller token's keys from the table, at the endpoint's own name, over HTTPS", async () => {
     await handler(
@@ -1195,6 +1222,6 @@ export const named = () => createFixtureClient({ functionName: "other" });
       } finally {
         lambda.close();
       }
-    }, 60_000);
+    });
   });
 });

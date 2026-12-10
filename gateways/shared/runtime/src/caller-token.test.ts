@@ -47,6 +47,7 @@ function token({ header, payload, key }: TokenParts = {}): string {
       iat: IAT,
       exp: IAT + 60,
       jti: "SYNTHETIC_REQUEST_ID",
+      domain: "domain-a",
       ...payload,
     },
   )}`;
@@ -119,6 +120,7 @@ describe("createCallerTokenVerifier", () => {
         pushId: "SYNTHETIC_PUSH_ID",
       },
       tokenId: "SYNTHETIC_REQUEST_ID",
+      domain: "domain-a",
       mockGateways: [],
     });
   });
@@ -241,6 +243,21 @@ describe("createCallerTokenVerifier", () => {
       "with a token ID that isn't CloudFront's",
       () => token({ payload: { jti: "a b" } }),
       "token ID",
+    ],
+    [
+      "without a domain",
+      () => token({ payload: { domain: undefined } }),
+      "claim domain",
+    ],
+    [
+      "with a domain that isn't a platform name",
+      () => token({ payload: { domain: "Domain A" } }),
+      "claim domain",
+    ],
+    [
+      "with a domain that isn't a string",
+      () => token({ payload: { domain: ["domain-a"] } }),
+      "claim domain",
     ],
     [
       "of two parts",

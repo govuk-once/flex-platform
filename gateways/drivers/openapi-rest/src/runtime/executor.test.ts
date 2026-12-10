@@ -1299,11 +1299,17 @@ describe("through the runtime handler", () => {
             pushId: "push-id",
           },
           tokenId: "request-id",
+          domain: "domain-a",
           mockGateways: [],
         }),
+      environment: "development",
     });
     return (event: unknown) =>
-      handle(event, { deadline: { remainingMs: () => 5_000 } });
+      handle(event, {
+        deadline: { remainingMs: () => 5_000 },
+        lambdaRequestId: "lambda-request-1",
+        functionVersion: "7",
+      });
   }
 
   const envelope = (operation: string, input: unknown) => ({

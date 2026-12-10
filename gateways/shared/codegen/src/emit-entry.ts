@@ -23,6 +23,7 @@ import {
   createHandler,
   createStartupLog,
   readCallerTokenVerifier,
+  readEnvironment,
   readUpstreamOptions,
   verifyingMockChoice,
 } from "@repo/gateway-runtime";
@@ -32,12 +33,13 @@ import { meta, validators } from "./${VALIDATORS_DIR}/${VALIDATORS_MODULE}";
 
 // Built while this module loads, which is the platform's initialisation phase: the operations
 // compile and the driver retrieves and validates the gateway secret once, before any request
-// rather than during the first one. FLEX_UPSTREAM_TARGET, FLEX_UPSTREAM_SECRET_ARN and the
-// caller token's FLEX_CALLER_TOKEN_KEYS_TABLE, FLEX_CALLER_TOKEN_KEYS_ENDPOINT and
-// FLEX_CALLER_TOKEN_AUDIENCE are read here and nowhere else.
+// rather than during the first one. FLEX_ENVIRONMENT, FLEX_UPSTREAM_TARGET,
+// FLEX_UPSTREAM_SECRET_ARN and the caller token's FLEX_CALLER_TOKEN_KEYS_TABLE,
+// FLEX_CALLER_TOKEN_KEYS_ENDPOINT and FLEX_CALLER_TOKEN_AUDIENCE are read here and nowhere else.
+const environment = readEnvironment();
 const execute = await config.driver.createExecutor(config, {
   ...readUpstreamOptions(),
-  log: createStartupLog(config.id),
+  log: createStartupLog(config.id, environment),
 });
 const gateway = createHandler(config, {
   validators,
@@ -49,12 +51,17 @@ const gateway = createHandler(config, {
     config.id,
     "gateway",
   ),
+  environment,
 });
 
-// The deadline is all that varies per invocation, and the platform reports it.
+// What varies per invocation, as the platform reports it: the deadline, what the caller sent
+// beside the event, and Lambda's IDs for the invocation and the function's version.
 export const handler = (event, context) =>
   gateway(event, {
     deadline: { remainingMs: () => context.getRemainingTimeInMillis() },
+    clientContext: context.clientContext,
+    lambdaRequestId: context.awsRequestId,
+    functionVersion: context.functionVersion,
   });
 `;
 

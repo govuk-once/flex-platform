@@ -233,6 +233,7 @@ export class GatewayStack extends Stack {
       logGroupName: gatewayLogGroupName(environment.name, gateway.id),
       bundle: bundles.gateway,
       environment: {
+        FLEX_ENVIRONMENT: environment.name,
         FLEX_UPSTREAM_SECRET_ARN: secretArn,
         ...(gateway.target !== null && {
           FLEX_UPSTREAM_TARGET: gateway.target,
@@ -255,7 +256,7 @@ export class GatewayStack extends Stack {
         roleName: gatewayMockRoleName(environment.name, gateway.id),
         logGroupName: gatewayMockLogGroupName(environment.name, gateway.id),
         bundle: bundles.mock,
-        environment: callerToken,
+        environment: { FLEX_ENVIRONMENT: environment.name, ...callerToken },
         statements: [readKeys()],
         acknowledgements: [],
         subnetIdsParameterName: subnetIdsParameterName(

@@ -33,17 +33,17 @@ describe("emitted entry point", () => {
 
   it("wires the configuration, the validators, the driver's executor and the caller token's verifier", () => {
     expect(entry).toMatch(
-      /import \{\s*createHandler,\s*createStartupLog,\s*readCallerTokenVerifier,\s*readUpstreamOptions,\s*verifyingMockChoice,\s*\} from "@repo\/gateway-runtime";/,
+      /import \{\s*createHandler,\s*createStartupLog,\s*readCallerTokenVerifier,\s*readEnvironment,\s*readUpstreamOptions,\s*verifyingMockChoice,\s*\} from "@repo\/gateway-runtime";/,
     );
     expect(entry).toContain('import config from "../../gateway.config.ts";');
     expect(entry).toContain(
       `import { meta, validators } from "./${VALIDATORS_DIR}/index.js";`,
     );
     expect(entry).toMatch(
-      /config\.driver\.createExecutor\(config, \{\s*\.\.\.readUpstreamOptions\(\),\s*log: createStartupLog\(config\.id\),\s*\}\)/,
+      /config\.driver\.createExecutor\(config, \{\s*\.\.\.readUpstreamOptions\(\),\s*log: createStartupLog\(config\.id, environment\),\s*\}\)/,
     );
     expect(entry).toMatch(
-      /createHandler\(config, \{\s*validators,\s*meta,\s*execute,(?:\s*\/\/[^\n]*)*\s*verifyCallerToken: verifyingMockChoice\(\s*readCallerTokenVerifier\(\),\s*config\.id,\s*"gateway",?\s*\),\s*\}\)/,
+      /createHandler\(config, \{\s*validators,\s*meta,\s*execute,(?:\s*\/\/[^\n]*)*\s*verifyCallerToken: verifyingMockChoice\(\s*readCallerTokenVerifier\(\),\s*config\.id,\s*"gateway",?\s*\),\s*environment,\s*\}\)/,
     );
   });
 
@@ -54,12 +54,16 @@ describe("emitted entry point", () => {
 
   it("builds the handler as the module loads, not per invocation", () => {
     // The environment is read and the secret retrieved during initialisation; an invocation
-    // supplies only its deadline.
+    // supplies its deadline, what the caller sent beside the event, and Lambda's IDs.
+    expect(entry).toContain("const environment = readEnvironment();");
     expect(entry).toContain(
       "const execute = await config.driver.createExecutor",
     );
     expect(entry).toContain("context.getRemainingTimeInMillis()");
     expect(entry).toMatch(/export const handler = \(event, context\) =>/);
+    expect(entry).toContain("clientContext: context.clientContext,");
+    expect(entry).toContain("lambdaRequestId: context.awsRequestId,");
+    expect(entry).toContain("functionVersion: context.functionVersion,");
   });
 
   it("exports the handler and nothing else", () => {
