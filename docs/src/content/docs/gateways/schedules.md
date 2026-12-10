@@ -1,6 +1,6 @@
 ---
 title: Schedules
-description: Scripts a gateway runs on a schedule, their access to its secret, their context and what a run does.
+description: Scripts a gateway runs on a schedule, their access to its secret, their context, what a run does and the lines it logs.
 ---
 
 A gateway's configuration may declare scripts for the gateway to run on a schedule, each under a
@@ -59,7 +59,7 @@ export default async function rotateCredentials(
 | `access` | What the entry grants: `"none"`, `"read"` or `"read-write"`. |
 | `signal` | Aborts shortly before the run's deadline. |
 | `log` | Where the script logs. Its lines follow the rule for a driver's [log lines](/flex-platform/gateways/configuration/#logging): never a credential, a payload value, or text an upstream wrote. |
-| `fetch` | How the script reaches the network. Each call is held to `signal`. |
+| `fetch` | How the script reaches the network. Each call is held to `signal`, and [logged](#a-runs-lines). |
 | `target` | The schedule's own address, which its deployment gives it. It is set apart from the gateway's upstream target, and may be the same address. |
 | `secret` | The gateway's secret. Only where the entry grants access. |
 
@@ -136,7 +136,7 @@ entry point writes in, and the script. The gateway's own entry point imports onl
 The handler is built as the function starts, and stops it there if:
 
 - it has no gateway `id` or name, or no function to run;
-- `FLEX_SCHEDULE_TARGET` is unset or blank;
+- `FLEX_SCHEDULE_TARGET` or `FLEX_ENVIRONMENT` is unset or blank;
 - the entry grants access, and `FLEX_UPSTREAM_SECRET_ARN` is unset or names a secret outside the
   function's region.
 
@@ -148,24 +148,42 @@ still running then, the run fails without waiting for it, so the failure is logg
 stops the function. When a run ends, however it ends, the signal aborts, which ends any request
 the script left open.
 
-A run logs these lines, each under the gateway's `id` as `name` and `gateway`, with the schedule's
-name as `schedule` and Lambda's request ID as `runId`:
+When a run fails, the handler throws an error of its own, `Schedule "<name>" failed`, never the
+script's. Lambda's runtime logs whatever a handler throws, message and stack, and counts the run in
+the function's `Errors` metric.
 
-| Message | Level | When |
-|---|---|---|
-| `Schedule run started` | info | Before the script is called. |
-| `Schedule run finished` | info | The script resolved. With `durationMs`. |
-| `Schedule run failed` | error | The script threw. With `durationMs` and `err`. |
-| `Schedule run ran out of time` | error | The deadline came first. With `durationMs`. |
+## A run's lines
 
-A script's own lines carry the same `schedule` and `runId`. Its fields are kept under `script`,
-scalars only, so a field can't stand in for the runtime's own.
+A run writes JSON lines to the schedule's [log group](#deploying-a-schedule), in the platform's
+[telemetry layout](/flex-platform/reference/telemetry/). Every line holds:
 
-A `GatewayError` is logged as `err: { code, message }`, as written. Any other error is logged as
-its source locations only, as a gateway's request logs one: see
-[design constraint 4](/flex-platform/reference/design-constraints/). Then the handler throws an
-error of its own, `Schedule "<name>" failed`, never the script's. Lambda's runtime logs whatever a
-handler throws, message and stack, and counts the run in the function's `Errors` metric.
+| Field | What it is |
+|---|---|
+| `gateway` | The gateway's `id` |
+| `environment` | The environment the function runs in, from `FLEX_ENVIRONMENT` |
+| `schedule` | The schedule's name |
+| `traceId` | The run's trace ID, made for each run |
+| `lambdaRequestId` | The invocation's request ID |
+| `functionVersion` | The function's version |
+
+A script's own lines carry the same fields. Its fields are kept under `script`, scalars only, so a
+field can't stand in for the runtime's own.
+
+A run logs these events:
+
+| Event | When | Details | Level |
+|---|---|---|---|
+| `gateway_schedule_started` | The run started | None | info |
+| `gateway_schedule_finished` | The script resolved | `durationMs` | info |
+| `gateway_schedule_failed` | The script threw | `durationMs`, and a `GatewayError`'s `code` | error |
+| `gateway_schedule_timed_out` | The deadline came first | `durationMs` | error |
+| `gateway_schedule_secret_accessed` | The script read or wrote [the secret](#the-secret) | `action`, `read` or `write`, `durationMs`, and `reason` if it failed | info, or warn if it failed |
+| `gateway_schedule_fetched` | A request the script made with `fetch` was answered, whatever its status, or failed | `durationMs`, and `reason` if it failed | info, or warn if it failed |
+
+A `GatewayError` is logged with its message as written. Any other error is logged as its source
+locations only: see [design constraint 4](/flex-platform/reference/design-constraints/). `reason`
+is the error's name, such as `AccessDeniedException`. No line holds the secret, a request's
+address, method or status, or an error's message.
 
 ## The secret
 
@@ -207,9 +225,9 @@ configuration doesn't declare.
 The names start `gateway-schedule-`, outside the prefix every domain may invoke and the network's
 endpoints let through as a gateway's. See [the endpoints](/flex-platform/infrastructure/network/#endpoints).
 
-The function's variables are `FLEX_SCHEDULE_TARGET`, from config, and `FLEX_UPSTREAM_SECRET_ARN`
-where the entry grants access. It isn't given the gateway's `FLEX_UPSTREAM_TARGET` or any of the
-caller token's variables.
+The function's variables are `FLEX_ENVIRONMENT`, `FLEX_SCHEDULE_TARGET`, from config, and
+`FLEX_UPSTREAM_SECRET_ARN` where the entry grants access. It isn't given the gateway's
+`FLEX_UPSTREAM_TARGET` or any of the caller token's variables.
 
 A failed run isn't run again, by Lambda or by Scheduler: a script may have changed an upstream's
 credentials before it failed, and the next scheduled run is the one that sees how things stand.

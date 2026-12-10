@@ -5,7 +5,9 @@ description: The lines a gateway writes for each call, each upstream call, each 
 
 A gateway writes JSON lines to standard output with [Pino](https://getpino.io/), under its `id` as
 `name`. They go to the function's log group, `/flex/gateway/<environment>/<id>/function`. See
-[the Lambda function](/flex-platform/reference/environment/#the-lambda-function).
+[the Lambda function](/flex-platform/reference/environment/#the-lambda-function). A schedule's
+runs log to a group of their own: see
+[a run's lines](/flex-platform/gateways/schedules/#a-runs-lines).
 
 ## Every line
 

@@ -153,7 +153,9 @@ for an integration does not mean that integration is implemented.
      the matched operation declares or an error code. The runtime drops anything else, so the line
      never holds text the driver wrote.
    - A schedule's script logs the same way, through its `ctx.log`, with its fields kept under
-     `script`. Review it as a driver, under the same rule.
+     `script`. Review it as a driver, under the same rule. The runtime logs each call of the
+     script's `fetch` with its duration and whether it failed, with the error's name if it did,
+     never its address, method or status.
 
    See [logging](/flex-platform/gateways/configuration/#logging) and
    [a gateway's lines](/flex-platform/gateways/logging/).
@@ -275,7 +277,9 @@ for an integration does not mean that integration is implemented.
     - Token and session expiry are the part's responsibility.
     - A schedule's script reads the whole secret, from the store every time, and nothing checks
       what it writes. The gateway still checks every field it reads, on every read, so a bad write
-      fails the gateway's calls rather than reaching authentication code.
+      fails the gateway's calls rather than reaching authentication code. Its reads and writes
+      follow the same rule for errors: a fixed message, and the error's name, checked against the
+      form of a name.
     - When the upstream refuses the gateway's credentials with a 401 or a 403, and the gateway
       sends a credential, the driver:
       1. reads the secret again from the store, not the cache, because a rotation replaces

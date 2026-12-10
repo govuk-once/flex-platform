@@ -10,7 +10,7 @@ names a deployed address, a credential or an environment: those belong to the de
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `FLEX_ENVIRONMENT` | Yes | The environment's name, which the gateway [logs](/flex-platform/gateways/logging/) as `environment` and never decides anything on |
+| `FLEX_ENVIRONMENT` | Yes | The environment's name, which the gateway [logs](/flex-platform/gateways/logging/) as `environment` |
 | `FLEX_UPSTREAM_SECRET_ARN` | Yes, for every gateway, including one that sends no credential | The AWS Secrets Manager secret that the driver reads its credentials from. The secret may also hold the target. |
 | `FLEX_CALLER_TOKEN_KEYS_TABLE` | Yes | The ARN of the DynamoDB table that holds the edge's public keys, which verify the [caller token](/flex-platform/frontdoor/caller-token/). The ARN names the frontdoor account. The table must be in the gateway's region |
 | `FLEX_CALLER_TOKEN_KEYS_ENDPOINT` | Yes | The hostname of the network's `dynamodb` endpoint, with nothing else. The gateway reads the keys table through it, over HTTPS. The endpoint has no private DNS, so DynamoDB's usual name doesn't reach it |
@@ -123,11 +123,13 @@ envelope. A secret that turns out invalid on a read after startup fails the affe
 
 A schedule's handler reads its own variables as the function starts, plus `AWS_REGION`, which
 Lambda sets. Its gateway's stack sets them from config. See
-[a run](/flex-platform/gateways/schedules/#a-run) and
+[a run](/flex-platform/gateways/schedules/#a-run),
+[a run's lines](/flex-platform/gateways/schedules/#a-runs-lines) and
 [deploying a schedule](/flex-platform/gateways/schedules/#deploying-a-schedule).
 
 | Variable | Required | Purpose |
 |---|---|---|
+| `FLEX_ENVIRONMENT` | Yes | The environment's name, which a run [logs](/flex-platform/gateways/schedules/#a-runs-lines) as `environment` |
 | `FLEX_SCHEDULE_TARGET` | Yes | The schedule's own address, handed to its script as `target`. It may be the same address as the gateway's upstream. The handler never reads `FLEX_UPSTREAM_TARGET` |
 | `FLEX_UPSTREAM_SECRET_ARN` | Only where the entry grants access to the secret | The gateway's secret, the same one the gateway reads. It must be in the function's region. Without access, the handler doesn't read it |
 
