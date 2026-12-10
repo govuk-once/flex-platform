@@ -1,6 +1,6 @@
 ---
 title: Logging
-description: The line the domain SDK writes for each request and its telemetry event, the lines a handler and console write, what is redacted from them, and the IDs that join them to the rest of the platform's.
+description: The lines the domain SDK writes for each request and each gateway call, with their telemetry events, the lines a handler and console write, what is redacted from them, and the IDs that join them to the rest of the platform's.
 ---
 
 import DomainLoggingDiagram from "../../../components/DomainLoggingDiagram.astro";
@@ -16,7 +16,8 @@ has answered, and a line still waiting to be written then would be delayed or lo
 
 ## The SDK's line
 
-The SDK writes exactly one line for every request, as it answers. Besides Pino's own fields, such
+The SDK writes exactly one line for every request, as it answers, and
+[one for each gateway call](#a-gateway-calls-line) the request makes. Besides Pino's own fields, such
 as `name`, which is the domain's name, the line holds:
 
 | Field | What it is |
@@ -32,6 +33,7 @@ as `name`, which is the domain's name, the line holds:
 | `lambdaRequestId` | The invocation's request ID |
 | `xrayTraceId` | The invocation's X-Ray trace ID, if Lambda gives one |
 | `route` | The key of the route that took the request, once one did |
+| `callId` | On a [gateway call's line](#a-gateway-calls-line) only, the ID the client [sent with the call](/flex-platform/domains/calling-gateways/#a-calls-ids) |
 | `telemetry` | The request's [outcome](#telemetry) |
 
 The IDs, and the fields that say where the line was written, are fields of the line itself.
@@ -123,6 +125,33 @@ removes one, so a filter or alarm built on them keeps working.
 | `response: passed the request's deadline` | `domain_deadline_passed` | `step`: `response` | 504 | `warn` |
 | `sdk: failed while answering the request` | `domain_failed` | `frames` | 500 | `error` |
 
+## A gateway call's line
+
+The SDK writes one line for each gateway call a handler makes, once the call
+[settles](/flex-platform/domains/calling-gateways/#when-a-call-settles). It holds the same fields
+as the request's line, `route` included, with the call's `callId` beside them, and its own
+`telemetry`.
+
+| Message | Event | Its own details | Level |
+|---|---|---|---|
+| `gateway: call answered` | `domain_gateway_called` | `outcome`: the outcome's name | `info` |
+| `gateway: call answered with an error` | `domain_gateway_called` | `code`: the error code | `warn` |
+| `gateway: call failed` | `domain_gateway_called` | `reason`: why the gateway [didn't answer](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer) | `warn` |
+
+Every line's `details` hold:
+
+| Detail | What it is |
+|---|---|
+| `gateway`, `operation` | The gateway's id and the operation's name |
+| `startMs` | When the call started, in milliseconds after the request was received |
+| `durationMs` | How long the call took |
+
+The level is the call's, not the request's. A failed call the handler doesn't catch also ends the
+request with `domain_gateway_call_uncaught`.
+
+A call that settles after the request has answered, such as one the handler doesn't wait for, may
+have its line delayed or lost.
+
 ## Following a request
 
 A domain's lines hold the IDs other parts of the platform also log, under the same names, so they
@@ -133,23 +162,26 @@ ID, and how to find a request's lines by its `traceId`.
 `lambdaRequestId` is also the ID Lambda's own lines for the domain's function hold. `sdkVersion`
 shows which release of the SDK a function runs.
 
+A [gateway call's line](#a-gateway-calls-line) is found with the request's. Its `startMs` and
+`durationMs` place the call within the request.
+
 ## A handler's own lines
 
 A handler's `log` is a child of the SDK's logger, so each line it writes carries `domain`,
 `environment`, `functionVersion` and `sdkVersion`, and the request's `traceId`,
 `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId` and `route`. A handler logs
 what it chooses, at any level, with two exceptions. The [caller's values are redacted](#redaction),
-and those ten fields and `telemetry` are the SDK's.
+and those ten fields, `callId` and `telemetry` are the SDK's.
 
 ```ts
 log.info({ id: params.id }, "todo not found");
 ```
 
-The SDK drops any value a handler writes under one of the eleven, in a line's fields or with
+The SDK drops any value a handler writes under one of the twelve, in a line's fields or with
 `setBindings`. So a handler that logs a field named `domain`, for instance, loses it, and has to
 name it something else. A child the handler creates with one of them in its bindings writes that
 value too. For the request's IDs and `route`, the request's value follows it, and a JSON reader
-keeps the later one. For the other five, nothing follows it. A child created with its own `log`
+keeps the later one. For the other six, nothing follows it. A child created with its own `log`
 formatter replaces the formatter that writes them.
 
 This keeps a handler's line from being taken for the SDK's by accident. It doesn't stop the domain's

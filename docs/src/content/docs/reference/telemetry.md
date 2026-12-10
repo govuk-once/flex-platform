@@ -63,6 +63,7 @@ Each ID has one name on every line in this layout that holds it. No line holds a
 | `apiRequestId` | API Gateway's ID for the request |
 | `lambdaRequestId` | Lambda's ID for the invocation, `awsRequestId` on its context |
 | `xrayTraceId` | The X-Ray root |
+| `callId` | One gateway call. The [gateway client](/flex-platform/domains/calling-gateways/#a-calls-ids) makes it, and sends it with the call |
 
 ## Platform fields
 
@@ -86,7 +87,7 @@ Lambda passes it, so no handler reads either from the environment.
 | [Pipeline API](/flex-platform/domains/release-pipeline/#what-the-api-checks) | `traceId`, `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the pipeline was allowed | `durationMs`, `keysFetchMs` |
 | [Release worker](/flex-platform/domains/release-pipeline/#what-a-release-does), [dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker) | `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the table holds the release | `durationMs` |
 | [Key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), [JWKS](/flex-platform/frontdoor/sealing-keys/#when-it-has-no-key-to-give), [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) | `lambdaRequestId`, `functionVersion` | None |
-| [Domain SDK](/flex-platform/domains/logging/#the-sdks-line) | `traceId`, `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId`, `environment`, `domain`, `functionVersion`, `sdkVersion`, `route` | `durationMs` |
+| [Domain SDK](/flex-platform/domains/logging/#the-sdks-line) | `traceId`, `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId`, `environment`, `domain`, `functionVersion`, `sdkVersion`, `route`, and `callId` on a [gateway call's line](/flex-platform/domains/logging/#a-gateway-calls-line) | `durationMs`, and `startMs` on a gateway call's line |
 | A [gateway](/flex-platform/frontdoor/caller-token/#verifying), for a call it verified | `frontdoorRequestId` | None |
 | CloudFront's access log, for the Frontdoor and the pipeline API | `frontdoorRequestId` as `x-edge-request-id`, and `traceId` as `viewer-request-log-data` | Its own `time-taken` |
 | The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | `apiRequestId`, `xrayTraceId`, and `environment` and `domain` as fixed text | Its own latency fields |
@@ -112,6 +113,10 @@ writes it on every line of a message, from when the worker took the message.
 when it fetched them. The JWT verifier, in `@repo/lambda-function`, times each fetch it makes, one
 that failed included, and tells only the call that made it. The two functions add up a request's
 fetches. A request that used the keys the verifier held has no `keysFetchMs`.
+
+A domain's [gateway call line](/flex-platform/domains/logging/#a-gateway-calls-line) has the call's
+own `durationMs`, and `startMs`, when the call started, in milliseconds after the domain received
+the request.
 
 ## Following a request
 

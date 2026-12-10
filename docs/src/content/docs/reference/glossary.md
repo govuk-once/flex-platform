@@ -20,6 +20,11 @@ input and the union of its outcomes. A caller compiles against the call contract
 the gateway client. See
 [The call contract](/flex-platform/codegen/call-contract/).
 
+## Call ID
+
+The ID of one gateway call, a UUID the gateway client makes and sends with the call. See
+[A call's IDs](/flex-platform/domains/calling-gateways/#a-calls-ids).
+
 ## Caller token
 
 The token Lambda@Edge signs to say who a request is for, sent to a domain as `x-flex-secure`. A

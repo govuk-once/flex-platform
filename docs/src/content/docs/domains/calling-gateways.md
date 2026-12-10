@@ -1,6 +1,6 @@
 ---
 title: Calling gateways
-description: How a domain calls a gateway through its typed client, what each call carries, and what the client throws when the gateway doesn't answer.
+description: How a domain calls a gateway through its typed client, what each call carries, how the client reports each call, and what it throws when the gateway doesn't answer.
 ---
 
 A domain calls a gateway through the gateway client, `@govuk-once/flex-gateway-client`. The
@@ -76,8 +76,9 @@ one so that an editor does not offer it. Nothing exports a way to read the conte
 ```ts
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 
-withCallerContext({ deadline, secure: { token }, mockGateways }, () =>
-  handler(context),
+withCallerContext(
+  { deadline, secure: { token }, mockGateways, traceId, onCallSettled },
+  () => handler(context),
 );
 ```
 
@@ -97,10 +98,44 @@ withCallerContext({ deadline, secure: { token }, mockGateways }, () =>
   [mock](/flex-platform/reference/environment/#the-mock), `gateway-<environment>-<id>-mock`,
   through its `live` alias, in place of the gateway. Only a
   [test user's token](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways) names any.
+- `traceId` is the request's [trace ID](/flex-platform/reference/telemetry/#ids), which the client
+  sends with each call. See [A call's IDs](#a-calls-ids).
+- `onCallSettled` is called once for each call that settles. See
+  [When a call settles](#when-a-call-settles). The SDK passes one that
+  [logs the call](/flex-platform/domains/logging/#a-gateway-calls-line).
 
 If a call is made outside a caller context, the client refuses it before sending anything. It
 throws an `Error`, not a `GatewayInvocationError`, because the mistake is in the caller's code. A
 domain's module scope and its [schemas](/flex-platform/domains/requests/#schemas) run outside one.
+
+## A call's IDs
+
+Each call sends two IDs to the gateway in the invoke's `ClientContext`, not in the envelope:
+
+```json
+{ "custom": { "traceId": "1-67a1b2c3-0123456789abcdef01234567", "callId": "…" } }
+```
+
+- `traceId` is the caller context's, sent only when it has a trace ID's form.
+- `callId` is a UUID the client makes for each call, so two calls to one gateway in one request are
+  told apart.
+
+## When a call settles
+
+Once a call has an answer or has failed, the client calls the caller context's `onCallSettled`
+with:
+
+| Field | What it is |
+|---|---|
+| `gateway`, `operation` | The gateway's id and the operation's name |
+| `callId` | The call's [ID](#a-calls-ids) |
+| `startedAt` | When the call started, in epoch milliseconds |
+| `durationMs` | How long the call took |
+| `result` | One of `{ outcome }`, the outcome's name, for a success; `{ code }`, the error code, for an error envelope; or `{ reason }`, the [reason](#when-the-gateway-does-not-answer), for a call the gateway didn't answer |
+
+A call that throws before it is sent, because it was made outside a caller context or its input
+can't be serialised to JSON, isn't passed on. If `onCallSettled` throws or rejects, the call's
+result is unchanged.
 
 ## When the gateway does not answer
 
