@@ -59,6 +59,7 @@ import fixtures from "./${FIXTURES_MODULE}";
 import { meta, validators } from "../${RUNTIME_DIR}/${VALIDATORS_DIR}/${VALIDATORS_MODULE}";
 
 // Read as the gateway's own entry point reads them, so the mock's lines hold the same fields.
+const { environment } = readEnvironment();
 const gateway = createHandler(config, {
   validators,
   meta,
@@ -68,7 +69,7 @@ const gateway = createHandler(config, {
     config.id,
     "mock",
   ),
-  environment: readEnvironment(),
+  environment,
 });
 
 export const handler = (event, context) =>

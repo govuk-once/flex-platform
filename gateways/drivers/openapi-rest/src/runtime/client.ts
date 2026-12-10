@@ -1,4 +1,4 @@
-import type { DriverContext } from "@repo/gateway-core";
+import type { DriverContext, UpstreamResult } from "@repo/gateway-core";
 import { GatewayError } from "@repo/gateway-runtime";
 
 import type { OpenApiRestAuthRequest } from "../config/auth.ts";
@@ -111,6 +111,14 @@ export function createClient(
   const template = `${upstream.method} ${upstream.template}`;
   const where = `for operation "${name}" (${template})`;
 
+  function resultFor(status: number): UpstreamResult {
+    const outcome = outcomeForStatus(status);
+
+    return outcome === undefined
+      ? { code: errorForStatus(status, name, template).code }
+      : { outcome };
+  }
+
   async function request(call: OpenApiRestCall): Promise<OpenApiRestResponse> {
     checkCall(call.method, call.body !== undefined, `Operation "${name}"`);
 
@@ -135,7 +143,14 @@ export function createClient(
 
     // Everything from authentication to the last body byte happens inside one attempt, so the
     // policy timeout bounds the whole exchange, a replay included.
-    return ctx.upstream(async (signal) => {
+    return ctx.upstream(async (signal, attempt) => {
+      const reportAnswer = (
+        response: OpenApiRestResponse,
+      ): OpenApiRestResponse => {
+        attempt.answeredWith(resultFor(response.status));
+        return response;
+      };
+
       const response = await send(signal);
       // The upstream refused the gateway's credentials, which a rotation may have replaced
       // since the secret was cached. The secret is read again from the store and every part
@@ -146,8 +161,9 @@ export function createClient(
       // again, since the upstream may have acted on it, and the refusal is its answer whatever
       // becomes of the read: one that fails is logged and left for the next request to meet.
       if (deps.reauthenticate === undefined || !REFUSED.has(response.status)) {
-        return response;
+        return reportAnswer(response);
       }
+      attempt.credentialsRefused();
       const replay = REPLAYED.has(call.method);
       ctx.log.info(
         replay
@@ -157,16 +173,20 @@ export function createClient(
       );
       if (replay) {
         await deps.reauthenticate();
-        return send(signal);
+        attempt.replayed();
+        return reportAnswer(await send(signal));
       }
       try {
         await deps.reauthenticate();
-      } catch {
+      } catch (err: unknown) {
+        // A GatewayError's message is written to be logged: for a secret that was read but is
+        // invalid, it names the field and the rule it broke. Nothing of any other error is.
         ctx.log.warn(
           "The gateway secret could not be read again after the refusal; the refusal is the result",
+          err instanceof GatewayError ? { reason: err.message } : undefined,
         );
       }
-      return response;
+      return reportAnswer(response);
     });
 
     async function send(signal: AbortSignal): Promise<OpenApiRestResponse> {

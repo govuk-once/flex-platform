@@ -1,3 +1,4 @@
+import type { UpstreamAttempt } from "@repo/gateway-core";
 import { GatewayError } from "@repo/gateway-runtime";
 import { assert, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +7,7 @@ import {
   headerOf,
   json,
   passthroughContext,
+  UNREAD_UPSTREAM_ATTEMPT,
 } from "../../test/helpers.ts";
 import type { OpenApiRestAuthRequest } from "../config/auth.ts";
 import { buildUrl, createClient } from "./client.ts";
@@ -284,9 +286,14 @@ describe("client.request", () => {
       return json(200, {});
     });
     const ctx = {
-      upstream<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+      upstream<T>(
+        fn: (signal: AbortSignal, attempt: UpstreamAttempt) => Promise<T>,
+      ): Promise<T> {
         order.push("attempt-start");
-        return fn(new AbortController().signal).finally(() => {
+        return fn(
+          new AbortController().signal,
+          UNREAD_UPSTREAM_ATTEMPT,
+        ).finally(() => {
           order.push("attempt-end");
         });
       },
@@ -505,10 +512,12 @@ describe("client.request", () => {
       throw abortError;
     });
     const ctx = {
-      upstream<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+      upstream<T>(
+        fn: (signal: AbortSignal, attempt: UpstreamAttempt) => Promise<T>,
+      ): Promise<T> {
         const controller = new AbortController();
         controller.abort();
-        return fn(controller.signal);
+        return fn(controller.signal, UNREAD_UPSTREAM_ATTEMPT);
       },
       meta: () => undefined,
       log: passthroughContext().log,
@@ -585,6 +594,39 @@ describe("client.invoke", () => {
     await expect(
       c.invoke({ method: "GET", path: "/users/1" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it.each([
+    [200, { outcome: "ok" }],
+    [204, { outcome: "no_content" }],
+    [404, { code: "NOT_FOUND" }],
+    [503, { code: "UPSTREAM_ERROR" }],
+  ])(
+    "tells the attempt what a %i is, as an outcome or a code, never the status",
+    async (status, answer) => {
+      const { c, ctx } = client(() =>
+        status === 204
+          ? new Response(null, { status })
+          : json(status, { id: "1" }),
+      );
+
+      await c.request({ method: "GET", path: "/users/1" });
+
+      expect(ctx.answers).toEqual([answer]);
+      expect(ctx.replays).toBe(0);
+    },
+  );
+
+  it("tells the attempt nothing when the request fails before an answer", async () => {
+    const { c, ctx } = client(() => {
+      throw new TypeError("fetch failed");
+    });
+
+    await expect(
+      c.request({ method: "GET", path: "/users/1" }),
+    ).rejects.toBeInstanceOf(GatewayError);
+
+    expect(ctx.answers).toEqual([]);
   });
 
   it("throws a contract violation for a non-JSON success body", async () => {

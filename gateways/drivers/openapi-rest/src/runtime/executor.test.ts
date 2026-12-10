@@ -687,6 +687,11 @@ describe("a refusal of the gateway's credentials", () => {
       });
       expect(ff.calls).toHaveLength(2);
       expect(secret.freshReads()).toBe(1);
+      // One attempt, sent again, whose answer is the second.
+      expect(ctx.attempts).toBe(1);
+      expect(ctx.refusals).toBe(1);
+      expect(ctx.replays).toBe(1);
+      expect(ctx.answers).toEqual([{ outcome: "ok" }]);
       expect(ctx.logged).toEqual([
         {
           level: "info",
@@ -723,6 +728,9 @@ describe("a refusal of the gateway's credentials", () => {
       });
       expect(ff.calls).toHaveLength(1);
       expect(secret.freshReads()).toBe(1);
+      expect(ctx.refusals).toBe(1);
+      expect(ctx.replays).toBe(0);
+      expect(ctx.answers).toEqual([{ code: "UPSTREAM_REJECTED" }]);
       expect(ctx.logged).toEqual([
         {
           level: "info",
@@ -771,10 +779,46 @@ describe("a refusal of the gateway's credentials", () => {
     });
     expect(ff.calls).toHaveLength(1);
     expect(dropped).toBe(1);
+    expect(ctx.answers).toEqual([{ code: "UPSTREAM_REJECTED" }]);
     expect(ctx.logged.at(-1)).toEqual({
       level: "warn",
       message:
         "The gateway secret could not be read again after the refusal; the refusal is the result",
+      fields: { reason: 'Gateway "x" secret retrieval failed' },
+    });
+    expect(JSON.stringify(ctx.logged)).not.toContain("SYNTHETIC");
+  });
+
+  it("says why when the secret read again holds an invalid field, and never its value", async () => {
+    const secret = fakeSecret({ token: "tok" });
+    // Read without trouble after the refusal, but what the store now holds can't be sent as a
+    // header.
+    const ff = fakeFetch(() => {
+      secret.rotate({ token: " SYNTHETIC " });
+      return json(401, {});
+    });
+    const execute = await buildExecutor(
+      defineGateway({
+        id: "x",
+        driver: openapiRest({ spec: SPEC, auth: [TOKEN] }),
+        operations: { op: { upstream: "POST /x" } },
+      }),
+      { target: TARGET, secret: secret.provider },
+      { fetch: ff.fetch },
+    );
+    const ctx = passthroughContext();
+    await expect(execute(ctx, "op", {})).rejects.toMatchObject({
+      code: "UPSTREAM_REJECTED",
+    });
+    expect(ctx.refusals).toBe(1);
+    expect(ctx.logged.at(-1)).toEqual({
+      level: "warn",
+      message:
+        "The gateway secret could not be read again after the refusal; the refusal is the result",
+      fields: {
+        reason:
+          'Gateway "x" secret field "token" holds a character or a surrounding space it cannot be sent with',
+      },
     });
     expect(JSON.stringify(ctx.logged)).not.toContain("SYNTHETIC");
   });
@@ -787,10 +831,14 @@ describe("a refusal of the gateway's credentials", () => {
       { fetch: ff.fetch },
     );
 
-    await expect(execute(passthroughContext(), "op", {})).rejects.toMatchObject(
-      { code: "UPSTREAM_REJECTED" },
-    );
+    const ctx = passthroughContext();
+    await expect(execute(ctx, "op", {})).rejects.toMatchObject({
+      code: "UPSTREAM_REJECTED",
+    });
     expect(ff.calls).toHaveLength(2);
+    expect(ctx.refusals).toBe(1);
+    expect(ctx.replays).toBe(1);
+    expect(ctx.answers).toEqual([{ code: "UPSTREAM_REJECTED" }]);
   });
 
   it("does not replay for a gateway that sends no credential", async () => {

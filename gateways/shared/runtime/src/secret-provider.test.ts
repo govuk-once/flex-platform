@@ -18,6 +18,7 @@ import {
   vi,
 } from "vitest";
 
+import { logCacheLoadsTo } from "./cache-timing.ts";
 import { GatewayError } from "./errors.ts";
 import { asSecretObject, createSecretProvider } from "./secret-provider.ts";
 
@@ -188,6 +189,35 @@ describe("createSecretProvider", () => {
       });
       await expect(provider.get()).resolves.toEqual({ token: "t2" });
       expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("logs each read from the store, and none the cache serves", async () => {
+      answering(() => Promise.resolve(secretString({ token: "SYNTHETIC" })));
+      const log = { info: vi.fn(), warn: vi.fn() };
+      const provider = createSecretProvider(ARN, REGION);
+
+      await logCacheLoadsTo(log, async () => {
+        await provider.get();
+        await provider.get();
+        await provider.get({ fresh: true });
+      });
+
+      const loaded = (refresh: boolean) => [
+        {
+          telemetry: {
+            event: "gateway_cache_loaded",
+            details: {
+              cache: "secret",
+              refresh,
+              durationMs: expect.any(Number) as unknown,
+            },
+          },
+        },
+        "The gateway secret was read",
+      ];
+
+      expect(log.info.mock.calls).toEqual([loaded(false), loaded(true)]);
+      expect(JSON.stringify(log.info.mock.calls)).not.toContain("SYNTHETIC");
     });
 
     it("keeps one cache per provider", async () => {

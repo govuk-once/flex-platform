@@ -480,6 +480,7 @@ describe("the generated gateway", () => {
 
     // The deployment, as the platform supplies it: the entry point reads it while it loads.
     vi.stubEnv("FLEX_ENVIRONMENT", "development");
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_VERSION", "7");
     vi.stubEnv("FLEX_UPSTREAM_TARGET", TARGET);
     vi.stubEnv("FLEX_UPSTREAM_SECRET_ARN", SECRET_ARN);
     vi.stubEnv("AWS_REGION", "eu-west-2");
@@ -668,6 +669,7 @@ describe("the generated gateway", () => {
     // carries no token, and is answered before any key is read.
     const script = `
       process.env.FLEX_ENVIRONMENT = "development";
+      process.env.AWS_LAMBDA_FUNCTION_VERSION = "7";
       process.env.FLEX_UPSTREAM_TARGET = ${JSON.stringify(TARGET)};
       process.env.FLEX_UPSTREAM_SECRET_ARN = ${JSON.stringify(SECRET_ARN)};
       process.env.AWS_REGION = "eu-west-2";

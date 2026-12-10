@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { backingOff } from "@repo/utils/backing-off";
 import { keptFresh } from "@repo/utils/kept-fresh";
+import { startTimer } from "@repo/utils/start-timer";
 import {
   JwtExpiredError,
   JwtInvalidAudienceError,
@@ -118,11 +119,11 @@ const onKeysFetchedFor = new AsyncLocalStorage<OnKeysFetched>();
 function withFetchTiming(fetcher: Fetcher): Fetcher {
   return {
     fetch: async (...args) => {
-      const started = performance.now();
+      const elapsedMs = startTimer();
       try {
         return await fetcher.fetch(...args);
       } finally {
-        onKeysFetchedFor.getStore()?.(performance.now() - started);
+        onKeysFetchedFor.getStore()?.(elapsedMs());
       }
     },
   };

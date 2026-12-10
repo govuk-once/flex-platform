@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 
 import { defineGateway } from "@repo/gateway-config";
+import { logCacheLoadsTo } from "@repo/gateway-runtime";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -513,6 +514,40 @@ describe("sigV4", () => {
     instance.refused?.();
     await instance.headers(request({ url }));
     expect(assume).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs each assumption for the call that made it, the one after a refusal as a refresh, and never the role", async () => {
+    const instance = sigV4With(
+      { service: "service", region: "us-east-1", role: ROLE_OPTIONS },
+      { assumeRole: () => () => Promise.resolve(ROLE) },
+    ).create({ secret: fields({ roleArn: ROLE_ARN }), transport });
+    const log = { info: vi.fn(), warn: vi.fn() };
+    const url = new URL("https://example.amazonaws.com/");
+
+    await logCacheLoadsTo(log, async () => {
+      await instance.headers(request({ url }));
+      await instance.headers(request({ url }));
+      instance.refused?.();
+      await instance.headers(request({ url }));
+    });
+
+    const assumed = (refresh: boolean) => [
+      {
+        telemetry: {
+          event: "gateway_cache_loaded",
+          details: {
+            cache: "role_credentials",
+            refresh,
+            durationMs: expect.any(Number) as unknown,
+          },
+        },
+      },
+      "The role was assumed",
+    ];
+
+    // The second request signs with the held credentials, so it assumes nothing.
+    expect(log.info.mock.calls).toEqual([assumed(false), assumed(true)]);
+    expect(JSON.stringify(log.info.mock.calls)).not.toContain("SYNTHETIC");
   });
 
   it("assumes the new role when the secret is rotated to another", async () => {

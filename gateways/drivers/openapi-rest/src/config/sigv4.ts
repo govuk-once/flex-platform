@@ -1,5 +1,9 @@
 import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
-import { AWS_REQUEST_HANDLER, GatewayError } from "@repo/gateway-runtime";
+import {
+  AWS_REQUEST_HANDLER,
+  cacheLoadTimer,
+  GatewayError,
+} from "@repo/gateway-runtime";
 import { keptWhile } from "@repo/utils/kept-while";
 import { Hash } from "@smithy/hash-node";
 import { SignatureV4 } from "@smithy/signature-v4";
@@ -187,6 +191,10 @@ export function sigV4With(
       ...(typeof region === "string" ? [] : [region]),
     ],
     create: ({ secret }) => {
+      // Each assumption is made for the call that needs it, and logged with its IDs. One timer for
+      // every role, so an assumption after a refusal or a rotation is a refresh.
+      const timeAssumption = cacheLoadTimer("role_credentials");
+
       // One held set of credentials for each role the secret has named: usually one, and a new
       // one when the secret is rotated to another role or another external ID.
       const roles = new Map<string, () => Promise<Credentials>>();
@@ -194,7 +202,8 @@ export function sigV4With(
         const key = JSON.stringify([role.arn, role.externalId]);
         let credentials = roles.get(key);
         if (credentials === undefined) {
-          credentials = heldCredentials(assume(role));
+          const assumeRole = assume(role);
+          credentials = heldCredentials(() => timeAssumption(assumeRole));
           roles.set(key, credentials);
         }
         return credentials;
