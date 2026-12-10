@@ -1,6 +1,6 @@
 {
   "name": "@govuk-once/flex-domain-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Declares a Flex domain's routes and handler types, and builds the domain's function that serves them.",
   "type": "module",
   "exports": {

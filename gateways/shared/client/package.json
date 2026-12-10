@@ -1,6 +1,6 @@
 {
   "name": "@govuk-once/flex-gateway-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Calls Flex gateways, typed by each gateway's call contract.",
   "type": "module",
   "exports": {
