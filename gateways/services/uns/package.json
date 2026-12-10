@@ -1,0 +1,24 @@
+{
+  "name": "@repo/gateway-service-uns",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "codegen": "gateway-codegen",
+    "schemas": "gateway-schemas",
+    "lint": "eslint gateway.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@repo/gateway-config": "workspace:*",
+    "@repo/gateway-driver-openapi-rest": "workspace:*",
+    "@repo/gateway-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/gateway-codegen": "workspace:*",
+    "@repo/gateway-core": "workspace:*",
+    "@repo/tsconfig": "workspace:*",
+    "eslint": "10.15.0"
+  }
+}

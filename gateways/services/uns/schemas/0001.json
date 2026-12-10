@@ -1,0 +1,307 @@
+{
+  "defs": {
+    "Notification": {
+      "type": "object",
+      "required": [
+        "NotificationID",
+        "Status",
+        "NotificationBody",
+        "NotificationTitle",
+        "DispatchedDateTime",
+        "Metadata"
+      ],
+      "properties": {
+        "NotificationID": {
+          "type": "string",
+          "description": "ID of the notification to be used for idempotency & analytics"
+        },
+        "Status": {
+          "$ref": "Status"
+        },
+        "NotificationTitle": {
+          "type": "string",
+          "description": "Title of the notification to be displayed on mobile device"
+        },
+        "NotificationBody": {
+          "type": "string",
+          "description": "Contents of the notification to be displayed on push notification"
+        },
+        "DispatchedDateTime": {
+          "type": "string"
+        },
+        "MessageTitle": {
+          "type": "string",
+          "description": "(Optional) Title of the message displayed in the GovUK app's notification centre, falls back on notification title"
+        },
+        "MessageBody": {
+          "type": "string",
+          "description": "(Optional) Contents of the message displayed in the GovUK app's notification centre, falls back on notification body"
+        },
+        "Metadata": {
+          "type": "object",
+          "required": [
+            "Sender"
+          ],
+          "properties": {
+            "Sender": {
+              "type": "object",
+              "required": [
+                "DisplayName"
+              ],
+              "properties": {
+                "DisplayName": {
+                  "type": "string",
+                  "description": "Human readable identifier for the organisation that send the notification"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Group": {
+      "type": "object",
+      "required": [
+        "Namespace",
+        "Group"
+      ],
+      "properties": {
+        "Namespace": {
+          "type": "string",
+          "description": "Namespace of the group. Letters, digits, `_` and `-` only"
+        },
+        "Group": {
+          "type": "string",
+          "description": "Name of the group. Letters, digits, `_` and `-` only"
+        },
+        "Subgroup": {
+          "type": "string",
+          "description": "(Optional) Name of the subgroup. Letters, digits, `_` and `-` only"
+        }
+      }
+    },
+    "GroupInput": {
+      "type": "object",
+      "required": [
+        "Namespace",
+        "Group"
+      ],
+      "properties": {
+        "Namespace": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Namespace of the group. Letters, digits, `_` and `-` only"
+        },
+        "Group": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Name of the group. Letters, digits, `_` and `-` only"
+        },
+        "Subgroup": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "(Optional) Name of the subgroup. Letters, digits, `_` and `-` only"
+        }
+      }
+    },
+    "GroupModification": {
+      "allOf": [
+        {
+          "$ref": "GroupInput"
+        },
+        {
+          "type": "object",
+          "required": [
+            "Action"
+          ],
+          "properties": {
+            "Action": {
+              "type": "string",
+              "enum": [
+                "JOIN",
+                "LEAVE"
+              ],
+              "description": "Action to perform as part of the group change"
+            }
+          }
+        }
+      ]
+    },
+    "Status": {
+      "anyOf": [
+        {
+          "enum": [
+            "RECEIVED",
+            "READ",
+            "MARKED_AS_UNREAD"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "StatusInput": {
+      "type": "string",
+      "enum": [
+        "RECEIVED",
+        "READ",
+        "MARKED_AS_UNREAD"
+      ]
+    }
+  },
+  "operations": {
+    "getNotifications": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "pushId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pushId"
+        ],
+        "additionalProperties": false
+      },
+      "outcomes": {
+        "ok": {
+          "type": "array",
+          "items": {
+            "$ref": "Notification"
+          }
+        }
+      }
+    },
+    "getNotification": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "notificationId": {
+            "type": "string"
+          },
+          "pushId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notificationId",
+          "pushId"
+        ],
+        "additionalProperties": false
+      },
+      "outcomes": {
+        "ok": {
+          "$ref": "Notification"
+        }
+      }
+    },
+    "deleteNotification": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "notificationId": {
+            "type": "string"
+          },
+          "pushId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notificationId",
+          "pushId"
+        ],
+        "additionalProperties": false
+      },
+      "outcomes": {
+        "no_content": {
+          "type": "null"
+        }
+      }
+    },
+    "updateNotificationStatus": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "notificationId": {
+            "type": "string"
+          },
+          "pushId": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "Status": {
+                "$ref": "StatusInput"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "notificationId",
+          "pushId",
+          "payload"
+        ],
+        "additionalProperties": false
+      },
+      "outcomes": {
+        "accepted": {
+          "type": "null"
+        }
+      }
+    },
+    "getGroups": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "pushId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pushId"
+        ],
+        "additionalProperties": false
+      },
+      "outcomes": {
+        "ok": {
+          "type": "array",
+          "items": {
+            "$ref": "Group"
+          }
+        }
+      }
+    },
+    "modifyGroups": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "pushId": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "array",
+            "items": {
+              "$ref": "GroupModification"
+            }
+          }
+        },
+        "required": [
+          "pushId",
+          "payload"
+        ],
+        "additionalProperties": false
+      },
+      "outcomes": {
+        "ok": {
+          "type": "array",
+          "items": {
+            "$ref": "Group"
+          }
+        }
+      }
+    }
+  }
+}

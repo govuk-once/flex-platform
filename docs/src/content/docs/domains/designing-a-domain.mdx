@@ -69,10 +69,12 @@ Platform gateway does not give a domain an arbitrary data store. A new stored sh
 operation needs an explicit gateway contract. See
 [Narrowing what the document leaves open](/flex-platform/drivers/openapi-rest/deriving-schemas/#narrowing-what-the-document-leaves-open).
 
-Check the configured operations before designing a feature around them. The
-[UDP gateway configuration](https://github.com/govuk-once/flex-platform/blob/main/gateways/services/udp/gateway.config.ts)
-is the implemented example. Other upstream integrations need gateway work before a domain can
-use them. This repository does not provide domain-owned storage or background execution.
+Check the configured operations before designing a feature around them. Two gateways are
+implemented:
+[UDP](https://github.com/govuk-once/flex-platform/blob/main/gateways/services/udp/gateway.config.ts)
+and the
+[Unified Notification Service](https://github.com/govuk-once/flex-platform/blob/main/gateways/services/uns/gateway.config.ts).
+Other upstream integrations need gateway work before a domain can use them. This repository does not provide domain-owned storage or background execution.
 
 ## Failures across several calls
 
