@@ -1,14 +1,21 @@
 // The JWKS function's Lambda handler, behind its function URL. Every request gets the same answer,
 // whatever its method, path or headers: the key set is public, and nothing in a request changes
-// it. So the handler reads nothing of the event.
+// it. So the handler reads nothing of the event but CloudFront's ID for the request, for the log.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import type { InvocationContext } from "@repo/lambda-function";
-import { invocationFields } from "@repo/lambda-function";
+import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
+import { startTimer } from "@repo/utils/start-timer";
 
 import { currentKeys, type KeyItem, KeysRefused } from "./keys.ts";
 import { type FunctionUrlResult, JWKS_MAX_AGE_SECONDS } from "./types.ts";
+
+/** The function URL's event, as far as the handler reads it. */
+export interface JwksRequest {
+  readonly headers?: Readonly<Record<string, string | undefined>>;
+}
 
 /** What the function does to AWS, so the handler itself is plain logic. */
 export interface JwksPorts {
@@ -50,10 +57,24 @@ const UNAVAILABLE: FunctionUrlResult = {
 
 export function createHandler(ports: JwksPorts, now: () => Date) {
   return async (
-    _event: unknown,
+    event: JwksRequest,
     context: InvocationContext,
   ): Promise<FunctionUrlResult> => {
-    const lambdaFields = invocationFields(context);
+    const elapsedMs = startTimer();
+
+    // CloudFront sends its ID for the request that missed its cache, which joins these lines to
+    // that request's access-log record. It is taken only in that ID's form, which holds no text
+    // of a caller's. A fetch from CloudFront carries no trace from the Frontdoor, so it has its
+    // own.
+    const cloudFrontId = event.headers?.["x-amz-cf-id"];
+
+    const lambdaFields = {
+      traceId: invocationTraceId(context, now().getTime()),
+      ...(isFrontdoorRequestId(cloudFrontId) && {
+        frontdoorRequestId: cloudFrontId,
+      }),
+      ...invocationFields(context),
+    };
 
     let keys;
     try {
@@ -65,15 +86,26 @@ export function createHandler(ports: JwksPorts, now: () => Date) {
       logTelemetry(
         "ERROR",
         "jwks_read_failed",
-        readFailure(error),
+        { durationMs: elapsedMs(), ...readFailure(error) },
         lambdaFields,
       );
       return UNAVAILABLE;
     }
     if (keys.length === 0) {
-      logTelemetry("ERROR", "jwks_no_current_key", {}, lambdaFields);
+      logTelemetry(
+        "ERROR",
+        "jwks_no_current_key",
+        { durationMs: elapsedMs() },
+        lambdaFields,
+      );
       return UNAVAILABLE;
     }
+    logTelemetry(
+      "INFO",
+      "jwks_served",
+      { durationMs: elapsedMs() },
+      lambdaFields,
+    );
     return {
       statusCode: 200,
       headers: {

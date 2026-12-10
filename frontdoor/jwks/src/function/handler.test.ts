@@ -1,3 +1,4 @@
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,7 +7,7 @@ import {
   rsaPublicKey,
   VERSION_ITEM,
 } from "../../test/items.ts";
-import type { JwksPorts } from "./handler.ts";
+import type { JwksPorts, JwksRequest } from "./handler.ts";
 import { createHandler } from "./handler.ts";
 import type { KeyItem } from "./keys.ts";
 import { KeysRefused } from "./keys.ts";
@@ -26,14 +27,21 @@ const CONTEXT = {
   functionVersion: "$LATEST",
 };
 
-const LAMBDA_FIELDS = {
+const CLOUDFRONT_ID =
+  "4TyzHTaYWb1GX1qTfsHhEqV6HUDd_BzoBZnwfnvQc_1oF26ClkoUSEQ==";
+
+const IDS = {
+  traceId: traceIdFor(CONTEXT.awsRequestId, SECONDS),
+  frontdoorRequestId: CLOUDFRONT_ID,
   lambdaRequestId: CONTEXT.awsRequestId,
   functionVersion: CONTEXT.functionVersion,
 };
 
+const REQUEST: JwksRequest = { headers: { "x-amz-cf-id": CLOUDFRONT_ID } };
+
 function handlerWith(ports: JwksPorts) {
   const handler = createHandler(ports, () => NOW);
-  return (event: unknown = {}) => handler(event, CONTEXT);
+  return (event: JwksRequest = REQUEST) => handler(event, CONTEXT);
 }
 
 const reading = (items: readonly KeyItem[]) =>
@@ -86,17 +94,46 @@ describe("createHandler", () => {
         },
       ],
     });
-    expect(lines).toEqual([]);
+    expect(lines).toEqual([
+      {
+        level: "INFO",
+        message: "telemetry",
+        ...IDS,
+        telemetry: {
+          event: "jwks_served",
+          details: { durationMs: expect.any(Number) as unknown },
+        },
+      },
+    ]);
   });
 
-  it("reads the table for every request, and nothing of the request", async () => {
+  it.each([
+    ["none", {}],
+    [
+      "one that isn't CloudFront's ID's form",
+      { "x-amz-cf-id": "SYNTHETIC text" },
+    ],
+  ])("logs no request ID for a request that sends %s", async (_, headers) => {
+    const lines = captureLogs();
+
+    await reading([keyItem(CURRENT, KEY, SECONDS - DAY)])({ headers });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toHaveProperty("frontdoorRequestId");
+    expect(lines[0]).toHaveProperty("traceId", IDS.traceId);
+    expect(JSON.stringify(lines)).not.toContain("SYNTHETIC");
+  });
+
+  it("reads the table for every request, and nothing of the request but CloudFront's ID", async () => {
     const read = vi.fn(() =>
       Promise.resolve([keyItem(CURRENT, KEY, SECONDS - DAY)]),
     );
     const handler = handlerWith({ read });
 
-    const first = await handler({ rawPath: "/.well-known/jwks.json" });
-    const second = await handler({ rawPath: "/anything", body: "ignored" });
+    const first = await handler({ headers: {} });
+    const second = await handler({
+      headers: { "x-amz-cf-id": CLOUDFRONT_ID, "x-other": "ignored" },
+    });
 
     expect(second).toEqual(first);
     expect(read).toHaveBeenCalledTimes(2);
@@ -116,10 +153,11 @@ describe("createHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
-        ...LAMBDA_FIELDS,
+        ...IDS,
         telemetry: {
           event: "jwks_read_failed",
           details: {
+            durationMs: expect.any(Number) as unknown,
             reason: "AccessDeniedException",
             frames: expect.any(Array) as unknown,
           },
@@ -139,6 +177,7 @@ describe("createHandler", () => {
         telemetry: {
           event: "jwks_read_failed",
           details: {
+            durationMs: expect.any(Number) as unknown,
             reason: "unnamed_error",
             frames: expect.any(Array) as unknown,
           },
@@ -157,7 +196,10 @@ describe("createHandler", () => {
       expect.objectContaining({
         telemetry: {
           event: "jwks_read_failed",
-          details: { reason: "more_than_one_page" },
+          details: {
+            durationMs: expect.any(Number) as unknown,
+            reason: "more_than_one_page",
+          },
         },
       }),
     ]);
@@ -176,7 +218,10 @@ describe("createHandler", () => {
         level: "ERROR",
         telemetry: {
           event: "jwks_read_failed",
-          details: { reason: "item_not_a_key" },
+          details: {
+            durationMs: expect.any(Number) as unknown,
+            reason: "item_not_a_key",
+          },
         },
       }),
     ]);
@@ -208,8 +253,11 @@ describe("createHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
-        ...LAMBDA_FIELDS,
-        telemetry: { event: "jwks_no_current_key", details: {} },
+        ...IDS,
+        telemetry: {
+          event: "jwks_no_current_key",
+          details: { durationMs: expect.any(Number) as unknown },
+        },
       },
     ]);
   });

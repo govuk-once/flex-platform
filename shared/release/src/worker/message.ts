@@ -1,16 +1,18 @@
 // What the release worker and the dead-letter worker do alike with each message a queue gives
 // them: take them one at a time, read the release a message names, and log as they go.
 
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
-import { parseReleaseMessage, type ReleaseKey } from "../request.ts";
+import type { ReleaseKey } from "../request.ts";
+import { parseReleaseMessage, releaseMessageTraceId } from "../request.ts";
 import type { ReleaseRecord, ReleaseTable } from "../table.ts";
 import { reasonOf } from "./release.ts";
 import type { ReleaseDetails, ReleaseEventName } from "./telemetry.ts";
 import { logRelease } from "./telemetry.ts";
-import type { SqsBatchResponse, SqsEvent } from "./types.ts";
+import type { SqsBatchResponse, SqsEvent, SqsRecord } from "./types.ts";
 
 /**
  * Handles each message in turn. `handle` answers whether the message is done with; one that isn't
@@ -18,13 +20,13 @@ import type { SqsBatchResponse, SqsEvent } from "./types.ts";
  */
 export async function eachMessage(
   event: SqsEvent,
-  handle: (messageId: string, body: string) => Promise<boolean>,
+  handle: (record: SqsRecord) => Promise<boolean>,
 ): Promise<SqsBatchResponse> {
   const failures: { itemIdentifier: string }[] = [];
-  for (const { messageId, body } of event.Records) {
+  for (const record of event.Records) {
     // In order, one at a time: a FIFO batch holds a group's messages in the order they were sent.
-    const done = await handle(messageId, body); // NOSONAR
-    if (!done) failures.push({ itemIdentifier: messageId });
+    const done = await handle(record); // NOSONAR
+    if (!done) failures.push({ itemIdentifier: record.messageId });
   }
   return { batchItemFailures: failures };
 }
@@ -50,11 +52,22 @@ export interface MessageLogOptions {
 }
 
 export function messageLog(
-  messageId: string,
+  { messageId, attributes, messageAttributes }: SqsRecord,
   { context, now }: MessageLogOptions,
 ): MessageLog {
   const started = now();
-  const lambdaFields = invocationFields(context);
+
+  const sentAt = Number(attributes?.SentTimestamp);
+
+  const lambdaFields = {
+    traceId:
+      releaseMessageTraceId(messageAttributes) ??
+      traceIdFor(
+        messageId,
+        (Number.isSafeInteger(sentAt) && sentAt > 0 ? sentAt : started) / 1000,
+      ),
+    ...invocationFields(context),
+  };
 
   const write: MessageLog["write"] = (level, event, details = {}) => {
     logRelease(level, event, lambdaFields, {

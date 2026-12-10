@@ -338,6 +338,7 @@ describe("GatewayStack", () => {
         ReservedConcurrentExecutions: 1,
         Environment: {
           Variables: {
+            FLEX_ENVIRONMENT: "dev",
             FLEX_SCHEDULE_TARGET: "https://api.udp.example/thirdparty",
             FLEX_UPSTREAM_SECRET_ARN: {
               Ref: Match.stringLikeRegexp("^Secret"),
@@ -415,6 +416,7 @@ describe("GatewayStack", () => {
         FunctionName: "gateway-schedule-dev-udp-rotate",
         Environment: {
           Variables: {
+            FLEX_ENVIRONMENT: "dev",
             FLEX_SCHEDULE_TARGET: "https://api.udp.example/thirdparty",
           },
         },

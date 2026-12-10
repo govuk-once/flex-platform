@@ -1,3 +1,4 @@
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { POLICY } from "../../test/policy.ts";
@@ -12,7 +13,14 @@ const CONTEXT = {
   functionVersion: "$LATEST",
 };
 
-const LAMBDA_FIELDS = {
+// The run's own trace, made from Lambda's ID for it and the time the run started, which some tests
+// move.
+const IDS = {
+  traceId: expect.stringMatching(
+    new RegExp(
+      `^1-[0-9a-f]{8}-${traceIdFor(CONTEXT.awsRequestId, 0).slice(11)}$`,
+    ),
+  ) as unknown,
   lambdaRequestId: CONTEXT.awsRequestId,
   functionVersion: CONTEXT.functionVersion,
 };
@@ -33,7 +41,7 @@ function captureLogs(): unknown[] {
 const telemetry = (level: string, event: string, details: unknown) => ({
   level,
   message: "telemetry",
-  ...LAMBDA_FIELDS,
+  ...IDS,
   telemetry: { event, details },
 });
 
@@ -50,7 +58,8 @@ describe("createHandler", () => {
     expect(lines).toContainEqual({
       level: "INFO",
       message: "telemetry",
-      ...LAMBDA_FIELDS,
+      ...IDS,
+      traceId: traceIdFor(CONTEXT.awsRequestId, NOW.getTime() / 1000),
       telemetry: {
         event: "key_generated",
         details: {
@@ -157,7 +166,7 @@ describe("createHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
-        ...LAMBDA_FIELDS,
+        ...IDS,
         telemetry: {
           event: "key_check_failed",
           details: {

@@ -1,11 +1,22 @@
 // The JWKS invalidation function's Lambda handler. The public keys table's stream invokes it when
 // the table changes, and it has CloudFront drop its copies of the key set. Every change gets the
-// same invalidation, so the handler reads nothing of the event.
+// same invalidation, so the handler reads the event only for the log: which keys changed.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import { isKeyId } from "@repo/frontdoor-shared";
 import type { InvocationContext } from "@repo/lambda-function";
-import { invocationFields } from "@repo/lambda-function";
+import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { sortedNames } from "@repo/utils/sorted-names";
+import { startTimer } from "@repo/utils/start-timer";
+
+export interface KeysStreamEvent {
+  readonly Records: readonly {
+    readonly dynamodb?: {
+      readonly Keys?: { readonly keyId?: { readonly S?: string } };
+    };
+  }[];
+}
 
 /** What the function does to AWS, so the handler itself is plain logic. */
 export interface InvalidationPorts {
@@ -33,9 +44,35 @@ function failure(error: unknown): Record<string, unknown> {
   };
 }
 
+// The keys the batch changed, by ID, which join this line to key rotation's lines for them. Only
+// a value of a key ID's form is logged, which leaves out the table's item that counts its changes.
+function changedKeys(event: KeysStreamEvent): string[] {
+  const keyIds = new Set<string>();
+
+  for (const record of event.Records) {
+    const keyId = record.dynamodb?.Keys?.keyId?.S;
+    if (keyId !== undefined && isKeyId(keyId)) keyIds.add(keyId);
+  }
+
+  return sortedNames(keyIds);
+}
+
 export function createHandler(ports: InvalidationPorts, now: () => Date) {
-  return async (_event: unknown, context: InvocationContext): Promise<void> => {
-    const lambdaFields = invocationFields(context);
+  return async (
+    event: KeysStreamEvent,
+    context: InvocationContext,
+  ): Promise<void> => {
+    const elapsedMs = startTimer();
+
+    // No request starts an invalidation, so its line has a trace made for it.
+    const lambdaFields = {
+      traceId: invocationTraceId(context, now().getTime()),
+      ...invocationFields(context),
+    };
+
+    const keyIds = changedKeys(event);
+
+    const details = () => ({ durationMs: elapsedMs(), keyIds });
 
     try {
       const distributionId = await ports.distributionId();
@@ -44,7 +81,7 @@ export function createHandler(ports: InvalidationPorts, now: () => Date) {
         logTelemetry(
           "INFO",
           "jwks_invalidation_skipped",
-          { reason: "no_distribution" },
+          { ...details(), reason: "no_distribution" },
           lambdaFields,
         );
         return;
@@ -53,12 +90,17 @@ export function createHandler(ports: InvalidationPorts, now: () => Date) {
         distributionId,
         now().toISOString(),
       );
-      logTelemetry("INFO", "jwks_invalidated", { invalidation }, lambdaFields);
+      logTelemetry(
+        "INFO",
+        "jwks_invalidated",
+        { ...details(), invalidation },
+        lambdaFields,
+      );
     } catch (error) {
       logTelemetry(
         "ERROR",
         "jwks_invalidation_failed",
-        failure(error),
+        { ...details(), ...failure(error) },
         lambdaFields,
       );
       // Thrown, so Lambda counts the failure and gives the function the stream's records again.

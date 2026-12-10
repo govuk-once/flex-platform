@@ -10,6 +10,8 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
+import { isTraceId } from "@repo/utils/is-trace-id";
+import { ownValue } from "@repo/utils/own-value";
 
 import { isReleaseId } from "./release-id.ts";
 
@@ -65,6 +67,36 @@ export function encodeReleaseMessage(message: ReleaseKey): string {
     domain: message.domain,
     id: message.id,
   });
+}
+
+const TRACE_ID_ATTRIBUTE = "traceId";
+
+export interface MessageAttribute {
+  readonly stringValue?: string;
+}
+
+/**
+ * What a release's message carries beside its body: the trace ID of the request that asked, so
+ * the worker's lines for the release join that request's.
+ */
+export function releaseMessageAttributes(
+  traceId: string,
+): Record<string, { DataType: "String"; StringValue: string }> {
+  return {
+    [TRACE_ID_ATTRIBUTE]: { DataType: "String", StringValue: traceId },
+  };
+}
+
+/**
+ * The trace ID a message carries, or `undefined` for none of a trace ID's form. Anything IAM lets
+ * send to the queue could set the attribute, so only a value that holds no text of a sender's is
+ * taken.
+ */
+export function releaseMessageTraceId(
+  attributes: Readonly<Record<string, MessageAttribute | undefined>> = {},
+): string | undefined {
+  const value = ownValue(attributes, TRACE_ID_ATTRIBUTE)?.stringValue;
+  return typeof value === "string" && isTraceId(value) ? value : undefined;
 }
 
 /** The release a queue's body names, or `undefined` for one that names none. */

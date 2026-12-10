@@ -10,7 +10,7 @@ import {
   VERSION,
 } from "../../test/helpers.ts";
 import type { ReleaseRecord } from "../table.ts";
-import type { SqsEvent } from "../worker/types.ts";
+import type { SqsEvent, SqsRecord } from "../worker/types.ts";
 import { createDeadLetterHandler } from "./handler.ts";
 
 const MESSAGE_ID = "059f36b4-87a3-44ab-83d2-661975830a7d";
@@ -18,8 +18,24 @@ const MESSAGE_ID = "059f36b4-87a3-44ab-83d2-661975830a7d";
 // The clock, an hour after the release was asked for.
 const NOW = REQUESTED_AT + 60 * 60 * 1000;
 
-function event(body: string): SqsEvent {
-  return { Records: [{ messageId: MESSAGE_ID, body }] };
+const TRACE_ID = "1-6b49d200-0123456789abcdef01234567";
+
+function event(
+  body: string,
+  messageAttributes: SqsRecord["messageAttributes"] = {
+    traceId: { stringValue: TRACE_ID },
+  },
+): SqsEvent {
+  return {
+    Records: [
+      {
+        messageId: MESSAGE_ID,
+        body,
+        attributes: { SentTimestamp: String(REQUESTED_AT) },
+        messageAttributes,
+      },
+    ],
+  };
 }
 
 function captureLogs() {
@@ -30,7 +46,8 @@ function captureLogs() {
   return lines;
 }
 
-const LAMBDA_FIELDS = {
+const IDS = {
+  traceId: TRACE_ID,
   lambdaRequestId: "lambda-request-1",
   functionVersion: "$LATEST",
 };
@@ -39,8 +56,8 @@ function handlerWith(table: FakeTable) {
   const handler = createDeadLetterHandler({ table, now: () => NOW });
   return (sqsEvent: SqsEvent) =>
     handler(sqsEvent, {
-      awsRequestId: LAMBDA_FIELDS.lambdaRequestId,
-      functionVersion: LAMBDA_FIELDS.functionVersion,
+      awsRequestId: IDS.lambdaRequestId,
+      functionVersion: IDS.functionVersion,
     });
 }
 
@@ -176,7 +193,7 @@ describe("createDeadLetterHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
-        ...LAMBDA_FIELDS,
+        ...IDS,
         telemetry: {
           event: logged,
           details: { messageId: MESSAGE_ID, durationMs: 0 },

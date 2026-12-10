@@ -14,18 +14,21 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
+import type {
+  ReleaseKey,
+  ReleaseRecord,
+  ReleaseRequest,
+  ReleaseTable,
+  ScanStatus,
+} from "@repo/shared-release";
 import {
   createReleaseTable,
   encodeReleaseMessage,
   isScanStatus,
   parseReleaseRequest,
   releaseGroup,
-  type ReleaseKey,
-  type ReleaseRecord,
-  type ReleaseRequest,
-  type ReleaseTable,
+  releaseMessageAttributes,
   SCAN_STATUS_TAG,
-  type ScanStatus,
 } from "@repo/shared-release";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 
@@ -43,8 +46,14 @@ export type FindScan = (
   versionId: string,
 ) => Promise<ScanStatus | undefined>;
 
-/** Records the release and queues it, and answers its ID. */
-export type QueueRelease = (request: ReleaseRequest) => Promise<string>;
+/**
+ * Records the release and queues it, and answers its ID. The message carries the request's trace
+ * ID, so the worker's lines for the release join the request that asked for it.
+ */
+export type QueueRelease = (
+  request: ReleaseRequest,
+  traceId: string,
+) => Promise<string>;
 
 /** The release table's record of a release, or `undefined` for none it can read. */
 export type FindRelease = (
@@ -115,7 +124,7 @@ export function createReleaseQueue(options: ReleaseQueueOptions): QueueRelease {
     createReleaseTable(new DynamoDBClient({ region }), releases.table);
   const sqs = options.sqs ?? new SQSClient({ region });
 
-  return async (request) => {
+  return async (request, traceId) => {
     // What the worker will read the record back as, so none is recorded that it couldn't read.
     if (parseReleaseRequest(request) === undefined) {
       throw new TypeError("The release isn't one the worker could read");
@@ -134,6 +143,7 @@ export function createReleaseQueue(options: ReleaseQueueOptions): QueueRelease {
         new SendMessageCommand({
           QueueUrl: releases.queueUrl,
           MessageBody: encodeReleaseMessage(key),
+          MessageAttributes: releaseMessageAttributes(traceId),
           MessageGroupId: releaseGroup(request),
           MessageDeduplicationId: id,
         }),

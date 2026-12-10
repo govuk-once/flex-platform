@@ -440,6 +440,9 @@ importers:
       '@repo/frontdoor-jwks':
         specifier: workspace:*
         version: link:../jwks
+      '@repo/frontdoor-shared':
+        specifier: workspace:*
+        version: link:../shared
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/lambda-function
