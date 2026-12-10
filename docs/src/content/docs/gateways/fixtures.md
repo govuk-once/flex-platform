@@ -29,6 +29,8 @@ gateway runs. Only the execution step is different:
   operation's fixture. It reads no secret and calls no upstream.
 - The runtime validates the answer against the outcome's schema, and validates any `meta`, as it
   does a driver's.
+- It writes the gateway's [log lines](/flex-platform/gateways/logging/), with the same fields, so it
+  reads `FLEX_ENVIRONMENT` as the gateway does.
 
 ### It keeps nothing
 

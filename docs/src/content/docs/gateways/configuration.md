@@ -102,8 +102,9 @@ its own. Only the invocation's own time limit stops it.
 
 ## Logging
 
-`log.input` and `log.output` choose which request and response payload fields go into response
-logs. If an allowlist is left out, the gateway logs no payload fields from that side.
+`log.input` and `log.output` choose which request and response payload fields go into a
+[call's line](/flex-platform/gateways/logging/#a-calls-line). If an allowlist is left out, the
+gateway logs no payload fields from that side.
 
 ```ts
 log: {

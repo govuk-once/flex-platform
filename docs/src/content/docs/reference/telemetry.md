@@ -3,13 +3,13 @@ title: Telemetry
 description: The one layout every platform log line follows, the IDs and fields each writer puts at its top, how a line times its work, and how to find a request's lines by its trace ID.
 ---
 
-The Frontdoor's functions, the pipeline API, the release workers and the domain SDK write their log
-lines in one layout, so one query on `traceId` finds a request's lines, whichever of them wrote it.
-Each component's page says what its lines hold: this page says how they are laid out.
+The Frontdoor's functions, the pipeline API, the release workers, the domain SDK and the gateways
+write their log lines in one layout, so one query on `traceId` finds a request's lines, whichever
+of them wrote it. Each component's page says what its lines hold: this page says how they are laid
+out.
 
-A gateway's lines, a schedule run's included, are laid out as
-[Logging](/flex-platform/gateways/configuration/#logging) describes. A gateway's line joins a
-request through `frontdoorRequestId`, as [below](#who-writes-what).
+A gateway schedule run's lines are laid out as [a run](/flex-platform/gateways/schedules/#a-run)
+describes.
 
 ## A line
 
@@ -32,11 +32,12 @@ key rotation write it through `logTelemetry`, in `@repo/cloudfront-js-utils`:
 }
 ```
 
-The [domain SDK's line](/flex-platform/domains/logging/#the-sdks-line) follows the same layout,
-with Pino's own fields beside it.
+The [domain SDK's line](/flex-platform/domains/logging/#the-sdks-line) and a
+[gateway's call line](/flex-platform/gateways/logging/#a-calls-line) follow the same layout, with
+Pino's own fields beside it.
 
 - **The top level says which line this is and where it came from:** the IDs, and the platform
-  fields `environment`, `domain` and `functionVersion`.
+  fields, such as `environment`, `domain` and `functionVersion`.
 - **`telemetry.details` says how the work went:** `durationMs`, a reason code, and what the work was
   done to.
 - **A field is written once per line.** It goes at the top when it describes the line's own writer
@@ -45,8 +46,8 @@ with Pino's own fields beside it.
   `functionVersion` is the worker's own.
 - **A line leaves out a field its writer doesn't have,** rather than writing it empty.
 - **Count and alarm on `telemetry.event`, never on `level`.** `logTelemetry` writes `"INFO"` or
-  `"ERROR"`, and the domain SDK writes Pino's numeric levels. `telemetry.event` is one of a writer's
-  own fixed names, whichever writer it is.
+  `"ERROR"`, and the domain SDK and the gateways write Pino's numeric levels. `telemetry.event` is
+  one of a writer's own fixed names, whichever writer it is.
 
 `logTelemetry` takes the top-level fields apart from the details, and names each one it writes, so
 nothing in `details` can take a top-level field's place. The CloudFront Function runs it too, so
@@ -63,14 +64,16 @@ Each ID has one name on every line in this layout that holds it. No line holds a
 | `apiRequestId` | API Gateway's ID for the request |
 | `lambdaRequestId` | Lambda's ID for the invocation, `awsRequestId` on its context |
 | `xrayTraceId` | The X-Ray root |
-| `callId` | One gateway call. The [gateway client](/flex-platform/domains/calling-gateways/#a-calls-ids) makes it, and sends it with the call |
+| `callId` | One gateway call. The [gateway client](/flex-platform/domains/calling-gateways/#a-calls-ids) makes it, and sends it with the call. The domain's line and the gateway's line for the call both hold it |
 
 ## Platform fields
 
 | Field | What it is |
 |---|---|
 | `environment` | The environment the work is for |
-| `domain` | The domain the work is for |
+| `domain` | The domain the work is for. A gateway logs the domain that called it |
+| `gateway` | The gateway's `id`, on a gateway's lines |
+| `operation` | The gateway operation a gateway's line is for, once the call names a configured one |
 | `functionVersion` | The writing function's own Lambda version, `$LATEST` included. It comes from Lambda's context, or for the domain SDK from `AWS_LAMBDA_FUNCTION_VERSION`. A CloudFront Function writes none |
 | `sdkVersion` | The version of the domain SDK, on a domain's lines only |
 
@@ -88,16 +91,17 @@ Lambda passes it, so no handler reads either from the environment.
 | [Release worker](/flex-platform/domains/release-pipeline/#what-a-release-does), [dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker) | `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the table holds the release | `durationMs` |
 | [Key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), [JWKS](/flex-platform/frontdoor/sealing-keys/#when-it-has-no-key-to-give), [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) | `lambdaRequestId`, `functionVersion` | None |
 | [Domain SDK](/flex-platform/domains/logging/#the-sdks-line) | `traceId`, `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId`, `environment`, `domain`, `functionVersion`, `sdkVersion`, `route`, and `callId` on a [gateway call's line](/flex-platform/domains/logging/#a-gateway-calls-line) | `durationMs`, and `startMs` on a gateway call's line |
-| A [gateway](/flex-platform/frontdoor/caller-token/#verifying), for a call it verified | `frontdoorRequestId` | None |
+| [Gateway](/flex-platform/gateways/logging/) | `traceId` and `callId` when the domain sent them, `lambdaRequestId`, `functionVersion`, `environment`, `gateway`, `operation`, and `frontdoorRequestId` and `domain` once the caller token is verified | `durationMs` |
 | CloudFront's access log, for the Frontdoor and the pipeline API | `frontdoorRequestId` as `x-edge-request-id`, and `traceId` as `viewer-request-log-data` | Its own `time-taken` |
 | The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | `apiRequestId`, `xrayTraceId`, and `environment` and `domain` as fixed text | Its own latency fields |
 
 The release workers, key rotation, JWKS and JWKS invalidation write no `traceId`: they don't run for
 one request.
 
-A gateway logs `frontdoorRequestId` for each call made with the request's caller token, so it joins
-a domain's request to every gateway call the request made. `apiRequestId` joins a domain's request
-to its line in the access log, whether or not the API traces it with X-Ray.
+A gateway logs the `traceId` and `callId` the domain sent with each call, so `traceId` finds every
+gateway call a request made, and `callId` pairs each with the domain's line for it.
+`apiRequestId` joins a domain's request to its line in the access log, whether or not the API
+traces it with X-Ray.
 
 `functionVersion` joins a domain's line to the
 [release](/flex-platform/domains/release-pipeline/#what-a-release-does) that deployed it: the
@@ -116,7 +120,8 @@ fetches. A request that used the keys the verifier held has no `keysFetchMs`.
 
 A domain's [gateway call line](/flex-platform/domains/logging/#a-gateway-calls-line) has the call's
 own `durationMs`, and `startMs`, when the call started, in milliseconds after the domain received
-the request.
+the request. The [gateway's line](/flex-platform/gateways/logging/#a-calls-line) for the same call
+has its own `durationMs`, from when its handler started.
 
 ## Following a request
 
@@ -133,8 +138,9 @@ aws logs filter-log-events --region <region> --log-group-name <log group> \
 CloudFront's access log isn't in this layout, so search it for the trace ID as text, with
 `--filter-pattern '"<trace ID>"'`.
 
-A gateway's lines and the domain API's access log hold no `traceId`. Take the domain's
-`frontdoorRequestId` or `apiRequestId` from its line, and filter on that name instead.
+The domain API's access log holds no `traceId`, and nor does a gateway's line for a call whose
+client sent none. Take the domain's `apiRequestId` or `frontdoorRequestId` from its line, and filter
+on that name instead.
 
 Lambda@Edge's lines from copies that ran outside eu-west-2 are
 [dropped](/flex-platform/frontdoor/overview/#logs). The CloudFront Function's line and the access

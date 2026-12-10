@@ -122,6 +122,7 @@ a value from the token:
 - `iat` falls while the key signs: not before it started, and not after it stopped, allowing the
   same 5 seconds;
 - `jti` has the shape of CloudFront's request IDs;
+- `domain` is a name of the form the Frontdoor's config gives a domain;
 - each claim, `pairwiseId`, `service` and `pushId`, is a string that isn't empty. Only the
   token's own properties are read;
 - `mockGateways`, if the token has it, is a list of at least one string that isn't empty.
@@ -132,8 +133,13 @@ never answered from fixtures. The gateway refuses a token whose `mockGateways` d
 test user is never answered by an upstream they chose to mock, as they would be by a gateway
 client that predates the choice. Either refusal is `UNAUTHENTICATED`.
 
-After the check, every log line for the call holds `frontdoorRequestId`, the token's `jti`. It
-joins the line to the edge's line for the request. The token and its claims are never logged.
+After the check, every [log line](/flex-platform/gateways/logging/) for the call holds
+`frontdoorRequestId`, the token's `jti`, which joins it to the edge's line for the request, and
+`domain`. The token and its other claims are never logged.
+
+`domain` shows that the call was made with a token issued for a request routed to that domain. It
+doesn't show that the domain's own code made the call, since whoever holds the token can call with
+it for its minute. The gateway only logs it, and decides nothing on it.
 
 The gateway reads the public keys from the [public keys table](#keys), named by its ARN in
 `FLEX_CALLER_TOKEN_KEYS_TABLE`. It reads over HTTPS, through its network's

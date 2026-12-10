@@ -3,13 +3,14 @@ title: Environment
 description: The environment variables a deployed gateway reads, the secret it expects, and the variables in a domain's function.
 ---
 
-A deployed gateway reads five environment variables of its own, plus `AWS_REGION`, which Lambda
-sets. Only the generated entry point reads them, through `readUpstreamOptions` and
-`readCallerTokenVerifier`. Gateway code never names a deployed address, a credential or an
+A deployed gateway reads six environment variables of its own, plus `AWS_REGION`, which Lambda
+sets. Only the generated entry point reads them, through `readEnvironment`, `readUpstreamOptions`
+and `readCallerTokenVerifier`. Gateway code never names a deployed address, a credential or an
 environment: those belong to the deployment.
 
 | Variable | Required | Purpose |
 |---|---|---|
+| `FLEX_ENVIRONMENT` | Yes | The environment's name, which the gateway [logs](/flex-platform/gateways/logging/) as `environment` and never decides anything on |
 | `FLEX_UPSTREAM_SECRET_ARN` | Yes, for every gateway, including one that sends no credential | The AWS Secrets Manager secret that the driver reads its credentials from. The secret may also hold the target. |
 | `FLEX_CALLER_TOKEN_KEYS_TABLE` | Yes | The ARN of the DynamoDB table that holds the edge's public keys, which verify the [caller token](/flex-platform/frontdoor/caller-token/). The ARN names the frontdoor account. The table must be in the gateway's region |
 | `FLEX_CALLER_TOKEN_KEYS_ENDPOINT` | Yes | The hostname of the network's `dynamodb` endpoint, with nothing else. The gateway reads the keys table through it, over HTTPS. The endpoint has no private DNS, so DynamoDB's usual name doesn't reach it |
@@ -55,7 +56,7 @@ codegen writes, with these settings:
 | Invokes sent as an event | Run once at most, and dropped if not started within 60 seconds |
 | Logs | `/flex/gateway/<environment>/<id>/function`, a `PlatformLogGroup` in the stack |
 | Subnets and security group | Its placement's, which the [network](/flex-platform/infrastructure/network/#ids-other-stacks-read) writes to SSM |
-| Variables | `FLEX_UPSTREAM_SECRET_ARN`, `FLEX_CALLER_TOKEN_KEYS_TABLE`, `FLEX_CALLER_TOKEN_KEYS_ENDPOINT`, `FLEX_CALLER_TOKEN_AUDIENCE`, and `FLEX_UPSTREAM_TARGET` unless config's `target` is `null` |
+| Variables | `FLEX_ENVIRONMENT`, `FLEX_UPSTREAM_SECRET_ARN`, `FLEX_CALLER_TOKEN_KEYS_TABLE`, `FLEX_CALLER_TOKEN_KEYS_ENDPOINT`, `FLEX_CALLER_TOKEN_AUDIENCE`, and `FLEX_UPSTREAM_TARGET` unless config's `target` is `null` |
 
 Whether the function is placed `isolated` or `private` depends on how its upstream is reached, and
 is set in [config](/flex-platform/infrastructure/config/). See
@@ -139,7 +140,7 @@ from its fixtures. Anywhere else, the stack holds no part of the mock.
 | Code | `.gen/mock/bundle.mjs`, alone |
 | Logs | `/flex/gateway/<environment>/<id>/mock`, a `PlatformLogGroup` in the stack |
 | Subnets and security group | The `isolated` placement's, whatever the gateway's own |
-| Variables | `FLEX_CALLER_TOKEN_KEYS_TABLE`, `FLEX_CALLER_TOKEN_KEYS_ENDPOINT`, `FLEX_CALLER_TOKEN_AUDIENCE` |
+| Variables | `FLEX_ENVIRONMENT`, `FLEX_CALLER_TOKEN_KEYS_TABLE`, `FLEX_CALLER_TOKEN_KEYS_ENDPOINT`, `FLEX_CALLER_TOKEN_AUDIENCE` |
 
 Everything else is as for [the gateway's function](#the-lambda-function). The mock reads no secret
 and reaches no upstream, so it is given neither a secret nor a target, and it runs isolated. It

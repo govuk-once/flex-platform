@@ -63,8 +63,9 @@ for an integration does not mean that integration is implemented.
    operations. Bindings set their fields before input validation, so the validator checks the
    input that reaches the driver.
    - Invalid configuration should fail when the handler is created, not per request. The handler
-     compiles once and takes each invocation's deadline as an argument. Nothing specific to one
-     invocation is captured at creation.
+     compiles once and takes each invocation's deadline and IDs as an argument. Nothing specific to
+     one invocation is captured at creation. The handler holds only whether it has been called
+     before, for `coldStart`.
    - A driver's `createExecutor` is asynchronous for the same reason. Before it resolves, it
      retrieves the gateway secret through the provider in its options, validates it, and builds
      its authentication state. A missing or invalid secret fails at startup, never on the first
@@ -139,6 +140,8 @@ for an integration does not mean that integration is implemented.
      segments from the caller's own keys.
    - The operation name also comes from the caller. Log it, in a message or as a field, only once
      it matches a configured operation. Leave an unknown one out instead of repeating it.
+   - So do the trace and call IDs a domain sends. Log each only once it has its form, and drop it
+     otherwise, never failing the call over it.
    - A driver logs through `ctx.log`: its own message and scalar fields, which the runtime keeps
      under `driver`, next to the matched operation. Review driver code like the runtime's. Its log
      lines follow the same rule: never a credential, a payload value, or text a caller or an
@@ -146,7 +149,8 @@ for an integration does not mean that integration is implemented.
    - A schedule's script logs the same way, through its `ctx.log`, with its fields kept under
      `script`. Review it as a driver, under the same rule.
 
-   See [logging](/flex-platform/gateways/configuration/#logging).
+   See [logging](/flex-platform/gateways/configuration/#logging) and
+   [a gateway's lines](/flex-platform/gateways/logging/).
 
 7. **Preserve contract compatibility.** Changes to an established gateway contract must be
    additive. An incompatible contract needs a distinct gateway identity.
