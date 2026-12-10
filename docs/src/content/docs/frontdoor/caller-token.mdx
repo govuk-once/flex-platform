@@ -166,9 +166,10 @@ gateway can't know of. So once the five minutes have passed, the gateway refuses
 a read works. Each call returns `INTERNAL`, since no caller can have caused it. So does a call when
 the gateway holds no keys at all.
 
-The gateway logs each read that fails as a warning, `The caller token's keys could not be read`. So
-a table a gateway can't read shows in its log at once, not when calls fail five minutes later. The
-line's `reason` is one of:
+The gateway [logs](/flex-platform/gateways/logging/#a-cache-loads-line) each read, with its
+duration, and one that fails as a warning, `The caller token's keys could not be read`. So a table
+a gateway can't read shows in its log at once, not when calls fail five minutes later. A failed
+read's `reason` is one of:
 
 - AWS's name for the error, such as `AccessDeniedException`;
 - if the gateway itself refused what the table held, one of `item_without_key_id`,

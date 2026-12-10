@@ -290,7 +290,8 @@ export function defineHandler<TInput, TOutcome extends string>(
 `createExecutor` checks the configuration, then retrieves and checks the secret, before it
 resolves. The execute function it returns:
 
-- makes each upstream call through `ctx.upstream`, and builds the request inside it;
+- makes each upstream call through `ctx.upstream`, builds the request inside it, and says what the
+  answer means through `attempt`;
 - converts every failure to a `GatewayError` with a message that is safe to log;
 - reports the upstream's request id through `ctx.meta` before anything can fail.
 
@@ -387,7 +388,7 @@ function createClient(
   return {
     // One ctx.upstream per call; the request is built inside it, once per attempt.
     call: (method, params) =>
-      ctx.upstream(async (signal) => {
+      ctx.upstream(async (signal, attempt) => {
         // Read before the transport's try, so a secret that cannot be read stays INTERNAL
         // instead of being reported as the upstream's failure.
         const bearer = await token();
@@ -468,6 +469,9 @@ function createClient(
             `Method "${method}": error response`,
           );
         }
+
+        attempt.answeredWith({ outcome: "ok" });
+
         return (body as { result?: unknown }).result ?? null;
       }),
   };
@@ -550,7 +554,7 @@ and codegen calls its `checkSchemas`.
 Test the driver, not the gateways that use it. In the driver's own package, cover:
 
 - the executor against a local server or a stubbed transport: outcomes, each status or error it
-  maps, a transport failure, and an abort;
+  maps, what it reports through `attempt` for each, a transport failure, and an abort;
 - that startup refuses a missing target, a missing or invalid secret field, and invalid
   configuration, and that the diagnostic never contains the secret's value;
 - that every request-time failure is a `GatewayError` whose message holds no payload value,
@@ -587,6 +591,10 @@ state its rules in full, with their reasoning. The certificate rule is the drive
   time and never retries. The driver expresses no retry behaviour.
 - Wire the abort signal into the transport. The runtime limits `fn` either way, but an ignored
   signal leaks the connection.
+- Report what each answer maps to through `attempt.answeredWith`, never as a status. An attempt
+  that throws is logged with its error's code. Call `attempt.credentialsRefused()` when the
+  upstream refuses the gateway's credentials, and `attempt.replayed()` when a request is sent once
+  more.
 - Disable SDK retries (`maxAttempts: 1`) on any AWS SDK client that calls the upstream. A retry
   there could repeat a write. Clients that only read, such as the secret or an assumed role, may
   keep their retries.

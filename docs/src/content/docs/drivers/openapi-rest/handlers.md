@@ -13,7 +13,8 @@ produces it. So a plain function, or a handler written for another driver, is a 
 line. `defineHandler` also lets the author name the input type.
 
 Handlers and the automatic mapping use the same client. Every upstream call still goes through
-`ctx.upstream` once, and transport errors are mapped the same way.
+`ctx.upstream` once. Its transport errors are mapped, and the call is
+[logged](/flex-platform/gateways/logging/#an-upstream-calls-line), the same way.
 
 A handler returns only outcomes the operation's schemas declare. The driver derives those from
 the [success statuses](/flex-platform/drivers/openapi-rest/outcomes/) alone. The handler reports
