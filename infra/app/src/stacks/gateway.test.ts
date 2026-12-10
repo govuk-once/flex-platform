@@ -9,7 +9,7 @@ import {
   UDP,
 } from "../../test/helpers.ts";
 import type { GatewayConfig } from "../config/types.ts";
-import { gatewayBundle } from "../gateway-bundle.ts";
+import { gatewayBundle, type ScheduleBundle } from "../gateway-bundle.ts";
 import { GatewayStack, gatewayStackName } from "./gateway.ts";
 import { networkStackName } from "./network.ts";
 
@@ -17,15 +17,39 @@ const PROD = FIXTURE_STAGES[2];
 const [DEV] = PROD.environments;
 const [MAIN] = DEV.domainAccounts;
 
-function build(gateway: GatewayConfig = UDP) {
+function build(
+  gateway: GatewayConfig = UDP,
+  schedules: readonly ScheduleBundle[] = [],
+) {
   const stack = new GatewayStack(cdkApp(), {
     environment: DEV,
     domainAccount: MAIN,
     gateway,
     bundle: gatewayBundle("udp"),
+    schedules,
   });
   return { stack };
 }
+
+// A schedule as codegen writes it in the manifest. The gateway's own bundle stands in for its
+// bundle, which only has to exist.
+function schedule(fields: Partial<ScheduleBundle> = {}): ScheduleBundle {
+  return {
+    name: "rotate",
+    description: "Changes the upstream password and API key",
+    schedule: "cron(0 3 * * ? *)",
+    timeoutSeconds: 60,
+    secret: "read-write",
+    daily: true,
+    bundle: gatewayBundle("udp"),
+    ...fields,
+  };
+}
+
+const SCHEDULED: GatewayConfig = {
+  ...OWN_SECRET_GATEWAY,
+  schedules: { rotate: { target: "https://api.udp.example/thirdparty" } },
+};
 
 // The value of the SSM parameter a CloudFormation parameter reads, by the parameter's name.
 function ssmParameter(template: Template, name: string): string {
@@ -206,7 +230,9 @@ describe("GatewayStack", () => {
             Effect: "Deny",
             Condition: {
               StringNotEquals: {
-                "aws:PrincipalArn": `arn:aws:iam::${MAIN.account}:role/gateway-dev-udp-execution`,
+                "aws:PrincipalArn": [
+                  `arn:aws:iam::${MAIN.account}:role/gateway-dev-udp-execution`,
+                ],
               },
             },
           }),
@@ -275,6 +301,152 @@ describe("GatewayStack", () => {
           },
         },
       ],
+    });
+  });
+
+  describe("its schedules", () => {
+    it("runs each schedule in the gateway's placement, with its own target and the secret, and nothing else of the gateway's", () => {
+      const template = Template.fromStack(build(SCHEDULED, [schedule()]).stack);
+
+      template.hasResourceProperties("AWS::Lambda::Function", {
+        FunctionName: "gateway-schedule-dev-udp-rotate",
+        Timeout: 60,
+        ReservedConcurrentExecutions: 1,
+        Environment: {
+          Variables: {
+            FLEX_SCHEDULE_TARGET: "https://api.udp.example/thirdparty",
+            FLEX_UPSTREAM_SECRET_ARN: {
+              Ref: Match.stringLikeRegexp("^Secret"),
+            },
+          },
+        },
+        VpcConfig: {
+          SubnetIds: {
+            Ref: ssmParameter(template, "/flex/network/dev/private-subnet-ids"),
+          },
+          SecurityGroupIds: [
+            {
+              Ref: ssmParameter(
+                template,
+                "/flex/network/dev/security-group/private-gateway",
+              ),
+            },
+          ],
+        },
+      });
+      template.hasResourceProperties("AWS::Scheduler::Schedule", {
+        Name: "gateway-schedule-dev-udp-rotate",
+        ScheduleExpression: "cron(0 3 * * ? *)",
+      });
+      template.resourceCountIs("AWS::Events::Rule", 0);
+    });
+
+    it("lets a read-write schedule's role read and write the gateway's secret, through the endpoint alone, and the secret admit it", () => {
+      const template = Template.fromStack(build(SCHEDULED, [schedule()]).stack);
+      const secret = `arn:aws:secretsmanager:eu-west-2:${MAIN.account}:secret:gateway-dev-udp-??????`;
+
+      template.hasResourceProperties("AWS::IAM::Role", {
+        RoleName: "gateway-schedule-dev-udp-rotate-execution",
+        Policies: [
+          {
+            PolicyDocument: {
+              Statement: Match.arrayWith([
+                {
+                  Effect: "Allow",
+                  Action: [
+                    "secretsmanager:GetSecretValue",
+                    "secretsmanager:PutSecretValue",
+                  ],
+                  Resource: secret,
+                },
+              ]),
+            },
+          },
+        ],
+      });
+      template.hasResourceProperties("AWS::SecretsManager::ResourcePolicy", {
+        ResourcePolicy: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Condition: {
+                StringNotEquals: {
+                  "aws:PrincipalArn": [
+                    `arn:aws:iam::${MAIN.account}:role/gateway-dev-udp-execution`,
+                    `arn:aws:iam::${MAIN.account}:role/gateway-schedule-dev-udp-rotate-execution`,
+                  ],
+                },
+              },
+            }),
+          ]),
+        },
+      });
+    });
+
+    it("gives a schedule without access no secret, and leaves its role out of the secret's readers", () => {
+      const template = Template.fromStack(
+        build(SCHEDULED, [schedule({ secret: "none" })]).stack,
+      );
+
+      template.hasResourceProperties("AWS::Lambda::Function", {
+        FunctionName: "gateway-schedule-dev-udp-rotate",
+        Environment: {
+          Variables: {
+            FLEX_SCHEDULE_TARGET: "https://api.udp.example/thirdparty",
+          },
+        },
+      });
+      template.hasResourceProperties("AWS::SecretsManager::ResourcePolicy", {
+        ResourcePolicy: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Condition: {
+                StringNotEquals: {
+                  "aws:PrincipalArn": [
+                    `arn:aws:iam::${MAIN.account}:role/gateway-dev-udp-execution`,
+                  ],
+                },
+              },
+            }),
+          ]),
+        },
+      });
+    });
+
+    it("alarms on a missed run only for a schedule that runs every day", () => {
+      const daily = Template.fromStack(build(SCHEDULED, [schedule()]).stack);
+      daily.resourceCountIs("AWS::CloudWatch::Alarm", 2);
+
+      const weekly = Template.fromStack(
+        build(SCHEDULED, [
+          schedule({ schedule: "cron(0 3 ? * 2 *)", daily: false }),
+        ]).stack,
+      );
+      weekly.resourceCountIs("AWS::CloudWatch::Alarm", 1);
+      weekly.hasResourceProperties("AWS::CloudWatch::Alarm", {
+        AlarmName: "gateway-schedule-dev-udp-rotate-failed",
+      });
+    });
+
+    it("refuses a schedule with no entry in config, and an entry for a schedule the gateway doesn't declare", () => {
+      expect(() => build(OWN_SECRET_GATEWAY, [schedule()])).toThrow(
+        "The udp gateway's schedule rotate has no entry in config, to give its target.",
+      );
+      expect(() => build(SCHEDULED, [])).toThrow(
+        "The udp gateway's config has a schedule, rotate, that its configuration doesn't declare.",
+      );
+    });
+
+    it("refuses a schedule that would write an upstream's secret", () => {
+      const upstream: GatewayConfig = {
+        ...UDP,
+        schedules: { rotate: { target: "https://api.udp.example" } },
+      };
+      expect(() => build(upstream, [schedule()])).toThrow(
+        "The udp gateway's schedule rotate may write its secret, which only a secret the gateway's stack creates allows.",
+      );
+      expect(() =>
+        build(upstream, [schedule({ secret: "read" })]),
+      ).not.toThrow();
     });
   });
 });

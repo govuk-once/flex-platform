@@ -171,8 +171,9 @@ for an integration does not mean that integration is implemented.
    (`maxAttempts: 1`).
    - A retry decision needs to know the operation and the deadline. Transport retries don't know
      either, and an attempt count in the policy wouldn't either, which is why the policy has none.
-   - Nothing retries a call today. That includes Lambda: each gateway's function is set never to
-     run an invoke sent as an event a second time.
+   - Nothing retries a call today. That includes Lambda: each gateway's function, and each of its
+     schedules', is set never to run an invoke sent as an event a second time. EventBridge
+     Scheduler is set never to invoke a schedule's function again either.
    - A schedule's write to the gateway's secret keeps the SDK's retries. Each write carries one
      `ClientRequestToken`, so Secrets Manager takes a retry as the same write.
    - The single replay after a refused credential is for a GET only. A 401 or a 403 doesn't show

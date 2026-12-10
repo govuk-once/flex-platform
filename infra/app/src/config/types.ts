@@ -63,6 +63,20 @@ export interface GatewayConfig {
    * upstream that isn't one.
    */
   readonly privateApiArns: readonly string[];
+  /**
+   * Each schedule the gateway's configuration declares, by its name there. Every one codegen
+   * writes in the gateway's manifest has an entry, and nothing else does.
+   */
+  readonly schedules?: Readonly<Record<string, GatewayScheduleConfig>>;
+}
+
+export interface GatewayScheduleConfig {
+  /**
+   * `FLEX_SCHEDULE_TARGET`: where the schedule's script calls, an https URL whose host is in the
+   * gateway's `hostnames`. It may be the same as the gateway's own `target`, and is written again
+   * where it is.
+   */
+  readonly target: string;
 }
 
 /**

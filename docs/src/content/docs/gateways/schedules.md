@@ -33,9 +33,9 @@ A schedule has nothing to do with the gateway's driver or its operations, so a g
 driver may declare one. [What codegen checks](/flex-platform/codegen/checks/#schedules) lists what
 each entry is held to.
 
-Declaring a schedule doesn't run it yet. Codegen checks the entry, and writes and bundles its
-[entry point](/flex-platform/codegen/entry-point/#a-schedules-entry-point), but no stack deploys
-it.
+Codegen checks the entry, and writes and bundles its
+[entry point](/flex-platform/codegen/entry-point/#a-schedules-entry-point). The gateway's stack
+[deploys it](#deploying-a-schedule), given the schedule's target in infra config.
 
 ## A schedule's script
 
@@ -180,3 +180,54 @@ rather than a second version. Nothing holds the secret between the read and the 
 updates at once may each lose the other's change.
 
 A failed read or write is a `GatewayError` with a fixed message, and nothing of the SDK's error.
+
+## Deploying a schedule
+
+The gateway's stack deploys each schedule in the manifest codegen writes. Each needs an entry in
+the gateway's [infra config](/flex-platform/infrastructure/config/), by the same name, giving its
+target:
+
+```ts
+schedules: { rotateCredentials: { target: "https://api.example.gov.uk" } },
+```
+
+The target may be the same address as the gateway's own, written again. Its host must be in the
+gateway's `hostnames`. Synth refuses a schedule with no entry, and an entry for a schedule the
+configuration doesn't declare.
+
+| Resource | Name and settings |
+|---|---|
+| Function | `gateway-schedule-<environment>-<id>-<name>`. The schedule's bundle alone, on Node.js 26 on arm64, with 1024 MB, as a gateway's, and the schedule's timeout. One run at a time. In the gateway's placement: its subnets and its security group. No version and no alias. |
+| Schedule | An EventBridge Scheduler schedule of the same name, on the expression, in UTC, with no flexible window. It invokes the function as `gateway-schedule-<environment>-<id>-<name>-scheduler`, which may invoke that function alone. |
+| Role | `gateway-schedule-<environment>-<id>-<name>-execution`. It may write its own log group, and use the secret as the entry grants. |
+| Log group | `/flex/gateway/<environment>/<id>/schedule/<name>`, a `PlatformLogGroup`. |
+| Failed-run alarm | `…-failed`: one failed run in a day. |
+| Missed-run alarm | `…-missed`: a day with no run, for a schedule whose manifest entry says it runs every day. |
+
+The names start `gateway-schedule-`, outside the prefix every domain may invoke and the network's
+endpoints let through as a gateway's. See [the endpoints](/flex-platform/infrastructure/network/#endpoints).
+
+The function's variables are `FLEX_SCHEDULE_TARGET`, from config, and `FLEX_UPSTREAM_SECRET_ARN`
+where the entry grants access. It isn't given the gateway's `FLEX_UPSTREAM_TARGET` or any of the
+caller token's variables.
+
+A failed run isn't run again, by Lambda or by Scheduler: a script may have changed an upstream's
+credentials before it failed, and the next scheduled run is the one that sees how things stand.
+An event Lambda hasn't started within 60 seconds is dropped. Neither alarm has actions yet.
+
+| `secret` | What the role may do with the gateway's secret |
+|---|---|
+| Left out | Nothing. |
+| `"read"` | Read it, through the network's `secretsmanager` endpoint alone. For an upstream's secret, decrypt it as the gateway may. |
+| `"read-write"` | Read and write it, through the endpoint alone. Synth refuses this unless the gateway's stack creates the secret: an upstream's secret is the upstream's to change. |
+
+A schedule with access is one of the secret's readers, which the secret's own policy names. See
+[the secret](/flex-platform/reference/environment/#the-lambda-function).
+
+Each function reserves one concurrent execution, so each schedule takes one from the account's
+limit, which must leave 100 unreserved.
+
+Removing a schedule keeps its log group, as every `PlatformLogGroup` is kept. Give a schedule a new
+name rather than reusing one that was removed. Renaming a schedule makes a new function, role,
+schedule and log group.
+

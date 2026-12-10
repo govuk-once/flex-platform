@@ -94,10 +94,11 @@ The stack creates a secret, `gateway-<environment>-<id>`, with no value, for a p
 stack keeps the secret if the stack is deleted. Whatever any other policy allows, the secret's
 resource policy refuses:
 
-- every reader but the gateway's role;
+- every reader but the gateway's role and the roles of its schedules that have access;
 - every read that doesn't come through the network's `secretsmanager` endpoint.
 
-Rotation of this secret is planned.
+A [schedule](/flex-platform/gateways/schedules/) with `"read-write"` access may write this
+secret, and only one the stack creates.
 
 ### Starting up
 
@@ -117,7 +118,9 @@ envelope. A secret that turns out invalid on a read after startup fails the affe
 ## A schedule's function
 
 A schedule's handler reads its own variables as the function starts, plus `AWS_REGION`, which
-Lambda sets. See [a run](/flex-platform/gateways/schedules/#a-run).
+Lambda sets. Its gateway's stack sets them from config. See
+[a run](/flex-platform/gateways/schedules/#a-run) and
+[deploying a schedule](/flex-platform/gateways/schedules/#deploying-a-schedule).
 
 | Variable | Required | Purpose |
 |---|---|---|

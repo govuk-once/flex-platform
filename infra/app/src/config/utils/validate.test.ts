@@ -822,6 +822,44 @@ describe("validateStages", () => {
       );
     });
 
+    describe("schedules", () => {
+      const withSchedule = (target: string, name = "rotate") =>
+        withGateways([{ ...UDP, schedules: { [name]: { target } } }]);
+
+      it("accepts a schedule whose target is https, at one of the gateway's hostnames", () => {
+        const [host] = UDP.hostnames;
+        expect(() =>
+          validateStages([
+            withSchedule(`https://${host}/thirdparty-access/v1`),
+          ]),
+        ).not.toThrow();
+      });
+
+      it("refuses a schedule name the gateway's configuration couldn't have", () => {
+        const [host] = UDP.hostnames;
+        expect(() =>
+          validateStages([withSchedule(`https://${host}`, "rotate-key")]),
+        ).toThrow(
+          'udp gateway rotate-key schedule: The schedule name "rotate-key" must be',
+        );
+      });
+
+      it.each([
+        ["not a URL", "api.udp.example", "is not a URL"],
+        ["http", `http://${UDP.hostnames[0]}`, "is not https"],
+        [
+          "at a host the gateway doesn't name",
+          "https://elsewhere.example",
+          "its target's host, elsewhere.example, is not in the gateway's hostnames",
+        ],
+      ])("refuses a target that is %s", (_label, target, message) => {
+        expect(() => validateStages([withSchedule(target)])).toThrow(
+          `udp gateway rotate schedule: its target`,
+        );
+        expect(() => validateStages([withSchedule(target)])).toThrow(message);
+      });
+    });
+
     it("refuses a gateway that names no hostname", () => {
       expect(() =>
         validateStages([withGateways([{ ...UDP, hostnames: [] }])]),
