@@ -59,7 +59,9 @@ jobs:
       - name: Plan the waves
         id: waves
         working-directory: infra/app
-        run: pnpm exec tsx bin/deploy-waves.ts cdk.out "$GITHUB_OUTPUT"
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: pnpm exec tsx bin/deploy-waves.ts "$STAGE" cdk.out "$GITHUB_OUTPUT"
 
       - name: Upload the cloud assembly
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -73,9 +75,12 @@ jobs:
   # wave after its last dependency, so a wave with stacks follows one with stacks, and the default
   # of skipping a job whose needs were skipped is right. fail-fast is off so that an account that
   # fails doesn't stop another's deploy midway. Any failure stops the next wave.
+  #
+  # A wave's name takes the account from the matrix. Without that, GitHub adds every matrix value
+  # to it, the stacks included.
 
   wave1:
-    name: Wave 1
+    name: Wave 1 (${{ matrix.account }})
     needs: plan
     if: needs.plan.outputs.wave1 != '[]'
     strategy:
@@ -90,10 +95,11 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
+      name: ${{ matrix.name }}
       stacks: ${{ matrix.stacks }}
 
   wave2:
-    name: Wave 2
+    name: Wave 2 (${{ matrix.account }})
     needs: [plan, wave1]
     if: needs.plan.outputs.wave2 != '[]'
     strategy:
@@ -108,10 +114,11 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
+      name: ${{ matrix.name }}
       stacks: ${{ matrix.stacks }}
 
   wave3:
-    name: Wave 3
+    name: Wave 3 (${{ matrix.account }})
     needs: [plan, wave2]
     if: needs.plan.outputs.wave3 != '[]'
     strategy:
@@ -126,10 +133,11 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
+      name: ${{ matrix.name }}
       stacks: ${{ matrix.stacks }}
 
   wave4:
-    name: Wave 4
+    name: Wave 4 (${{ matrix.account }})
     needs: [plan, wave3]
     if: needs.plan.outputs.wave4 != '[]'
     strategy:
@@ -144,4 +152,5 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
+      name: ${{ matrix.name }}
       stacks: ${{ matrix.stacks }}

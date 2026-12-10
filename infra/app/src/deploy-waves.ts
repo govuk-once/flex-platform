@@ -1,6 +1,7 @@
 import { heldValue } from "@repo/utils/held-value";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 
+import type { StageConfig } from "./config/types.ts";
 import type { StackInventory } from "./inventory.ts";
 
 /**
@@ -8,6 +9,30 @@ import type { StackInventory } from "./inventory.ts";
  * its plan, before anything deploys, and a test holds every committed stage to it.
  */
 export const DEPLOY_WAVES = 4;
+
+/**
+ * The most characters an account's name has: about what a run's page shows of a job's name. A test
+ * holds every committed stage to it.
+ */
+export const ACCOUNT_NAME_LENGTH = 30;
+
+/**
+ * What a deploy calls each of a stage's accounts, by account ID. The account's job is named it,
+ * because the stacks a job deploys are too long to read in a run's list of jobs.
+ */
+export function accountNames(stage: StageConfig): Map<string, string> {
+  const names = new Map([[stage.shared.account, "shared"]]);
+  for (const environment of stage.environments) {
+    names.set(environment.frontdoor.account, `frontdoor-${environment.name}`);
+    for (const domainAccount of environment.domainAccounts) {
+      names.set(
+        domainAccount.account,
+        `${environment.name}-${domainAccount.name}`,
+      );
+    }
+  }
+  return names;
+}
 
 /** One account's stacks in one wave, which one job deploys as that account's role. */
 export interface AccountDeploy {
@@ -69,4 +94,25 @@ export function deployWaves(
       ([account, accountStacks]) => ({ account, stacks: accountStacks }),
     ),
   );
+}
+
+/**
+ * A stage's plan as the deploy workflow reads it: a line `wave<n>=<json>` for each of its wave
+ * jobs, which takes the list as its matrix. Each entry is an account, its name and its stacks,
+ * space-separated as `cdk deploy` takes them. A wave with nothing in it is an empty list.
+ */
+export function waveOutputs(
+  stage: StageConfig,
+  stacks: readonly PlannedStack[],
+): string {
+  const names = accountNames(stage);
+  const waves = deployWaves(stacks);
+  return Array.from({ length: DEPLOY_WAVES }, (_, index) => {
+    const wave = (waves[index] ?? []).map((deploy) => ({
+      account: deploy.account,
+      name: heldValue(names, deploy.account),
+      stacks: deploy.stacks.join(" "),
+    }));
+    return `wave${String(index + 1)}=${JSON.stringify(wave)}\n`;
+  }).join("");
 }

@@ -4,9 +4,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-import { FIXTURE_STAGES, synthesizedStage } from "../test/helpers.ts";
+import { STAGES } from "../src/config/stages.ts";
+import { waveOutputs } from "../src/deploy-waves.ts";
+import { inventory } from "../src/inventory.ts";
+import { synthesizedStage } from "../test/helpers.ts";
 
 const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli");
 const PACKAGE_DIR = new URL("..", import.meta.url).pathname;
@@ -27,49 +30,30 @@ function run(
 }
 
 describe("bin/deploy-waves.ts", () => {
-  // The deploy workflow reads these lines as job outputs, and each wave's job takes its matrix
-  // from one.
-  it("writes each wave as a GitHub output, its stacks space-separated", async () => {
-    const [dev] = FIXTURE_STAGES;
+  // The script names a stage in config, so it runs on a committed one. What the plan holds is
+  // waveOutputs' to test.
+  it("appends the plan of the stage it is given to the output file", async () => {
+    const [stage] = STAGES;
+    assert(stage !== undefined);
+    const assembly = synthesizedStage(stage);
     const output = join(mkdtempSync(join(tmpdir(), "deploy-waves-")), "output");
 
-    const result = await run([synthesizedStage(dev).directory, output]);
+    const result = await run([stage.name, assembly.directory, output]);
 
     expect(result).toEqual({ failed: false, stderr: "" });
     expect(readFileSync(output, "utf8")).toBe(
-      [
-        `wave1=${JSON.stringify([
-          {
-            account: "100000000001",
-            stacks: "shared-flow-logs shared-identity shared-release",
-          },
-          {
-            account: "100000000002",
-            stacks:
-              "frontdoor-sandbox-caller-token-keys frontdoor-sandbox-edge-logs-eu-west-2 frontdoor-sandbox-sealing-keys",
-          },
-          { account: "100000000003", stacks: "domainaccount-sandbox-main" },
-        ])}`,
-        `wave2=${JSON.stringify([
-          { account: "100000000001", stacks: "shared-management" },
-          { account: "100000000003", stacks: "network-sandbox-main" },
-        ])}`,
-        `wave3=${JSON.stringify([
-          {
-            account: "100000000003",
-            stacks:
-              "domain-sandbox-domain-a domain-sandbox-domain-b gateway-sandbox-main-udp",
-          },
-        ])}`,
-        `wave4=${JSON.stringify([
-          { account: "100000000002", stacks: "frontdoor-sandbox" },
-        ])}`,
-        "",
-      ].join("\n"),
+      waveOutputs(stage, inventory(assembly)),
     );
   });
 
-  it("refuses to run without both arguments", async () => {
+  it("refuses a stage config does not have", async () => {
+    const result = await run(["no-such-stage", "cdk.out", "output"]);
+
+    expect(result.failed).toBe(true);
+    expect(result.stderr).toContain('Unknown stage "no-such-stage"');
+  });
+
+  it("refuses to run without its arguments", async () => {
     const result = await run([]);
 
     expect(result.failed).toBe(true);

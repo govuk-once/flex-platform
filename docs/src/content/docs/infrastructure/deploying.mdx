@@ -40,7 +40,9 @@ A deploy (`.github/workflows/_deploy.yml`) synthesizes the stage once. It then d
 assembly in waves. A stack goes in the wave after the last stack it depends on, so the order comes
 from the dependencies the app records. `infra/app/bin/deploy-waves.ts` works it out.
 
-Each wave runs one job per account, in parallel. Each job deploys only its own account's stacks,
+Each wave runs one job per account, in parallel. A job is named after its account: `shared`,
+`frontdoor-<environment>`, or `<environment>-<account>` for a domain account. Its wave carries the
+account ID, as in `Wave 1 (553915472156)`. Each job deploys only its own account's stacks,
 as that account's role, with `cdk deploy --exclusively`. Without `--exclusively`, `cdk deploy`
 also deploys a stack's dependencies, including those in another account, which the role can't
 reach. A wave starts once every job in the wave before it has succeeded.
