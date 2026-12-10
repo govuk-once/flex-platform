@@ -1,0 +1,17 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "serviceId": "mock-dvla-0001",
+      "serviceName": "dvla"
+    }
+  },
+  "cases": [
+    {
+      "when": {
+        "requiredService": "mock-not-linked"
+      },
+      "error": "NOT_FOUND"
+    }
+  ]
+}

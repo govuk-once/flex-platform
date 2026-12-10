@@ -19,7 +19,7 @@ export type {
   SecureClaim,
   SecureClaims,
 } from "./envelope.ts";
-export { SECURE_CLAIMS } from "./envelope.ts";
+export { isSecureClaim, SECURE_CLAIMS } from "./envelope.ts";
 export type { ErrorCode, ErrorRuling, SignalRuling } from "./errors.ts";
 export { ERROR_CODES } from "./errors.ts";
 export {

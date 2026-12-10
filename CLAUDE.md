@@ -40,6 +40,7 @@ A link on the site such as `/flex-platform/gateways/overview/#a-request` is the 
 | Deriving schemas, from a description or the configuration | `drivers/contract.md`, `codegen/checks.md` |
 | Compatibility between versions | `gateways/compatibility.md` |
 | Envelopes, `meta`, error codes, health | `gateways/responses.md` |
+| A gateway's mock, its fixtures and `pnpm fixtures` | `gateways/fixtures.md` |
 | Codegen output, checks, entry point, bundle, contract | `codegen/` |
 | The driver contract, and writing a driver | `drivers/contract.md`, `drivers/writing-a-driver.mdx` |
 | The openapi-rest driver | `drivers/openapi-rest/` |

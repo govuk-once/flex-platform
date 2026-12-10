@@ -13,6 +13,9 @@
     "schemas": {
       "cache": false
     },
+    "fixtures": {
+      "cache": false
+    },
     // Workspace packages export their TypeScript sources, so a package's checks read its
     // dependencies' files, which Turborepo leaves out of a task's hash unless the task depends
     // on them. This task does nothing and has no script; depending on it puts every workspace

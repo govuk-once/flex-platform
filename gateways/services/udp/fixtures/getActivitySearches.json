@@ -1,0 +1,21 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "data": {
+        "searches": {
+          "selectedSearches": [
+            {
+              "term": "renew passport",
+              "timestamp": "2026-11-30T09:15:00Z"
+            },
+            {
+              "term": "council tax",
+              "timestamp": "2026-11-28T17:42:00Z"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

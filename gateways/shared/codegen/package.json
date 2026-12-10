@@ -8,6 +8,7 @@
   },
   "bin": {
     "gateway-codegen": "./bin/gateway-codegen.js",
+    "gateway-fixtures": "./bin/gateway-fixtures.js",
     "gateway-schemas": "./bin/gateway-schemas.js"
   },
   "scripts": {
@@ -19,10 +20,12 @@
     "@govuk-once/flex-gateway-client": "workspace:*",
     "@repo/gateway-config": "workspace:*",
     "@repo/gateway-core": "workspace:*",
+    "@repo/gateway-mock": "workspace:*",
     "@repo/utils": "workspace:*",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
+    "json-schema-faker": "0.6.4",
     "prettier": "3.10.1",
     "rolldown": "1.3.4",
     "rolldown-plugin-dts": "0.30.2",

@@ -2,6 +2,7 @@ import type {
   DriverContext,
   DriverLogFields,
   DriverLogger,
+  SecureClaims,
 } from "@repo/gateway-core";
 import { isScalar } from "@repo/utils/is-scalar";
 
@@ -63,10 +64,12 @@ export function driverLogger(sink: DriverLogSink): DriverLogger {
 export function createDriverContext(
   policy: ResolvedPolicy,
   deadline: DeadlineProvider,
+  caller: SecureClaims,
   reported: ReportedMeta = new Map(),
   log: DriverLogSink = SILENT,
 ): DriverContext {
   return {
+    caller,
     log: driverLogger(log),
     meta(name: string, value: unknown): void {
       reported.set(name, value);

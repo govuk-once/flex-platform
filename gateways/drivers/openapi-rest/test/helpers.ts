@@ -61,6 +61,11 @@ export function passthroughContext(): DriverContext & {
       });
     };
   const ctx = {
+    caller: {
+      pairwiseId: "mock-pairwise-id",
+      service: "app",
+      pushId: "mock-push-id",
+    },
     attempts: 0,
     reported: new Map<string, unknown>(),
     logged,

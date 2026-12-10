@@ -22,6 +22,7 @@ gateways/services/example/
   config/          optional: schemas and constants the configuration imports
   schedules/       optional: each schedule's script, one module a schedule
   schemas/         written by gateway-schemas
+  fixtures/        what the mock answers, one file for each operation
 ```
 
 See [Schedules](/flex-platform/gateways/schedules/#where-a-script-lives) for `schedules/`.
@@ -35,12 +36,14 @@ See [Schedules](/flex-platform/gateways/schedules/#where-a-script-lives) for `sc
   "scripts": {
     "codegen": "gateway-codegen",
     "schemas": "gateway-schemas",
+    "fixtures": "gateway-fixtures",
     "lint": "eslint gateway.config.ts config/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@repo/gateway-config": "workspace:*",
     "@repo/gateway-driver-openapi-rest": "workspace:*",
+    "@repo/gateway-mock": "workspace:*",
     "@repo/gateway-runtime": "workspace:*"
   },
   "devDependencies": {
@@ -53,7 +56,9 @@ See [Schedules](/flex-platform/gateways/schedules/#where-a-script-lives) for `sc
 }
 ```
 
-`pnpm codegen` and `pnpm schemas` run the `codegen` and `schemas` scripts across the workspace.
+`pnpm codegen`, `pnpm schemas` and `pnpm fixtures` run those scripts across the workspace. The
+mock's entry point imports `@repo/gateway-mock` from the gateway's package, as the gateway's own
+imports `@repo/gateway-runtime`.
 Pin `eslint` at the same version as the rest of the workspace.
 
 ```json title="tsconfig.json"
@@ -116,17 +121,27 @@ prints notes for a reviewer to read, such as:
 
 Read the file before you commit it. It is the contract that callers will compile against.
 
-## 4. Generate
+## 4. Write the fixtures
+
+```bash
+pnpm --filter @repo/gateway-service-example fixtures
+```
+
+This writes a fixture for each operation in `fixtures/`, with generated data. Edit the data into
+what the upstream would answer, and add the cases callers need. See
+[Fixtures and the mock](/flex-platform/gateways/fixtures/).
+
+## 5. Generate
 
 ```bash
 pnpm --filter @repo/gateway-service-example codegen
 ```
 
-This checks the configuration against the schemas and writes `.gen/`. It checks in stages. It
+This checks the configuration and the fixtures against the schemas and writes `.gen/`. It checks in stages. It
 lists every problem that the first failing stage finds, so fixing those can uncover more. Run it
 until it passes. See [What codegen checks](/flex-platform/codegen/checks/).
 
-## 5. Prepare for deployment
+## 6. Prepare for deployment
 
 The gateway deploys as a Lambda function named `gateway-<environment>-<id>`.
 `gatewayFunctionName` in `@repo/gateway-core` builds the name. The function has one alias, `live`,
@@ -157,3 +172,6 @@ client typed by it.
 To follow the upstream, point `spec` at its newer release and run `schemas` again. If the change
 is safe for callers, the command writes `0002.json`. If it is not, the command fails and lists
 every break. Never edit a merged version. CI refuses the change.
+
+A new version that adds an operation needs a fixture for it. Run `fixtures` again: it writes only
+the operations that have none.

@@ -19,6 +19,8 @@ reports what that stage found. So fixing one stage's problems can uncover the ne
    [driver's](#driver-checks).
 5. It checks that each schedule runs [its own script](#a-schedules-script).
 6. It compares the latest version with [what the driver derives](#what-the-driver-derives).
+7. It checks the fixtures against the latest schemas. See
+   [what codegen checks](/flex-platform/gateways/fixtures/#what-codegen-checks) in the fixtures.
 
 Codegen deletes `.gen/` and writes it again only once every stage has passed. A failure while
 writing, such as [two types that need one name](#while-writing), fails the command. It leaves an
