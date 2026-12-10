@@ -28,6 +28,7 @@ const RESERVED_FIELDS: ReadonlySet<string> = new Set([
   "lambdaRequestId",
   "xrayTraceId",
   "route",
+  "callId",
   "telemetry",
 ]);
 
@@ -183,7 +184,7 @@ export function createLogger(
  * What ties a request's lines to the rest of the platform's. `traceId` is the Frontdoor's, sent as
  * `x-correlation-id`. `frontdoorRequestId` is CloudFront's ID for the request, which a gateway logs
  * for each call made with the request's caller token. `apiRequestId` is API Gateway's ID for the
- * request, the `requestId` on its access log, which holds `xrayTraceId` too. `lambdaRequestId` is
+ * request, which the API's access log holds too, with `xrayTraceId`. `lambdaRequestId` is
  * on Lambda's own lines.
  */
 export interface RequestIds {

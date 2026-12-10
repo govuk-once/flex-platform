@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { ErrorCode } from "@repo/gateway-core";
+
 // What the client sends on its caller's behalf, for the whole of the caller's own invocation. The
 // SDK runs a domain's handler inside withCallerContext, and every call made from it, however many
 // awaits deep, carries the context. A call made outside one is a bug in the caller, and is refused
@@ -28,6 +30,35 @@ export interface CallerContext {
    * them invokes its mock instead. Only a test user's token can choose one.
    */
   readonly mockGateways?: readonly string[];
+  readonly traceId?: string;
+  /** If it throws, the call's result is unchanged. */
+  readonly onCallSettled?: (call: SettledCall) => void;
+}
+
+export type InvocationFailure =
+  /** The call ended before Lambda answered: refused, throttled or unreachable. */
+  | "invoke_failed"
+  /** The function failed rather than answering, as it does when it times out. */
+  | "function_error"
+  /** The function answered with something that is not a response envelope. */
+  | "invalid_response"
+  /** The caller's signal stopped the wait. */
+  | "aborted"
+  /** The caller's deadline passed: the call was abandoned, or not sent. */
+  | "timed_out";
+
+export type CallResult =
+  | { readonly outcome: string }
+  | { readonly code: ErrorCode }
+  | { readonly reason: InvocationFailure };
+
+export interface SettledCall {
+  readonly gateway: string;
+  readonly operation: string;
+  readonly callId: string;
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly result: CallResult;
 }
 
 const storage = new AsyncLocalStorage<CallerContext>();

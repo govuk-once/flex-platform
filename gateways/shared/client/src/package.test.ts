@@ -43,6 +43,7 @@ describe("the published package", () => {
       "@aws-sdk/client-lambda",
     ]);
     expect(imported(await read("index.d.ts"))).toEqual([
+      "./context.js",
       "@aws-sdk/client-lambda",
     ]);
   });
@@ -50,7 +51,8 @@ describe("the published package", () => {
   it("holds one caller context, which both entries share", async () => {
     expect(imported(await read("caller.js"))).toEqual(["./context.js"]);
     expect(imported(await read("context.js"))).toEqual(["node:async_hooks"]);
-    expect(imported(await read("caller.d.ts"))).toEqual([]);
+    expect(imported(await read("caller.d.ts"))).toEqual(["./context.js"]);
+    expect(imported(await read("context.d.ts"))).toEqual([]);
   });
 
   it("has a manifest of its own, with no dependencies", async () => {
@@ -70,6 +72,7 @@ describe("the published package", () => {
       files: [
         "caller.d.ts",
         "caller.js",
+        "context.d.ts",
         "context.js",
         "index.d.ts",
         "index.js",

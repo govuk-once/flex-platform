@@ -2,19 +2,23 @@
 // The caller gets back what the gateway answered, an error envelope included. Anything that
 // stops it answering is a GatewayInvocationError instead.
 
-import {
-  InvokeCommand,
-  LambdaClient,
-  type LambdaClientConfig,
-} from "@aws-sdk/client-lambda";
+import type { LambdaClientConfig } from "@aws-sdk/client-lambda";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import type { EnvelopeResponse } from "@repo/gateway-core";
 import {
   assertGatewayId,
-  type EnvelopeResponse,
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayMockFunctionName,
 } from "@repo/gateway-core";
+import { isTraceId } from "@repo/utils/is-trace-id";
 
+import type {
+  CallerContext,
+  CallResult,
+  InvocationFailure,
+  SettledCall,
+} from "./context.ts";
 import { currentCallerContext } from "./context.ts";
 import { parseResponse } from "./response.ts";
 
@@ -56,22 +60,16 @@ export type GatewayClient<TOperations extends ContractOperations<TOperations>> =
     ) => Promise<TOperations[TName]["response"]>;
   };
 
-export type InvocationFailure =
-  /** The call ended before Lambda answered: refused, throttled or unreachable. */
-  | "invoke_failed"
-  /** The function failed rather than answering, as it does when it times out. */
-  | "function_error"
-  /** The function answered with something that is not a response envelope. */
-  | "invalid_response"
-  /** The caller's signal stopped the wait. */
-  | "aborted"
-  /** The caller's deadline passed: the call was abandoned, or not sent. */
-  | "timed_out";
-
 /** The call a `GatewayInvocationError` was thrown for. */
 interface InvocationCall {
   readonly gateway: string;
   readonly operation: string;
+}
+
+interface InvokeOptions {
+  readonly caller: CallerContext;
+  readonly callId: string;
+  readonly callOptions: CallOptions;
 }
 
 /**
@@ -140,6 +138,58 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
       caller.mockGateways?.includes(gatewayId) === true
         ? names.mock
         : names.gateway;
+
+    // Before the call starts, so an input that can't be serialised throws without settling a call.
+    const payload = new TextEncoder().encode(
+      JSON.stringify({ operation, input, secure: caller.secure }),
+    );
+
+    const callId = crypto.randomUUID();
+
+    const startedAt = Date.now();
+    const started = performance.now();
+
+    const settleCall = (result: CallResult) => {
+      notifyCallSettled(caller, {
+        ...invocation,
+        callId,
+        startedAt,
+        durationMs: performance.now() - started,
+        result,
+      });
+    };
+
+    let response: EnvelopeResponse;
+
+    try {
+      response = await invokeGateway(name, invocation, payload, {
+        caller,
+        callId,
+        callOptions,
+      });
+    } catch (error) {
+      if (error instanceof GatewayInvocationError) {
+        settleCall({ reason: error.reason });
+      }
+
+      throw error;
+    }
+
+    settleCall(
+      response.ok
+        ? { outcome: response.outcome }
+        : { code: response.error.code },
+    );
+
+    return response;
+  }
+
+  async function invokeGateway(
+    name: string,
+    invocation: InvocationCall,
+    payload: Uint8Array,
+    { caller, callId, callOptions }: InvokeOptions,
+  ): Promise<EnvelopeResponse> {
     const remaining = caller.deadline - Date.now();
     if (remaining <= 0) {
       throw new GatewayInvocationError(
@@ -152,13 +202,9 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
     const command = new InvokeCommand({
       FunctionName: name,
       InvocationType: "RequestResponse",
-      Payload: new TextEncoder().encode(
-        JSON.stringify({
-          operation,
-          input,
-          secure: caller.secure,
-        }),
-      ),
+      // Outside the envelope, so its schemas don't change.
+      ClientContext: encodeClientContext(caller, callId),
+      Payload: payload,
     });
 
     let output;
@@ -248,4 +294,30 @@ function invokeError(
     `The gateway could not be invoked: ${name}`,
     invocation,
   );
+}
+
+function encodeClientContext(
+  { traceId }: CallerContext,
+  callId: string,
+): string {
+  const custom =
+    traceId !== undefined && isTraceId(traceId)
+      ? { traceId, callId }
+      : { callId };
+
+  return Buffer.from(JSON.stringify({ custom })).toString("base64");
+}
+
+function notifyCallSettled(
+  { onCallSettled }: CallerContext,
+  call: SettledCall,
+): void {
+  try {
+    const returned: unknown = onCallSettled?.(call);
+
+    // An async callback that rejects would otherwise be an unhandled rejection, ending the process.
+    if (returned instanceof Promise) void returned.catch(() => undefined);
+  } catch {
+    // The call's result is unchanged.
+  }
 }
