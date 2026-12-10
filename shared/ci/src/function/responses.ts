@@ -1,4 +1,4 @@
-import type { ReleaseRecord } from "@repo/shared-release";
+import type { ReleaseRecord, ScanStatus } from "@repo/shared-release";
 
 import type { SignedUpload } from "./sign-upload.ts";
 import type { FunctionUrlResult } from "./types.ts";
@@ -84,10 +84,12 @@ export function releaseQueued(
   return json(202, traceId, release);
 }
 
-// How a release went, as the table has it now, which changes until it is final.
+// How a release went, as the table has it now, which changes until it is final. The scan is what
+// the bundle's tag says now, which the table doesn't hold.
 export function releaseStatus(
   traceId: string,
   record: ReleaseRecord,
+  scanStatus: ScanStatus | undefined,
 ): FunctionUrlResult {
   return json(
     200,
@@ -109,6 +111,7 @@ export function releaseStatus(
       }),
       ...(record.created !== undefined && { created: record.created }),
       ...(record.moved !== undefined && { moved: record.moved }),
+      ...(scanStatus !== undefined && { scanStatus }),
       ...(record.runId !== undefined && { runId: record.runId }),
       ...(record.commit !== undefined && { commit: record.commit }),
     },

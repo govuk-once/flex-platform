@@ -2,35 +2,25 @@ import { platformFunction } from "@repo/infra-constructs";
 import type { DeadLetterConfig } from "@repo/shared-release";
 import { buildDeadLetterWorker } from "@repo/shared-release/build";
 import { Duration, Stack } from "aws-cdk-lib";
-import {
-  Alarm,
-  ComparisonOperator,
-  TreatMissingData,
-} from "aws-cdk-lib/aws-cloudwatch";
+import type { Alarm } from "aws-cdk-lib/aws-cloudwatch";
 import type { Role } from "aws-cdk-lib/aws-iam";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { Function as LambdaFunction } from "aws-cdk-lib/aws-lambda";
 import { EventSourceMapping } from "aws-cdk-lib/aws-lambda";
-import {
-  FilterPattern,
-  type ILogGroup,
-  MetricFilter,
-} from "aws-cdk-lib/aws-logs";
+import { FilterPattern, type ILogGroup } from "aws-cdk-lib/aws-logs";
 import type { Queue } from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 
+import { logLineAlarm } from "./log-line-alarm.ts";
 import {
   RELEASE_DEAD_LETTER_WORKER_LOG_GROUP_NAME,
   RELEASE_DEAD_LETTER_WORKER_NAME,
-  RELEASE_METRIC_NAMESPACE,
 } from "./names.ts";
 import { RELEASE_WORKER_ACTIONS } from "./release-table.ts";
 import { QUEUE_READER_ACTIONS } from "./release-worker.ts";
 
 /** How long the dead-letter worker may take over one message: one read and one write. */
 export const DEAD_LETTER_WORKER_TIMEOUT = Duration.seconds(30);
-
-const ALARM_PERIOD = Duration.minutes(5);
 
 export interface ReleaseDeadLetterWorkerProps {
   /** The release queue's dead-letter queue, which the worker reads. */
@@ -141,26 +131,11 @@ export class ReleaseDeadLetterWorker extends Construct {
     logGroup: ILogGroup,
     alarm: { id: string; event: string; name: string; description: string },
   ): Alarm {
-    const filter = new MetricFilter(this, `${alarm.id}Metric`, {
-      logGroup,
-      filterPattern: FilterPattern.stringValue(
-        "$.telemetry.event",
-        "=",
-        alarm.event,
-      ),
-      metricNamespace: RELEASE_METRIC_NAMESPACE,
-      metricName: alarm.name,
-      metricValue: "1",
-    });
-    return new Alarm(this, alarm.id, {
-      alarmName: alarm.name,
-      alarmDescription: `${alarm.description} See the hosting page of the platform's docs, "When a release is abandoned".`,
-      metric: filter.metric({ statistic: "Sum", period: ALARM_PERIOD }),
-      threshold: 1,
-      comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-      evaluationPeriods: 1,
-      // The filter publishes nothing for a period with no such line.
-      treatMissingData: TreatMissingData.NOT_BREACHING,
+    return logLineAlarm(this, logGroup, {
+      id: alarm.id,
+      pattern: FilterPattern.stringValue("$.telemetry.event", "=", alarm.event),
+      name: alarm.name,
+      description: `${alarm.description} See the hosting page of the platform's docs, "When a release is abandoned".`,
     });
   }
 }

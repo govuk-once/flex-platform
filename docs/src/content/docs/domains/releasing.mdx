@@ -95,7 +95,9 @@ The step, in order:
 2. **[Asks for its release](#releasing-a-bundle).** It does this for a bundle that was already
    there too, because its last release may have failed.
 3. **[Asks how the release went](#how-a-release-went),** every five seconds, until it is
-   `released`.
+   `released`. While it waits, it prints where the release is each time that changes, such as
+   `The platform is releasing it, at step check-scan`. So a step that takes minutes, such as a
+   bundle's scan, shows in the job's log as that step.
 
 A token lasts minutes, and a release can take longer. So the step uses the job's token again for
 each request until the token's last minute, and then asks GitHub for another.
@@ -222,6 +224,11 @@ request. It covers three headers, and S3 refuses an upload that differs in any o
   S3 answers with a 412, and a pipeline takes that as done. The key is the bundle's hash, so what
   is there is the same bundle.
 
+S3 refuses, with a 403, an upload that brings tags of its own in `x-amz-tagging`.
+
+The platform [scans each bundle for malware](/flex-platform/domains/release-pipeline/#the-scan)
+once it is uploaded. The upload doesn't wait for the scan. The release does.
+
 ## Releasing a bundle
 
 Once its bundle is uploaded, the pipeline asks for its release by its version:
@@ -258,6 +265,9 @@ Otherwise, the API:
 }
 ```
 
+The API finds a bundle whether or not its scan has finished, so a pipeline asks for the release as
+soon as the upload is done.
+
 The release is queued, not done. Each request is a release of its own. Asking again for the
 version already on `live` publishes no new function version and leaves `live` where it is, unless
 the configuration the platform sets has changed. If the queue refuses the message, the API records
@@ -291,16 +301,26 @@ answers 200, with `cache-control: no-store`, because the record changes as the r
   "functionVersion": "3",
   "created": false,
   "moved": true,
+  "scanStatus": "NO_THREATS_FOUND",
   "runId": "<GitHub's ID for the run>",
   "commit": "<the commit>"
 }
 ```
 
-`status` is one of the statuses [below](#what-each-status-means). A release that stopped has
+`status` is one of the statuses [below](#what-each-status-means). A release that is `releasing`
+has `step`, the [step](/flex-platform/domains/release-pipeline/#what-a-release-does) its attempt
+is on. A release that stopped has
 `step` and `reason` in place of `functionVersion`, `created` and `moved`. For example, a release
 [`live` is ahead of](/flex-platform/domains/release-pipeline/#the-order-of-releases) has `check-order` and `superseded`. `runId` and
-`commit` are there if the token that asked held them. A pipeline waits for `released`, `refused`
-or `abandoned`, and asks again until then.
+`commit` are there if the token that asked held them. A pipeline waits for `released`, `refused` or
+`abandoned`, and asks again until then.
+
+`scanStatus` is what the [malware scan](/flex-platform/domains/release-pipeline/#the-scan) tagged
+the release's bundle. The release table doesn't hold it: the API reads the bundle's tag as it
+answers. So it is there once the scan has tagged the bundle, whatever the release's status, and it
+is what the tag says now. An answer leaves it out for a bundle with no tag yet, and for a tag whose
+value GuardDuty doesn't give. If the tag can't be read, the API answers 500 instead, and the
+pipeline asks again.
 
 The API answers in any environment, publishing or not, because every release is recorded. It
 answers with a 404, `Not found`, for an ID that isn't a release ID, or that names no release the
@@ -324,6 +344,26 @@ versions, which the API can't read.
 still record `released` over it, because Lambda says what is live. `abandoned` can change too,
 because the worker still runs a release its queue gives it. See
 [the dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker).
+
+### When the scan stops a release
+
+A release waits for its bundle's scan before anything is made from the bundle, for as long as its
+attempt has. A release the scan stops has the step `check-scan`, and one of these reasons:
+
+| `status` | `reason` | `scanStatus` | Means |
+|---|---|---|---|
+| `failed` | `scan-pending` | None, until the scan finishes | The scan hadn't finished when the attempt's time ended. The release is tried again. |
+| `refused` | `threats-found` | `THREATS_FOUND` | The scan found a threat in the bundle. |
+| `refused` | `scan-unsupported` | `UNSUPPORTED` | The bundle couldn't be scanned, such as a zip with a password. |
+| `refused` | `scan-access-denied` | `ACCESS_DENIED` | The scan couldn't read the bundle. |
+| `refused` | `scan-failed` | `FAILED` | The scan itself failed. |
+| `refused` | `scan-unknown` | None | The bundle has a scan result the platform doesn't know. |
+
+A bundle that isn't scanned clean can't be released by asking again. The bundle is kept under its
+hash and never replaced, and nothing in the platform scans it again. So uploading the same bytes
+finds the bundle already there, and every release of it is refused the same way, under any
+version. To release, change the code so the build makes a different zip, and upload it under a new
+[version](#versions), because the old version names the old bundle for good.
 
 ## Releasing one at a time
 

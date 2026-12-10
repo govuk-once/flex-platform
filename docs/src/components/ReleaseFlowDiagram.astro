@@ -21,9 +21,11 @@ import Diagram from "./Diagram.astro";
       verifies the GitHub token, decides whether the pipeline may act, and records. Step 1: asked
       to upload, the API claims the version in the artefacts table, shared-release-artefacts, and
       signs an upload. Step 2: the pipeline sends the bundle straight to the code bucket,
-      shared-domain-code-account, at the signed address. Step 3: asked for a release, the API
+      shared-domain-code-account, at the signed address. GuardDuty scans each bundle in the
+      bucket for malware. Step 3: asked for a release, the API
       records it queued in the release table, shared-releases, and queues it on the FIFO queue
-      shared-release.fifo. Step 4: the release worker, shared-release-worker, takes the message.
+      shared-release.fifo. Step 4: the release worker, shared-release-worker, takes the message,
+      and waits for the bundle's scan to find it clean.
       Step 5: as the domain's deploy role in the domain account, it creates or updates the
       domain's function, publishes a version and moves the live alias. Step 6: the worker claims
       the release before each attempt and records how it went in the release table. After three
@@ -68,9 +70,10 @@ import Diagram from "./Diagram.astro";
     <text class="section-title" x="32" y="196">Shared account</text>
     <text class="note" x="32" y="215">eu-west-2 · shared-release</text>
 
-    <rect class="box" x="32" y="236" width="250" height="56" rx="6"></rect>
+    <rect class="box" x="32" y="236" width="250" height="76" rx="6"></rect>
     <text class="label" x="157" y="259">Code bucket</text>
     <text class="sub mono" x="157" y="279">shared-domain-code-&lt;account&gt;</text>
+    <text class="sub" x="157" y="297">GuardDuty scans each bundle</text>
 
     <rect class="box accent" x="320" y="236" width="290" height="100" rx="6"></rect>
     <text class="label" x="465" y="260">Pipeline API</text>
@@ -104,7 +107,7 @@ import Diagram from "./Diagram.astro";
     <rect class="box accent" x="320" y="608" width="290" height="76" rx="6"></rect>
     <text class="label" x="465" y="631">Release worker</text>
     <text class="sub mono" x="465" y="651">shared-release-worker</text>
-    <text class="sub" x="465" y="669">reads and checks the bundle</text>
+    <text class="sub" x="465" y="669">waits for the scan, checks the bundle</text>
 
     <text class="note start" x="624" y="604">claims it, then</text>
     <text class="note start" x="624" y="622">records how it went</text>
@@ -131,8 +134,8 @@ import Diagram from "./Diagram.astro";
     <path class="flow" d="M715,134 V160 H465 V234"></path>
     <line class="flow" x1="262" y1="134" x2="262" y2="234"></line>
     <line class="flow" x1="610" y1="264" x2="646" y2="264"></line>
-    <path class="flow" d="M320,322 H157 V384"></path>
-    <path class="flow" d="M610,322 H758 V390"></path>
+    <path class="flow" d="M320,328 H157 V384"></path>
+    <path class="flow" d="M610,328 H758 V390"></path>
     <line class="flow" x1="282" y1="414" x2="318" y2="414"></line>
     <line class="flow" x1="465" y1="452" x2="465" y2="490"></line>
     <line class="flow" x1="610" y1="530" x2="646" y2="530"></line>
@@ -146,8 +149,8 @@ import Diagram from "./Diagram.astro";
     <!-- Steps -->
     <g class="step"><circle cx="276" cy="158" r="10"></circle><text x="276" y="162">2</text></g>
     <g class="step"><circle cx="628" cy="250" r="10"></circle><text x="628" y="254">1</text></g>
-    <g class="step"><circle cx="240" cy="322" r="10"></circle><text x="240" y="326">3</text></g>
-    <g class="step"><circle cx="690" cy="322" r="10"></circle><text x="690" y="326">3</text></g>
+    <g class="step"><circle cx="240" cy="328" r="10"></circle><text x="240" y="332">3</text></g>
+    <g class="step"><circle cx="690" cy="328" r="10"></circle><text x="690" y="332">3</text></g>
     <g class="step"><circle cx="157" cy="560" r="10"></circle><text x="157" y="564">4</text></g>
     <g class="step"><circle cx="758" cy="598" r="10"></circle><text x="758" y="602">6</text></g>
     <g class="step"><circle cx="465" cy="716" r="10"></circle><text x="465" y="720">5</text></g>
@@ -156,11 +159,11 @@ import Diagram from "./Diagram.astro";
     <g class="step"><circle cx="42" cy="930" r="10"></circle><text x="42" y="934">1</text></g>
     <text class="note start" x="60" y="935">Asked to upload, the API claims the version and signs an upload.</text>
     <g class="step"><circle cx="42" cy="954" r="10"></circle><text x="42" y="958">2</text></g>
-    <text class="note start" x="60" y="959">The pipeline sends the bundle straight to the bucket.</text>
+    <text class="note start" x="60" y="959">The pipeline sends the bundle to the bucket. GuardDuty scans it.</text>
     <g class="step"><circle cx="42" cy="978" r="10"></circle><text x="42" y="982">3</text></g>
     <text class="note start" x="60" y="983">Asked for a release, the API records it queued, then queues it.</text>
     <g class="step"><circle cx="482" cy="930" r="10"></circle><text x="482" y="934">4</text></g>
-    <text class="note start" x="500" y="935">The release worker takes the message.</text>
+    <text class="note start" x="500" y="935">The release worker takes it, and waits for the scan.</text>
     <g class="step"><circle cx="482" cy="954" r="10"></circle><text x="482" y="958">5</text></g>
     <text class="note start" x="500" y="959">As the domain's deploy role, it releases the bundle.</text>
     <g class="step"><circle cx="482" cy="978" r="10"></circle><text x="482" y="982">6</text></g>

@@ -382,6 +382,10 @@ describe("run", () => {
     });
 
     expect(exit).toBe(1);
+    // Said once, however often the answer was the same.
+    expect(
+      printed.filter((line) => line === "The platform is releasing it"),
+    ).toHaveLength(1);
     expect(printed.at(-1)).toBe(
       "::error::The release isn't live after 1 minutes: it is still releasing. It may yet finish",
     );

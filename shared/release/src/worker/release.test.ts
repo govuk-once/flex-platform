@@ -39,7 +39,7 @@ async function failure(promise: Promise<unknown>): Promise<ReleaseFailure> {
 describe("release", () => {
   it("creates the function the first time, publishes it, and points live at it", async () => {
     const lambda = new FakeLambda();
-    const { aws, assumed, read, timeLimits } = fakeAws(lambda);
+    const { aws, assumed, read, scans, timeLimits } = fakeAws(lambda);
 
     const released = await release(
       aws,
@@ -59,6 +59,14 @@ describe("release", () => {
     });
     expect(read).toEqual([
       `${BUCKET}/example/bundle/${SHA256}.zip?versionId=${VERSION_ID}`,
+    ]);
+    // The tag is read on the version that is then read and released. AWS documents no time for
+    // a scan, so the wait may take all the release has left, by the release's own clock.
+    expect(scans).toEqual([
+      {
+        object: `${BUCKET}/example/bundle/${SHA256}.zip?versionId=${VERSION_ID}`,
+        timeLeft: TIME_LEFT,
+      },
     ]);
     expect(assumed).toEqual([TARGET.deployRoleArn]);
     // Every wait shares the release's time.
@@ -206,7 +214,7 @@ describe("release", () => {
         version: VERSION,
       },
     });
-    const { aws, read } = fakeAws(lambda);
+    const { aws, read, scans } = fakeAws(lambda);
 
     const released = await release(
       aws,
@@ -225,6 +233,7 @@ describe("release", () => {
       moved: false,
     });
     expect(read).toEqual([]);
+    expect(scans).toEqual([]);
     expect(lambda.calls).toEqual(["getAlias"]);
   });
 
@@ -494,6 +503,187 @@ describe("release", () => {
     expect(lambda.calls).toContain(
       `publishVersion ${CODE_SHA256} bundle ${SHA256}`,
     );
+  });
+
+  it("says what GuardDuty tagged a clean bundle, and carries on", async () => {
+    const told: string[] = [];
+
+    await release(
+      fakeAws(new FakeLambda()).aws,
+      BUCKET,
+      TARGET,
+      { ...REQUEST, id: RELEASE_ID },
+      TIME_LEFT,
+      { scanned: (status) => told.push(status) },
+    );
+
+    expect(told).toEqual(["NO_THREATS_FOUND"]);
+  });
+
+  // The clock itself, not a reading of it: the wait reads it each time, so the time its own
+  // reads take is counted.
+  it("holds the wait for the tag to the release's own clock, as every wait is", async () => {
+    const { aws, scans, timeLimits } = fakeAws(new FakeLambda());
+    const timeLeft = () => 870_000;
+
+    await release(
+      aws,
+      BUCKET,
+      TARGET,
+      { ...REQUEST, id: RELEASE_ID },
+      timeLeft,
+    );
+
+    expect(scans.map((scan) => scan.timeLeft)).toEqual([timeLeft]);
+    expect(timeLimits).toEqual([timeLeft]);
+  });
+
+  // So whoever waits on the release can see where it is.
+  it("says each step as it starts, in order, and waits to be heard", async () => {
+    const lambda = new FakeLambda();
+    const began: string[] = [];
+
+    await release(
+      fakeAws(lambda).aws,
+      BUCKET,
+      TARGET,
+      { ...REQUEST, id: RELEASE_ID },
+      TIME_LEFT,
+      {
+        began: async (step) => {
+          await Promise.resolve();
+          began.push(`${step} after ${String(lambda.calls.length)} calls`);
+        },
+      },
+    );
+
+    expect(began).toEqual([
+      "check-order after 0 calls",
+      "check-scan after 1 calls",
+      "check-bundle after 1 calls",
+      "read-network after 1 calls",
+      "read-function after 1 calls",
+      "create-function after 2 calls",
+      "check-code after 4 calls",
+      "publish-version after 5 calls",
+      "move-alias after 7 calls",
+    ]);
+  });
+
+  it("says the last step it started, for a release that stops there", async () => {
+    const began: string[] = [];
+
+    await failure(
+      release(
+        fakeAws(new FakeLambda(), { tag: null }).aws,
+        BUCKET,
+        TARGET,
+        { ...REQUEST, id: RELEASE_ID },
+        TIME_LEFT,
+        { began: (step) => Promise.resolve(void began.push(step)) },
+      ),
+    );
+
+    expect(began).toEqual(["check-order", "check-scan"]);
+  });
+
+  // The scan may only be slow, so the queue tries the release again.
+  it("fails a release whose bundle has no tag by the end of the wait, to be tried again, reading nothing of it", async () => {
+    const lambda = new FakeLambda();
+    const { aws, read } = fakeAws(lambda, { tag: null });
+    const told: string[] = [];
+
+    const error = await failure(
+      release(aws, BUCKET, TARGET, { ...REQUEST, id: RELEASE_ID }, TIME_LEFT, {
+        scanned: (status) => told.push(status),
+      }),
+    );
+
+    expect(error).toMatchObject({
+      step: "check-scan",
+      reason: "scan-pending",
+      retry: true,
+    });
+    expect(told).toEqual([]);
+    expect(read).toEqual([]);
+    expect(lambda.calls).toEqual(["getAlias"]);
+  });
+
+  // A tag is never replaced, so another attempt would read the same.
+  it.each([
+    ["THREATS_FOUND", "threats-found"],
+    ["UNSUPPORTED", "scan-unsupported"],
+    ["ACCESS_DENIED", "scan-access-denied"],
+    ["FAILED", "scan-failed"],
+  ])(
+    "refuses a bundle GuardDuty tagged %s, for good, saying so and reading nothing of it",
+    async (tag, reason) => {
+      const lambda = new FakeLambda();
+      const { aws, read } = fakeAws(lambda, { tag });
+      const told: string[] = [];
+
+      const error = await failure(
+        release(
+          aws,
+          BUCKET,
+          TARGET,
+          { ...REQUEST, id: RELEASE_ID },
+          TIME_LEFT,
+          { scanned: (status) => told.push(status) },
+        ),
+      );
+
+      expect(error).toMatchObject({ step: "check-scan", reason, retry: false });
+      expect(told).toEqual([tag]);
+      expect(read).toEqual([]);
+      expect(lambda.calls).toEqual(["getAlias"]);
+    },
+  );
+
+  it.each(["no_threats_found", "CLEAN", ""])(
+    "refuses a bundle tagged %j, a value GuardDuty doesn't give, for good, and says nothing of it",
+    async (tag) => {
+      const lambda = new FakeLambda();
+      const { aws, read } = fakeAws(lambda, { tag });
+      const told: string[] = [];
+
+      const error = await failure(
+        release(
+          aws,
+          BUCKET,
+          TARGET,
+          { ...REQUEST, id: RELEASE_ID },
+          TIME_LEFT,
+          { scanned: (status) => told.push(status) },
+        ),
+      );
+
+      expect(error).toMatchObject({
+        step: "check-scan",
+        reason: "scan-unknown",
+        retry: false,
+      });
+      expect(told).toEqual([]);
+      expect(read).toEqual([]);
+      expect(lambda.calls).toEqual(["getAlias"]);
+    },
+  );
+
+  it("fails a release whose bundle's tags can't be read, with AWS's code, to be tried again", async () => {
+    const { aws, read } = fakeAws(new FakeLambda(), {
+      failScan: awsError("AccessDenied"),
+    });
+
+    const error = await failure(
+      release(aws, BUCKET, TARGET, { ...REQUEST, id: RELEASE_ID }, TIME_LEFT),
+    );
+
+    expect(error).toMatchObject({
+      step: "check-scan",
+      reason: "AccessDenied",
+      retry: true,
+    });
+    expect(read).toEqual([]);
   });
 
   it("refuses a bundle whose bytes aren't what its key says, before it changes anything in Lambda, for good", async () => {

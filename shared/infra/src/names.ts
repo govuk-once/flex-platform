@@ -85,6 +85,16 @@ export function domainCodeBucketName(account: string): string {
 }
 
 /**
+ * The role GuardDuty scans the code bucket as: the one role that may tag a bundle, and read one
+ * that isn't tagged clean. Also the rule that keeps GuardDuty's events, and the policy that lets
+ * EventBridge write them.
+ */
+export const DOMAIN_CODE_SCAN_NAME = "shared-domain-code-scan";
+
+/** Where GuardDuty's events about the code bucket's scans are kept. */
+export const DOMAIN_CODE_SCAN_LOG_GROUP_NAME = "/flex/shared/domain-code-scan";
+
+/**
  * The bucket every network of the stage writes its flow logs to. Bucket names are global, so it
  * ends in the shared account's ID. 29 characters, within S3's 63.
  */

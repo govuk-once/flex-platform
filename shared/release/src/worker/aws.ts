@@ -20,12 +20,18 @@ import {
   waitUntilFunctionUpdatedV2,
   waitUntilPublishedVersionActive,
 } from "@aws-sdk/client-lambda";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  GetObjectTaggingCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
 import { isReleaseId } from "../release-id.ts";
+import { SCAN_STATUS_TAG } from "../scan-status.ts";
+import { polled } from "./polled.ts";
 import {
   type AliasState,
   type DeployAccess,
@@ -45,6 +51,9 @@ type WaiterOptions = Parameters<typeof waitUntilFunctionActiveV2>[0];
 // out. Reading the function is cheap.
 const FIRST_POLL_SECONDS = 1;
 const MAX_POLL_SECONDS = 10;
+
+// How often a wait for GuardDuty's tag reads the object's tags, in milliseconds.
+const SCAN_POLL_MS = 5000;
 
 // The session the worker holds in a domain account, as CloudTrail records it there.
 const SESSION_NAME = "flex-release";
@@ -79,6 +88,22 @@ export function createReleaseAws(clients: ReleaseClients): ReleaseAws {
   const { s3 } = clients;
 
   return {
+    scanTag: (bucket, key, versionId, timeLeft) =>
+      polled(
+        async () => {
+          const { TagSet = [] } = await s3.send(
+            new GetObjectTaggingCommand({
+              Bucket: bucket,
+              Key: key,
+              VersionId: versionId,
+            }),
+          );
+          return TagSet.find((tag) => tag.Key === SCAN_STATUS_TAG)?.Value;
+        },
+        () => SCAN_POLL_MS,
+        timeLeft,
+      ),
+
     bundleSha256: async (bucket, key, versionId) => {
       const { Body } = await s3.send(
         new GetObjectCommand({
@@ -220,26 +245,25 @@ function functionApi(client: LambdaClient, timeLeft: TimeLeft): FunctionApi {
     // Not an SDK waiter: each waits for one state, and keeps waiting through any it doesn't name,
     // such as `Inactive`, which no wait ends.
     waitUntilSettled: async (name) => {
-      for (
-        let delay = FIRST_POLL_SECONDS * 1000;
-        ;
-        delay = Math.min(delay * 2, MAX_POLL_SECONDS * 1000)
-      ) {
-        const { Configuration } = await client.send(
-          new GetFunctionCommand({ FunctionName: name }),
-        );
-        if (
-          Configuration?.State !== "Pending" &&
-          Configuration?.LastUpdateStatus !== "InProgress"
-        ) {
-          return;
-        }
-        if (delay > timeLeft()) {
-          throw new FunctionStateError("WaitTimedOut");
-        }
-        // In the loop, since each poll waits for the one before it.
-        await new Promise((resolve) => setTimeout(resolve, delay)); // NOSONAR
-      }
+      const settled = await polled(
+        async () => {
+          const { Configuration } = await client.send(
+            new GetFunctionCommand({ FunctionName: name }),
+          );
+          return Configuration?.State !== "Pending" &&
+            Configuration?.LastUpdateStatus !== "InProgress"
+            ? true
+            : undefined;
+        },
+        // Doubling from the first wait, up to the longest.
+        (pass) =>
+          Math.min(
+            FIRST_POLL_SECONDS * 1000 * 2 ** pass,
+            MAX_POLL_SECONDS * 1000,
+          ),
+        timeLeft,
+      );
+      if (settled === undefined) throw new FunctionStateError("WaitTimedOut");
     },
 
     waitUntilUpdated: (name) =>

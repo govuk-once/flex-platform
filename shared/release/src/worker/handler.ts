@@ -1,5 +1,6 @@
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
+import type { ScanStatus } from "../scan-status.ts";
 import {
   type ReleaseOutcome,
   type ReleaseTable,
@@ -113,6 +114,9 @@ async function handle(
     return finish({ status: "refused", reason: "unknown-target" });
   }
 
+  // What GuardDuty said of the bundle, if this attempt got as far as reading it. Logged however
+  // the release then went, and never recorded: the tag is the record.
+  const scan: { scanStatus?: ScanStatus } = {};
   let outcome: ReleaseOutcome;
   try {
     const released = await release(
@@ -121,8 +125,26 @@ async function handle(
       target,
       record,
       timeLeft,
+      {
+        // So the record says where a release is while it runs, which a pipeline waiting on a
+        // slow step, such as a scan, can read.
+        began: async (step) => {
+          try {
+            await options.table.progress(key, step, options.now());
+          } catch {
+            // Only a courtesy: a step runs whether or not it could be recorded.
+          }
+        },
+        scanned: (scanStatus) => {
+          scan.scanStatus = scanStatus;
+        },
+      },
     );
-    logRelease("INFO", "release_done", { ...details(asked), ...released });
+    logRelease("INFO", "release_done", {
+      ...details(asked),
+      ...released,
+      ...scan,
+    });
     outcome = { status: "released", ...released };
   } catch (error) {
     const failure = error instanceof ReleaseFailure ? error : undefined;
@@ -134,6 +156,7 @@ async function handle(
       ...details(asked),
       ...(failure !== undefined && { step: failure.step }),
       reason,
+      ...scan,
       frames: describeUnexpectedError(failure?.cause ?? error).frames,
     });
     outcome = {

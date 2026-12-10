@@ -1,4 +1,4 @@
-import { NotFound, S3Client } from "@aws-sdk/client-s3";
+import { S3Client } from "@aws-sdk/client-s3";
 import { SQSClient } from "@aws-sdk/client-sqs";
 import {
   parseReleaseMessage,
@@ -15,33 +15,68 @@ import {
   CONFIG,
   VERSION,
 } from "../../test/helpers.ts";
-import { createBundleFinder, createReleaseQueue } from "./release-queue.ts";
+import {
+  createBundleFinder,
+  createReleaseQueue,
+  createScanFinder,
+} from "./release-queue.ts";
 
 const KEY = `example/bundle/${BUNDLE.sha256}.zip`;
 
 const VERSION_ID = "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY";
 
 describe("createBundleFinder", () => {
-  it("finds the version of the object under the key", async () => {
+  // By listing, which the bucket allows whatever GuardDuty has tagged the object, or not yet.
+  it("finds the version of the object under the key, by listing the key's versions", async () => {
     const s3 = new S3Client({ region: "eu-west-2" });
-    const sent = answering(s3, () => ({ VersionId: VERSION_ID }));
+    const sent = answering(s3, () => ({
+      Versions: [{ Key: KEY, VersionId: VERSION_ID, IsLatest: true }],
+    }));
 
     await expect(createBundleFinder(CONFIG.uploads, s3)(KEY)).resolves.toBe(
       VERSION_ID,
     );
     expect(sent).toEqual([
       {
-        command: "HeadObjectCommand",
-        input: { Bucket: CONFIG.uploads.bucket, Key: KEY },
+        command: "ListObjectVersionsCommand",
+        input: { Bucket: CONFIG.uploads.bucket, Prefix: KEY, MaxKeys: 1 },
       },
     ]);
   });
 
-  it("finds nothing where there is no object", async () => {
+  // A listing matches by prefix, so its first entry is never taken on trust.
+  it.each<[string, object]>([
+    ["no entry", {}],
+    ["no versions", { Versions: [] }],
+    [
+      "only a longer key that starts with the key",
+      {
+        Versions: [
+          { Key: `${KEY}.part`, VersionId: VERSION_ID, IsLatest: true },
+        ],
+      },
+    ],
+    [
+      "a version that isn't the key's latest",
+      { Versions: [{ Key: KEY, VersionId: VERSION_ID, IsLatest: false }] },
+    ],
+    [
+      "a version that doesn't say it is the latest",
+      { Versions: [{ Key: KEY, VersionId: VERSION_ID }] },
+    ],
+    [
+      "an entry with no version ID",
+      { Versions: [{ Key: KEY, IsLatest: true }] },
+    ],
+    [
+      "only a delete marker",
+      {
+        DeleteMarkers: [{ Key: KEY, VersionId: VERSION_ID, IsLatest: true }],
+      },
+    ],
+  ])("finds nothing where the listing has %s", async (_, listing) => {
     const s3 = new S3Client({ region: "eu-west-2" });
-    answering(s3, () => {
-      throw new NotFound({ message: "SYNTHETIC", $metadata: {} });
-    });
+    answering(s3, () => listing);
 
     await expect(
       createBundleFinder(CONFIG.uploads, s3)(KEY),
@@ -57,6 +92,59 @@ describe("createBundleFinder", () => {
     await expect(createBundleFinder(CONFIG.uploads, s3)(KEY)).rejects.toThrow(
       TypeError,
     );
+  });
+});
+
+describe("createScanFinder", () => {
+  it("reads the tag GuardDuty set on that version of the bundle", async () => {
+    const s3 = new S3Client({ region: "eu-west-2" });
+    const sent = answering(s3, () => ({
+      TagSet: [
+        { Key: "owner", Value: "FAILED" },
+        { Key: "GuardDutyMalwareScanStatus", Value: "NO_THREATS_FOUND" },
+      ],
+    }));
+
+    await expect(
+      createScanFinder(CONFIG.uploads, s3)(KEY, VERSION_ID),
+    ).resolves.toBe("NO_THREATS_FOUND");
+    expect(sent).toEqual([
+      {
+        command: "GetObjectTaggingCommand",
+        input: {
+          Bucket: CONFIG.uploads.bucket,
+          Key: KEY,
+          VersionId: VERSION_ID,
+        },
+      },
+    ]);
+  });
+
+  it.each<[string, object]>([
+    ["no tags", {}],
+    ["only another tag", { TagSet: [{ Key: "owner", Value: "FAILED" }] }],
+    [
+      "a value GuardDuty doesn't give",
+      { TagSet: [{ Key: "GuardDutyMalwareScanStatus", Value: "CLEAN" }] },
+    ],
+  ])("finds no scan where the bundle has %s", async (_, tagging) => {
+    const s3 = new S3Client({ region: "eu-west-2" });
+    answering(s3, () => tagging);
+
+    await expect(
+      createScanFinder(CONFIG.uploads, s3)(KEY, VERSION_ID),
+    ).resolves.toBeUndefined();
+  });
+
+  it("passes on anything else S3 answers, such as a refusal", async () => {
+    const s3 = new S3Client({ region: "eu-west-2" });
+    answering(s3, () => {
+      throw new TypeError("SYNTHETIC");
+    });
+
+    await expect(
+      createScanFinder(CONFIG.uploads, s3)(KEY, VERSION_ID),
+    ).rejects.toThrow(TypeError);
   });
 });
 
@@ -84,6 +172,7 @@ describe("createReleaseQueue", () => {
       },
       get: () => Promise.reject(new Error("unused")),
       claim: () => Promise.reject(new Error("unused")),
+      progress: () => Promise.reject(new Error("unused")),
       abandon: () => Promise.reject(new Error("unused")),
       finish: (...args) => {
         calls.push(["finish", ...args]);

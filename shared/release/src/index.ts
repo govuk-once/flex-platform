@@ -12,6 +12,13 @@ export {
   type ReleaseRequest,
 } from "./request.ts";
 export {
+  isScanStatus,
+  SCAN_CLEAN,
+  SCAN_STATUS_TAG,
+  SCAN_STATUSES,
+  type ScanStatus,
+} from "./scan-status.ts";
+export {
   createReleaseTable,
   FIXED_ATTRIBUTES,
   type ReleaseRecord,

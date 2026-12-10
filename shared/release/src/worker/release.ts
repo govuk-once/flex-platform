@@ -3,6 +3,10 @@
 // `live` at it. The domain's API invokes `live` and nothing else, so nothing reaches the new code until
 // the last step.
 //
+// Nothing is made from a bundle until GuardDuty has scanned it and tagged it clean. The bucket
+// refuses to let the worker, Lambda or a deploy role read one that isn't, so this check is what
+// says why, and waits for a scan that hasn't finished.
+//
 // Lambda is the record of what is deployed, and every step looks at it before it acts. So an
 // attempt picks up where the last stopped, and an attempt at what is done changes nothing: a
 // release `live` already names is done, the function is created once, a function version with the
@@ -22,6 +26,7 @@ import { compareBundleVersions } from "@repo/utils/compare-bundle-versions";
 import { bundleKey } from "../bundle-key.ts";
 import { releaseRequestedAt } from "../release-id.ts";
 import type { ReleaseRequest } from "../request.ts";
+import { isScanStatus, SCAN_CLEAN, type ScanStatus } from "../scan-status.ts";
 import type { ReleaseTarget } from "./types.ts";
 
 /** The alias the domain's API invokes. */
@@ -39,10 +44,22 @@ export const FUNCTION_SETTINGS = {
   timeoutSeconds: 29,
 } as const;
 
+// Why a release is refused for each thing GuardDuty can say of its bundle but clean. None is
+// tried again: a tag is never replaced, so the next attempt would read the same.
+const SCAN_REFUSALS: Readonly<
+  Record<Exclude<ScanStatus, typeof SCAN_CLEAN>, string>
+> = {
+  THREATS_FOUND: "threats-found",
+  UNSUPPORTED: "scan-unsupported",
+  ACCESS_DENIED: "scan-access-denied",
+  FAILED: "scan-failed",
+};
+
 /** Each step of a release, as the log names it. */
 export type ReleaseStep =
-  | "check-bundle"
   | "check-order"
+  | "check-scan"
+  | "check-bundle"
   | "read-network"
   | "read-function"
   | "create-function"
@@ -136,6 +153,18 @@ export interface DeployAccess {
 }
 
 export interface ReleaseAws {
+  /**
+   * The value of GuardDuty's tag on one version of an object in the code bucket, read every few
+   * seconds until the object has the tag. `undefined` if it has none once less than one more
+   * wait is left of `timeLeft`, which is read each time. AWS documents no time for a scan, so the
+   * release gives the wait all the time it has left.
+   */
+  scanTag(
+    bucket: string,
+    key: string,
+    versionId: string,
+    timeLeft: TimeLeft,
+  ): Promise<string | undefined>;
   /** The SHA-256, in hex, of one version of an object in the code bucket. */
   bundleSha256(bucket: string, key: string, versionId: string): Promise<string>;
   /**
@@ -184,13 +213,26 @@ export interface Released {
   readonly moved: boolean;
 }
 
+/** What a release tells its caller as it goes, however it then ends. */
+export interface ReleaseWatch {
+  /** Told each step as it starts, and waited for. It must not throw. */
+  readonly began?: (step: ReleaseStep) => Promise<void>;
+  /** Told what GuardDuty said of the bundle, once the tag is read. */
+  readonly scanned?: (status: ScanStatus) => void;
+}
+
 export async function release(
   aws: ReleaseAws,
   bucket: string,
   target: ReleaseTarget,
   request: ReleaseRequest & { readonly id: string },
   timeLeft: TimeLeft,
+  watch: ReleaseWatch = {},
 ): Promise<Released> {
+  const at = async <T>(name: ReleaseStep, run: () => Promise<T>) => {
+    await watch.began?.(name);
+    return step(name, run);
+  };
   const releaseId = request.id;
   const key = bundleKey(target.domain, request.sha256);
   const deploy = aws.deployAs(target.deployRoleArn, timeLeft);
@@ -198,7 +240,7 @@ export async function release(
 
   // Before anything changes: a release `live` already names is done, and one `live` is ahead of
   // changes nothing.
-  const current = await step("check-order", () =>
+  const current = await at("check-order", () =>
     lambda.getAlias(target.functionName, LIVE_ALIAS),
   );
   if (current?.releaseId === releaseId) {
@@ -210,9 +252,26 @@ export async function release(
   }
   refuseIfSuperseded(current, request, "check-order");
 
+  // The tag is on the version the pipeline API found, which is the one read and released below.
+  // The wait may take all the attempt has left: then the next attempt finds the tag there.
+  const tag = await at("check-scan", () =>
+    aws.scanTag(bucket, key, request.versionId, timeLeft),
+  );
+  if (tag === undefined) {
+    throw new ReleaseFailure("check-scan", "scan-pending", true);
+  }
+  // A value GuardDuty doesn't give today isn't one to release on, or to record.
+  if (!isScanStatus(tag)) {
+    throw new ReleaseFailure("check-scan", "scan-unknown", false);
+  }
+  watch.scanned?.(tag);
+  if (tag !== SCAN_CLEAN) {
+    throw new ReleaseFailure("check-scan", SCAN_REFUSALS[tag], false);
+  }
+
   // The object is the version the pipeline API found, read in full. The key names the bundle's
   // hash, so the object must have it, whoever wrote it.
-  const sha256 = await step("check-bundle", () =>
+  const sha256 = await at("check-bundle", () =>
     aws.bundleSha256(bucket, key, request.versionId),
   );
   if (sha256 !== request.sha256) {
@@ -221,7 +280,7 @@ export async function release(
 
   // The deploy role refuses a function outside these subnets and this security group, so they are
   // read as the role, from the parameters it is held to.
-  const network = await step("read-network", () => deploy.readNetwork(target));
+  const network = await at("read-network", () => deploy.readNetwork(target));
 
   const definition: FunctionDefinition = {
     name: target.functionName,
@@ -239,11 +298,11 @@ export async function release(
     code: { bucket, key, versionId: request.versionId },
   };
 
-  const existing = await step("read-function", () =>
+  const existing = await at("read-function", () =>
     lambda.getFunction(definition.name),
   );
   if (existing === undefined) {
-    await step("create-function", async () => {
+    await at("create-function", async () => {
       await lambda.createFunction(definition);
       // A function in a VPC can stay pending for minutes while its network interfaces are made.
       await lambda.waitUntilActive(definition.name);
@@ -252,12 +311,12 @@ export async function release(
     // Each update waits for the one before it: Lambda refuses a change to a function it is
     // still changing. Whatever state the function settles in, it is updated: an update
     // reactivates one idle long enough to be inactive, and may mend one that failed.
-    await step("update-configuration", async () => {
+    await at("update-configuration", async () => {
       await lambda.waitUntilSettled(definition.name);
       await lambda.updateConfiguration(definition);
       await lambda.waitUntilUpdated(definition.name);
     });
-    await step("update-code", async () => {
+    await at("update-code", async () => {
       await lambda.updateCode(definition);
       await lambda.waitUntilUpdated(definition.name);
     });
@@ -266,14 +325,14 @@ export async function release(
   // Lambda's hash of what it loaded, in base64, against the bundle's, in hex. Compared as bytes,
   // never as text.
   const codeSha256 = Buffer.from(request.sha256, "hex").toString("base64");
-  const loaded = await step("check-code", () =>
+  const loaded = await at("check-code", () =>
     lambda.getFunction(definition.name),
   );
   if (loaded?.codeSha256 !== codeSha256) {
     throw new ReleaseFailure("check-code", "code-hash", false);
   }
 
-  const functionVersion = await step("publish-version", async () => {
+  const functionVersion = await at("publish-version", async () => {
     // Lambda publishes only if the code still has this hash, so nothing that changed the
     // function since is published.
     const published = await lambda.publishVersion(
@@ -285,7 +344,7 @@ export async function release(
     return published;
   });
 
-  const moved = await step("move-alias", async () => {
+  const moved = await at("move-alias", async () => {
     const alias = await lambda.getAlias(definition.name, LIVE_ALIAS);
     if (alias === undefined) {
       await lambda.createAlias(

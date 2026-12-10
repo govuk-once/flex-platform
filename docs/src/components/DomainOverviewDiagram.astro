@@ -22,8 +22,9 @@ import Diagram from "./Diagram.astro";
       handler. The handler calls the gateway client, which invokes a gateway's live alias through the lambda endpoint, and the gateway calls its
       upstream. A release: the domain's pipeline proves its repository with GitHub's OIDC token.
       It asks the pipeline API, under /ci in the stage's shared account, to upload and release, and
-      sends its bundle to the code bucket at an address the API signs. The API queues the release
-      on the release queue. The release worker takes it, checks the bundle from the code bucket,
+      sends its bundle to the code bucket at an address the API signs, where GuardDuty scans it
+      for malware. The API queues the release on the release queue. The release worker takes it,
+      waits for the scan to find the bundle clean, checks the bundle from the code bucket,
       and assumes the domain's deploy role in the domain account. As that role, it creates or
       updates the function, publishes a version and moves the live alias to it. Promotion, from one
       environment to the next, is planned.
@@ -83,7 +84,7 @@ import Diagram from "./Diagram.astro";
 
     <rect class="box" x="740" y="290" width="130" height="56" rx="6"></rect>
     <text class="label" x="805" y="314">Code bucket</text>
-    <text class="sub" x="805" y="334">bundles</text>
+    <text class="sub" x="805" y="334">bundles, scanned</text>
 
     <rect class="box" x="500" y="390" width="200" height="56" rx="6"></rect>
     <text class="label" x="600" y="414">Release worker</text>

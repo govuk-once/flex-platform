@@ -20,7 +20,8 @@ const STATUSES = /** @type {const} */ ([
 /**
  * @typedef {object} ReleaseState
  * @property {ReleaseStatus} status
- * @property {string} [step] For a release that stopped: the step.
+ * @property {string} [step] The step the platform is on, for a release under way, or the step a
+ *   release stopped at.
  * @property {string} [reason] For a release that stopped: the platform's fixed code for why.
  * @property {string} [functionVersion] For a release that succeeded: the function version `live`
  *   points at.
@@ -34,6 +35,8 @@ const STATUSES = /** @type {const} */ ([
  * @property {number} intervalMs How long to leave between asking, in milliseconds.
  * @property {() => number} [now] Replaces the clock in tests.
  * @property {(ms: number) => Promise<void>} [sleep]
+ * @property {(line: string) => void} [progress] Told where a release under way is, each time
+ *   that changes, as a line to print.
  */
 
 /** @typedef {Options & Waiting} WaitOptions */
@@ -88,13 +91,9 @@ export async function waitForRelease(releaseId, options) {
 
   /** @type {ReleaseState | undefined} */
   let last;
+  let said = "";
   for (;;) {
-    try {
-      last = await releaseState(releaseId, options);
-    } catch (error) {
-      // One answer that didn't come is no reason to give up on a release that is under way.
-      if (!(error instanceof Unavailable)) throw error;
-    }
+    last = await stateOrLast(releaseId, options, last);
     if (last?.status === "released") return last;
     if (
       last !== undefined &&
@@ -103,11 +102,35 @@ export async function waitForRelease(releaseId, options) {
     ) {
       throw new Error(stopped(last));
     }
+    // So a long step, such as a bundle's scan, shows as one, not as a step that hangs.
+    const where = last === undefined ? said : underWay(last);
+    if (where !== said) {
+      said = where;
+      options.progress?.(where);
+    }
     if (now() + options.intervalMs > deadline) {
       throw new Error(overdue(last, options.waitMs));
     }
     // In the loop, since each time of asking waits for the one before it.
     await sleep(options.intervalMs); // NOSONAR
+  }
+}
+
+/**
+ * How the release is now, or how it last was when the answer didn't come: one answer that didn't
+ * come is no reason to give up on a release that is under way.
+ *
+ * @param {string} releaseId
+ * @param {Options} options
+ * @param {ReleaseState | undefined} last
+ * @returns {Promise<ReleaseState | undefined>}
+ */
+async function stateOrLast(releaseId, options, last) {
+  try {
+    return await releaseState(releaseId, options);
+  } catch (error) {
+    if (!(error instanceof Unavailable)) throw error;
+    return last;
   }
 }
 
@@ -121,8 +144,29 @@ function overdue(last, waitMs) {
   const how =
     last === undefined
       ? "the pipeline API gave no answer"
-      : `it is still ${last.status}`;
+      : `it is still ${last.status}${at(last)}`;
   return `The release isn't live after ${minutes} minutes: ${how}. It may yet finish`;
+}
+
+// The step the platform says it is on, for a release it is running.
+/**
+ * @param {ReleaseState} state
+ * @returns {string}
+ */
+function at(state) {
+  return state.status === "releasing" && state.step !== undefined
+    ? `, at step ${state.step}`
+    : "";
+}
+
+/**
+ * @param {ReleaseState} state
+ * @returns {string}
+ */
+function underWay(state) {
+  return state.status === "queued"
+    ? "The release is queued"
+    : `The platform is releasing it${at(state)}`;
 }
 
 /**

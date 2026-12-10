@@ -1052,6 +1052,42 @@
         "type": "AWS::IAM::Role"
       },
       {
+        "logicalId": "CodeScanEventsLogGroup4FB9B287",
+        "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "CodeScanEventsPolicyResourcePolicy75A75F9D",
+        "type": "AWS::Logs::ResourcePolicy"
+      },
+      {
+        "logicalId": "CodeScanEventsRule9DE469CE",
+        "type": "AWS::Events::Rule"
+      },
+      {
+        "logicalId": "CodeScanFailingE7113E8E",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "CodeScanFailingMetric11CE709A",
+        "type": "AWS::Logs::MetricFilter"
+      },
+      {
+        "logicalId": "CodeScanFlagged1DB0FC7A",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "CodeScanFlaggedMetricB33F2C47",
+        "type": "AWS::Logs::MetricFilter"
+      },
+      {
+        "logicalId": "CodeScanPlan9396DE40",
+        "type": "AWS::GuardDuty::MalwareProtectionPlan"
+      },
+      {
+        "logicalId": "CodeScanRole2FCEA961",
+        "type": "AWS::IAM::Role"
+      },
+      {
         "logicalId": "CodeStoreBucket9889C4EB",
         "type": "AWS::S3::Bucket"
       },

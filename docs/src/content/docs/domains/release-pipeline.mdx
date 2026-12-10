@@ -7,7 +7,7 @@ import ReleaseFlowDiagram from "../../../components/ReleaseFlowDiagram.astro";
 
 [Releasing a domain](/flex-platform/domains/releasing/) is what a domain's pipeline does. This page
 is how the platform carries it out, in the stage's shared account: the pipeline API, the bucket and
-tables it records in, and the workers that release.
+tables it records in, the malware scan of each bundle, and the workers that release.
 
 <ReleaseFlowDiagram />
 
@@ -162,9 +162,18 @@ repository's admin can write, such as the repository's name or an environment's.
 ## The code bucket
 
 The key is `<domain>/bundle/<sha256>.zip`. The domain is the one the pipeline was allowed for, so a
-pipeline can write only under its own domain. The API's role may write and read keys of that shape,
-and list the bucket, and do nothing else there. A signature carries no more than the signer's
-permission, and covers its method. So no address the API signs can read or delete a bundle.
+pipeline can write only under its own domain. In the bucket, the API's role may do three things,
+and nothing else:
+
+- write a key of that shape. A signature carries no more than the signer's permission, and covers
+  its method. The role may not read a bundle, so no address the API signs can read or delete one;
+- list the versions of a key of that shape. This is how the API finds a bundle: it lists with the
+  bundle's whole key, and takes the version S3 marks as the latest of exactly that key. A listing
+  shows an object whatever its [scan](#the-scan) found. So the API finds a bundle as soon as it is
+  uploaded, and the release waits for the scan;
+- read the tags of a version of a key of that shape. This is how the API answers
+  [what the scan found](/flex-platform/domains/releasing/#how-a-release-went) for a release's
+  bundle. A tag is never the bundle.
 
 The bucket is `shared-domain-code-<account>`, in the stage's shared account. `DomainCodeBucket` in
 `shared/infra` builds it. Its policy refuses, from anyone:
@@ -173,14 +182,25 @@ The bucket is `shared-domain-code-<account>`, in the stage's shared account. `Do
   upload with that checksum. A write the API didn't sign could put other code under a bundle's key
   before the bundle is uploaded, and the bundle's own upload would then get a 412;
 - a write that doesn't carry `If-None-Match`;
+- adding or replacing an object's tags by any role but [GuardDuty's](#the-scan), and removing them
+  by anyone. S3 treats an upload that brings tags as adding them, so it refuses an upload sent with
+  `x-amz-tagging` too;
+- replacing a clean tag with anything else, by anyone, GuardDuty's role included. See
+  [a scan asked for later](#a-scan-asked-for-later);
+- a read of an object that GuardDuty hasn't tagged clean, by any role but GuardDuty's. An object
+  with no tag yet is refused too;
 - a request on a presigned address signed more than five minutes before. So an address lasts no
   longer than the API says, even if the API signs for longer;
 - any delete of an object or of a version of one;
 - any change to the bucket's lifecycle rules, which could expire objects without a delete.
 
 So under that policy, a key holds only the bundle it names. Once a bundle is uploaded, nothing
-replaces or removes it. A released function's code stays in the bucket, so this also keeps the
-function running.
+replaces or removes it, and nothing but GuardDuty reads it until GuardDuty has tagged it clean. A
+released function's code stays in the bucket, so this also keeps the function running.
+
+The two rules about writes leave out one key, `malware-protection-resource-validation-object`,
+where GuardDuty puts a test object to check it can reach the bucket. The policy refuses a write of
+that key by any role but GuardDuty's, and GuardDuty's role may write no other key.
 
 The policy grants two reads of a bundle, by version, in each domain account of an environment that
 publishes:
@@ -195,7 +215,62 @@ publishes:
 
 Both statements name an account's domains by pattern, never one by one. So the policy grows with
 the domain accounts, not with the domains. Each deploy role's own policy holds it to its domain's
-bundles.
+bundles. Both reads are of a bundle tagged clean, as every read is.
+
+### The scan
+
+GuardDuty Malware Protection for S3 scans every object as it is uploaded to the bucket.
+`DomainCodeScan` in `shared/infra` builds a malware protection plan for the whole bucket, with
+tagging on. The plan needs no GuardDuty detector. Once GuardDuty has scanned an object, it tags
+the object `GuardDutyMalwareScanStatus` with one of:
+
+| Tag's value | Means |
+|---|---|
+| `NO_THREATS_FOUND` | GuardDuty found nothing. The bundle is clean. |
+| `THREATS_FOUND` | GuardDuty found a threat. |
+| `UNSUPPORTED` | GuardDuty couldn't scan the object, such as a password-protected archive or one beyond its limits. |
+| `ACCESS_DENIED` | GuardDuty couldn't read the object. |
+| `FAILED` | The scan failed inside GuardDuty. |
+
+The tag is what says a bundle is clean. The [release worker](#what-a-release-does) reads the tag,
+and the bucket's policy holds every read to it. Only GuardDuty's role may write a tag, and nobody
+may remove one. A bundle is never replaced, so GuardDuty never scans it again of its own accord.
+
+GuardDuty works as a role of the platform's, `shared-domain-code-scan`, which only GuardDuty's
+malware protection may assume. In the bucket, the role may read every object and tag it, write the
+test object, and turn on the bucket's notifications to EventBridge, which is how GuardDuty hears of
+an upload. The bucket's own configuration turns those notifications on too, so a deploy never turns
+them off. Outside the bucket, the role may make and watch the EventBridge rule GuardDuty manages
+for the bucket, and nothing else.
+
+AWS documents no time for a scan.
+
+### A scan asked for later
+
+GuardDuty scans an object again only when someone in the shared account asks it to, with
+`SendObjectMalwareScan`. Nothing in the platform asks. Such a scan can give a tag to a bundle that
+has none, and replace any tag but a clean one.
+
+A clean tag is final. The bucket's policy refuses a tag write that would replace
+`NO_THREATS_FOUND` with any other value, from GuardDuty's role too. So a later scan never takes a
+bundle from a function that already runs it, whether the scan finds a threat or only fails. What it
+found is still in GuardDuty's event, and the [alarms](#when-a-scan-needs-attention) go off on it. A
+person then decides what to do about a function that is already live. A later scan that finds the
+bundle clean again writes its tag as before.
+
+### When a scan needs attention
+
+GuardDuty sends each scan's result, and each change in the plan's status, to the account's default
+event bus. A rule, `shared-domain-code-scan`, keeps every one of them in a log group,
+`/flex/shared/domain-code-scan`. Nothing acts on an event: the tag decides whether a bundle is
+read. Two alarms watch the log group, built as the ones for
+[an abandoned release](#when-a-release-is-abandoned) are, in the same namespace, with no action
+until the platform has alerting:
+
+| Alarm | Goes off on | Means |
+|---|---|---|
+| `shared-release-scan-flagged` | A scan result that isn't `NO_THREATS_FOUND` | GuardDuty didn't find an object clean. Nothing can read the object, and the worker refuses its release. The exception is a bundle [tagged clean before](#a-scan-asked-for-later), which keeps its tag. The event names the object and what GuardDuty found. |
+| `shared-release-scan-failing` | A plan status of warning or error, or a result GuardDuty couldn't tag | The scan isn't working as it should, or a later scan's result was refused over a clean tag. A bundle with no tag can't be read, so its release waits for the tag and is then given up. The event gives GuardDuty's reason. |
 
 ## The artefacts table
 
@@ -248,10 +323,14 @@ a domain's releases list newest first. Each release holds:
 | `status` | `queued`, `releasing`, `released`, `failed`, `refused` or `abandoned` |
 | `requestedAt`, `updatedAt` | When the API recorded it, and when it last changed, in milliseconds |
 | `attempts` | How many times the worker has claimed it |
-| `step`, `reason` | For a release that stopped: the step, and a fixed code for why |
+| `step` | The [step](#what-a-release-does) an attempt is on, while the release is `releasing`. For a release that stopped: the step it stopped at. A release that succeeded has none |
+| `reason` | For a release that stopped: a fixed code for why |
 | `functionVersion`, `created`, `moved` | For a release that succeeded: the function version `live` points at, and whether the release created the function and moved `live` |
 
 See [how a release went](/flex-platform/domains/releasing/#how-a-release-went) for what each status means.
+
+The table holds no scan result. The bundle's tag is the record of its [scan](#the-scan), and the
+API reads the tag each time a pipeline asks how a release went.
 
 Lambda, not the table, says what is deployed. The worker reads Lambda at each step, and the table
 follows it. The table is retained, with point-in-time recovery, and has deletion protection on.
@@ -346,31 +425,61 @@ For each release it claims, the worker:
    names the release, the release is done. The worker records it `released`, with `live`'s function
    version, and changes nothing. If `live` is ahead of the release, the worker refuses it, by
    [the order of releases](#the-order-of-releases).
-2. **Checks the bundle.** It reads the S3 version of the bundle's object that the API found, in
-   full, and hashes it. The key names the bundle's hash. So the worker refuses an object with any
-   other hash before it makes anything from it. As the deploy role, it also reads the isolated
-   subnets and the `domain` security group from the network's parameters.
-3. **Creates the function** the first time, and waits until it is active. Otherwise, it waits
+2. **Waits for the bundle's scan.** It reads the [tag GuardDuty puts](#the-scan) on the S3 version
+   of the bundle's object that the API found, every five seconds, until the object has the tag.
+   - `NO_THREATS_FOUND` carries the release on.
+   - Any other value refuses the release, with a
+     [reason for each](/flex-platform/domains/releasing/#when-the-scan-stops-a-release). The tag
+     never changes, so the release is never tried again.
+   - With no tag by the end of the attempt's time, the attempt fails as `scan-pending`, and the
+     queue delivers the release again.
+3. **Checks the bundle.** It reads the same S3 version of the bundle's object, in full, and hashes
+   it. The key names the bundle's hash. So the worker refuses an object with any other hash before
+   it makes anything from it. As the deploy role, it also reads the isolated subnets and the
+   `domain` security group from the network's parameters.
+4. **Creates the function** the first time, and waits until it is active. Otherwise, it waits
    while Lambda is making or changing the function. Then it updates the function's configuration,
    waits, updates its code and waits again. Lambda refuses a change to a function it is still
    changing. The worker updates the function whatever state it settles in. An update reactivates
    a function that was idle long enough to become `Inactive`, and may mend one that `Failed`.
-4. **Checks the code Lambda loaded.** Lambda's hash of the code, in base64, must match the
+5. **Checks the code Lambda loaded.** Lambda's hash of the code, in base64, must match the
    bundle's, in hex, compared as bytes.
-5. **Publishes a function version,** if the code still has that hash, and waits until it is active.
+6. **Publishes a function version,** if the code still has that hash, and waits until it is active.
    A function version's description names the bundle and the commit it was built from. If the
    function's code and configuration haven't changed since its last function version, Lambda
    returns that function version. Its description then names the bundle and commit it was first
    published for.
-6. **Points `live` at the function version.** It creates the alias the first time, and names the
+7. **Points `live` at the function version.** It creates the alias the first time, and names the
    release and its version in the alias's description. Otherwise, it checks the order again, and
    moves the alias only from the revision it read. So it never overwrites a change made since.
 
-Nothing reaches the new code until the last step.
+Nothing reaches the new code until the last step. Nothing is read or made from a bundle before
+the scan says it is clean: the bucket refuses the worker, Lambda and the deploy role the read until
+then, so the wait is what tells a slow scan from a bundle that will never be read.
 
 An attempt has 15 minutes, the worker's timeout. Its waits share that time, less 30 seconds kept
 back to move `live` and record how the attempt went. So a first create in a VPC, which Lambda can
-take minutes to make ready, can use most of it. A wait that runs out fails the attempt.
+take minutes to make ready, can use most of it. A wait that runs out fails the attempt. The wait
+for the scan has no limit of its own, because AWS documents no time for a scan. A scan that takes
+most of an attempt leaves the steps after it too little time, and the next attempt finds the tag
+there.
+
+The worker records each step in the release table as it starts it, so the pipeline API's
+[answer](/flex-platform/domains/releasing/#how-a-release-went) says where a release is while it
+runs. A step runs whether or not the worker could record it. The steps, in order:
+
+| Step | Does |
+|---|---|
+| `check-order` | Reads `live`, and refuses a release `live` is ahead of |
+| `check-scan` | Waits for the bundle's scan |
+| `check-bundle` | Hashes the bundle |
+| `read-network` | Reads the subnets and the security group |
+| `read-function` | Reads whether the function exists |
+| `create-function` | Creates the function, the first time |
+| `update-configuration`, `update-code` | Updates the function, every other time |
+| `check-code` | Checks the code Lambda loaded |
+| `publish-version` | Publishes a function version |
+| `move-alias` | Points `live` at it |
 
 A release sets the function's:
 
@@ -400,14 +509,14 @@ The worker records how each release went in the table:
 |---|---|---|
 | A failure that might go differently next time, such as an AWS error | `failed` | The worker gives the message back to the queue, which delivers it again after 20 minutes. |
 | Three failed attempts | | The queue moves the message to the dead-letter queue, `shared-release-dead-letter.fifo`, where the [dead-letter worker](#the-dead-letter-worker) gives it up. |
-| A release that can never succeed, such as a bundle whose bytes aren't what its key says, or a release `live` is ahead of | `refused` | The worker drops the message. |
+| A release that can never succeed, such as a bundle GuardDuty didn't tag clean, a bundle whose bytes aren't what its key says, or a release `live` is ahead of | `refused` | The worker drops the message. |
 
 The worker records each outcome before it lets the message go. It records only over the claim it
 made, so it never overwrites what another writer recorded since. `released` is the exception.
 Lambda says what is live, so the worker records `released` over anything but `released`.
 
-A worker that stops before it finishes, by running out of time or memory, records nothing. The
-release stays `releasing`. The queue delivers the message again after 20 minutes, and the next
+A worker that stops before it finishes, by running out of time or memory, records no outcome. The
+release stays `releasing`, at the step it had reached. The queue delivers the message again after 20 minutes, and the next
 attempt picks up where Lambda shows the last one stopped.
 
 The worker writes one log line for each attempt at a release, to `/flex/shared/release-worker`. The
@@ -422,15 +531,16 @@ line holds:
 A release that stopped adds the step and a reason. The reason is AWS's code for the error, such as
 `AccessDeniedException`, or Lambda's code for a function that won't become ready, such as
 `SubnetOutOfIPAddresses`. It is never a message. A release that succeeded adds the function
-version, and whether the release created the function and moved `live`. The worker logs a
+version, and whether the release created the function and moved `live`. Either adds `scanStatus`,
+what GuardDuty tagged the bundle, if the attempt read the tag. The worker logs a
 superseded release as `release_superseded`, at `INFO`, because a domain that releases quickly will
 see it. It logs every other refusal as `release_refused`, at `ERROR`.
 
 `buildReleaseWorker` builds the worker when the stage is synthesized. It builds it with each domain
 the worker may release, and everything a release of that domain names. These are every domain with
 a repository, in each environment that publishes. The worker's role may take the queue's messages,
-read and change a release in the table, read bundles, and assume those domains' deploy roles. It
-may do nothing else.
+read and change a release in the table, read bundles and their tags, and assume those domains'
+deploy roles. It may do nothing else.
 
 ## The dead-letter worker
 
@@ -470,6 +580,7 @@ dead-letter queue's can be two minutes, rather than the release worker's 20.
 | Timing | Value |
 |---|---|
 | Release worker's timeout, for each attempt | 15 minutes, less 30 seconds kept back |
+| Release worker's wait for a bundle's scan | what is left of the attempt, reading the tag every 5 seconds |
 | Release queue's redelivery | after 20 minutes |
 | Attempts before the dead-letter queue | 3 |
 | Dead-letter worker's timeout | 30 seconds |

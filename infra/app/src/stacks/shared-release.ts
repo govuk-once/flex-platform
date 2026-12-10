@@ -6,8 +6,10 @@ import {
   CI_ORIGIN_HOST_PARAMETER,
   CiFunction,
   CROSS_REGION_WRITER_LOG_GROUP_NAME,
+  DOMAIN_CODE_SCAN_NAME,
   DomainCodeBucket,
   domainCodeBucketName,
+  DomainCodeScan,
   MANAGEMENT_REGION,
   RELEASE_DEAD_LETTER_WORKER_NAME,
   RELEASE_TABLE_NAME,
@@ -33,8 +35,8 @@ export const SHARED_RELEASE_STACK_NAME = "shared-release";
 
 /**
  * The stage's pipeline API: its function, the URL CloudFront reaches it at, the bucket a domain's
- * uploaded code is kept in, the table each version of it is recorded in, and the queue and worker
- * that release it. AWS generates the URL's host here, and the distribution is in us-east-1, so the
+ * uploaded code is kept in, the malware scan of it, the table each version of it is recorded in,
+ * and the queue and worker that release it. AWS generates the URL's host here, and the distribution is in us-east-1, so the
  * stack writes the host to a parameter there for the distribution's stack to read.
  *
  * The function is built with the stage's domains and the repository each is released from, and
@@ -51,7 +53,8 @@ export class SharedReleaseStack extends Stack {
     });
 
     const codeBucketName = domainCodeBucketName(stage.shared.account);
-    // By name, since the table's policy names the roles, and each role is granted the table.
+    // By name, since the table's policy names the roles, and each role is granted the table. The
+    // bucket's policy names GuardDuty's role the same way.
     const roleArn = (name: string) =>
       `arn:aws:iam::${stage.shared.account}:role/${name}`;
 
@@ -109,10 +112,15 @@ export class SharedReleaseStack extends Stack {
             ],
       ),
     });
-    new DomainCodeBucket(this, "Code", {
+    const code = new DomainCodeBucket(this, "Code", {
       bucketName: codeBucketName,
       writerRoleArn: ci.role.roleArn,
+      scannerRoleArn: roleArn(DOMAIN_CODE_SCAN_NAME),
       readers: bundleReaders(stage),
+    });
+    new DomainCodeScan(this, "CodeScan", {
+      bucketName: codeBucketName,
+      bucket: code.bucket,
     });
 
     new CrossRegionParameters(this, "CrossRegion", {

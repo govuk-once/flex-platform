@@ -83,6 +83,97 @@ function configuration(fields: Record<string, unknown>) {
   return { Configuration: { CodeSha256: CODE_SHA256, ...fields } };
 }
 
+describe("scanTag", () => {
+  const tagged = (value: string) => ({
+    TagSet: [
+      { Key: "team", Value: "example" },
+      { Key: "GuardDutyMalwareScanStatus", Value: value },
+    ],
+  });
+
+  it("reads GuardDuty's tag on the version of the bundle it names", async () => {
+    const { aws, sent } = setUp({ s3: () => tagged("NO_THREATS_FOUND") });
+
+    await expect(
+      aws.scanTag(BUCKET, KEY, VERSION_ID, countdown()),
+    ).resolves.toBe("NO_THREATS_FOUND");
+    expect(sent.s3).toEqual([
+      {
+        command: "GetObjectTaggingCommand",
+        input: { Bucket: BUCKET, Key: KEY, VersionId: VERSION_ID },
+      },
+    ]);
+  });
+
+  // Whatever it is: what a value means is the release's to say.
+  it("answers the tag's value as it is", async () => {
+    const { aws } = setUp({ s3: () => tagged("SYNTHETIC") });
+
+    await expect(
+      aws.scanTag(BUCKET, KEY, VERSION_ID, countdown()),
+    ).resolves.toBe("SYNTHETIC");
+  });
+
+  it("reads again every five seconds until the object has the tag", async () => {
+    vi.useFakeTimers();
+    const { aws, sent } = setUp({
+      s3: () =>
+        sent.s3.length < 3
+          ? { TagSet: [{ Key: "team", Value: "example" }] }
+          : tagged("THREATS_FOUND"),
+    });
+
+    const tag = aws.scanTag(BUCKET, KEY, VERSION_ID, countdown());
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(sent.s3).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(tag).resolves.toBe("THREATS_FOUND");
+    expect(sent.s3).toHaveLength(3);
+    vi.useRealTimers();
+  });
+
+  it("answers nothing for an object with no tag by the end of the wait", async () => {
+    vi.useFakeTimers();
+    const { aws, sent } = setUp({ s3: () => ({}) });
+
+    const tag = aws.scanTag(BUCKET, KEY, VERSION_ID, countdown(12_000));
+    await vi.advanceTimersByTimeAsync(12_000);
+
+    await expect(tag).resolves.toBeUndefined();
+    // At 0, 5 and 10 seconds: another read would come after the wait.
+    expect(sent.s3).toHaveLength(3);
+    vi.useRealTimers();
+  });
+
+  // Slow reads take time the sleeps don't account for. Counting sleeps alone would read a fourth
+  // time here, at 15 seconds of a 17-second wait, and overrun the attempt.
+  it("ends the wait by the clock, so the time its reads take is counted", async () => {
+    vi.useFakeTimers();
+    const { aws, sent } = setUp({ s3: () => ({}) });
+    // What is left after each read: 3 seconds a read, and 5 a sleep.
+    const left = [17_000, 9_000, 1_000];
+    let asked = 0;
+
+    const tag = aws.scanTag(BUCKET, KEY, VERSION_ID, () => left[asked++] ?? 0);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(tag).resolves.toBeUndefined();
+    expect(sent.s3).toHaveLength(3);
+    expect(asked).toBe(3);
+    vi.useRealTimers();
+  });
+
+  it("reads once when there is no time to wait", async () => {
+    const { aws, sent } = setUp({ s3: () => ({}) });
+
+    await expect(
+      aws.scanTag(BUCKET, KEY, VERSION_ID, () => 0),
+    ).resolves.toBeUndefined();
+    expect(sent.s3).toHaveLength(1);
+  });
+});
+
 describe("bundleSha256", () => {
   it("hashes the version of the bundle it names, as it reads it", async () => {
     const { aws, sent } = setUp({

@@ -8,17 +8,24 @@
 import { randomBytes } from "node:crypto";
 
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { HeadObjectCommand, NotFound, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectTaggingCommand,
+  ListObjectVersionsCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import {
   createReleaseTable,
   encodeReleaseMessage,
+  isScanStatus,
   parseReleaseRequest,
   releaseGroup,
   type ReleaseKey,
   type ReleaseRecord,
   type ReleaseRequest,
   type ReleaseTable,
+  SCAN_STATUS_TAG,
+  type ScanStatus,
 } from "@repo/shared-release";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 
@@ -26,6 +33,15 @@ import type { CiReleases, CiUploads } from "./types.ts";
 
 /** The version of the object under a key, or `undefined` when there is none. */
 export type FindBundle = (key: string) => Promise<string | undefined>;
+
+/**
+ * What GuardDuty has tagged a version of a bundle, or `undefined` when it has no such tag, or one
+ * with a value GuardDuty doesn't give.
+ */
+export type FindScan = (
+  key: string,
+  versionId: string,
+) => Promise<ScanStatus | undefined>;
 
 /** Records the release and queues it, and answers its ID. */
 export type QueueRelease = (request: ReleaseRequest) => Promise<string>;
@@ -35,23 +51,48 @@ export type FindRelease = (
   key: ReleaseKey,
 ) => Promise<ReleaseRecord | undefined>;
 
+// Found by listing, never by reading: the bucket lets nothing read a bundle until GuardDuty has
+// tagged it clean, and a listing shows an object whatever its tag. So a bundle is found as soon
+// as it is uploaded, and the release worker waits for its scan.
 export function createBundleFinder(
   uploads: CiUploads,
   s3 = new S3Client({ region: uploads.region }),
 ): FindBundle {
   return async (key) => {
-    try {
-      const { VersionId } = await s3.send(
-        new HeadObjectCommand({ Bucket: uploads.bucket, Key: key }),
-      );
-      // The bucket keeps versions, so an object has one. One without isn't a bundle to release.
-      return VersionId;
-    } catch (error) {
-      // S3 says an object isn't there, rather than refusing, because the role may list the
-      // bucket.
-      if (error instanceof NotFound) return undefined;
-      throw error;
-    }
+    const { Versions = [] } = await s3.send(
+      new ListObjectVersionsCommand({
+        Bucket: uploads.bucket,
+        Prefix: key,
+        // S3 lists keys in order, and a key comes before every longer key it starts. So the
+        // first entry is this key's newest version, if the key has one.
+        MaxKeys: 1,
+      }),
+    );
+    // A listing matches by prefix, so the entry may be another key's. The bucket keeps versions,
+    // so an object has one. One without isn't a bundle to release.
+    return Versions.find(
+      (version) => version.Key === key && version.IsLatest === true,
+    )?.VersionId;
+  };
+}
+
+// Read from the object each time, and recorded nowhere: the tag is what the bucket and the release
+// worker go by, so the answer is what GuardDuty says of the bundle now. The bucket lets this
+// role read a bundle's tags, never the bundle.
+export function createScanFinder(
+  uploads: CiUploads,
+  s3 = new S3Client({ region: uploads.region }),
+): FindScan {
+  return async (key, versionId) => {
+    const { TagSet = [] } = await s3.send(
+      new GetObjectTaggingCommand({
+        Bucket: uploads.bucket,
+        Key: key,
+        VersionId: versionId,
+      }),
+    );
+    const value = TagSet.find((tag) => tag.Key === SCAN_STATUS_TAG)?.Value;
+    return value !== undefined && isScanStatus(value) ? value : undefined;
   };
 }
 
