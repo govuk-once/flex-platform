@@ -115,7 +115,6 @@ describe("FrontdoorSealingKeysStack", () => {
           stacks.find((stack) => stack.name === name)?.dependencies,
         ).toEqual([]);
         expect(waves[0]).toContain(name);
-        expect(waves.at(-1)).toContain(frontdoor);
         expect(waves.findIndex((wave) => wave.includes(frontdoor))).toBe(
           without.findIndex((wave) => wave.includes(frontdoor)),
         );

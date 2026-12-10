@@ -15,7 +15,7 @@ config/
   zones.ts                 every account's hosted zone, each named for the zone
   user-pools.ts            every Cognito user pool, with the app clients trusted in it
   domains.ts               every domain, once, with the repository that releases it
-  gateways.ts              every gateway, each named for its upstream's environment
+  gateways.ts              every gateway, each named for its upstream's environment and consumer
   utils/                   what reads config: choosing a stage and target, and checking it
 ```
 

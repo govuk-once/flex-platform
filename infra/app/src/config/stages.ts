@@ -27,7 +27,7 @@ export const STAGES: readonly StageConfig[] = [
             domains: [domains.example],
             zone: zones.DEVELOPMENT_FLEX_PLATFORM,
             network: { availabilityZones: ["eu-west-2a", "eu-west-2b"] },
-            gateways: [gateways.UDP_DEV],
+            gateways: [gateways.UDP_DEV_FLEXPLATFORMDEV],
           },
         ],
         frontdoor: {
@@ -56,7 +56,7 @@ export const STAGES: readonly StageConfig[] = [
             domains: [],
             zone: zones.STAGING_FLEX_PLATFORM,
             network: { availabilityZones: ["eu-west-2a", "eu-west-2b"] },
-            gateways: [],
+            gateways: [gateways.UDP_STAG_FLEXPLATFORMSTAGING],
           },
         ],
         frontdoor: {
@@ -87,7 +87,7 @@ export const STAGES: readonly StageConfig[] = [
             network: {
               availabilityZones: ["eu-west-2a", "eu-west-2b", "eu-west-2c"],
             },
-            gateways: [],
+            gateways: [gateways.UDP_DEV_FLEXDEVELOPMENT],
           },
         ],
         frontdoor: {
@@ -109,7 +109,7 @@ export const STAGES: readonly StageConfig[] = [
             network: {
               availabilityZones: ["eu-west-2a", "eu-west-2b", "eu-west-2c"],
             },
-            gateways: [],
+            gateways: [gateways.UDP_STAG_FLEXSTAGING],
           },
         ],
         frontdoor: {

@@ -25,6 +25,17 @@ function identityOf(environment: EnvironmentConfig): Map<string, string> {
   return values;
 }
 
+// What an upstream named for a gateway. It is no part of the identity, and may hold the
+// environment's name by chance, as a role an upstream names after its staging consumer does.
+function upstreamNames(environment: EnvironmentConfig): string[] {
+  return environment.domainAccounts.flatMap(({ gateways }) =>
+    gateways.flatMap(({ secret, roleArns }) => [
+      ...(secret === "create" ? [] : [secret]),
+      ...roleArns,
+    ]),
+  );
+}
+
 // An environment's config under an identity no environment has, so nothing could branch on it:
 // the config is unchanged, and the name, the accounts and the zones are the test's own. The twin's
 // accounts keep the order of the ones they replace, since a policy lists ARNs sorted, and an ARN
@@ -61,8 +72,12 @@ function templates(
   environment: EnvironmentConfig,
 ): Record<string, unknown> {
   const identity = identityOf(environment);
+  const upstream = upstreamNames(environment);
   const normalise = (text: string) => {
     let out = text;
+    // Before the name is replaced, since the twin has the same ones under another name.
+    for (const [index, value] of upstream.entries())
+      out = out.replaceAll(value, `{upstream name ${String(index)}}`);
     for (const [value, placeholder] of identity)
       out = out.replaceAll(value, placeholder);
     // The name anywhere, since CDK writes it into IDs with the hyphens taken out. Lambda@Edge's code
