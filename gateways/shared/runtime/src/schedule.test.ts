@@ -3,6 +3,7 @@ import {
   PutSecretValueCommand,
   SecretsManagerClient,
 } from "@aws-sdk/client-secrets-manager";
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { GrantedScript } from "@repo/gateway-config";
 import type { ScheduleContext, ScheduleScript } from "@repo/gateway-core";
 import {
@@ -22,13 +23,17 @@ import { createScheduleHandler } from "./schedule.ts";
 const ARN = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:dvla-AbCdEf";
 
 const ENV = {
+  FLEX_ENVIRONMENT: "development",
   FLEX_SCHEDULE_TARGET: "https://schedule.test",
   FLEX_UPSTREAM_SECRET_ARN: ARN,
   AWS_REGION: "eu-west-2",
 };
 
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+
 const INVOCATION: ScheduleInvocation = {
   awsRequestId: "run-1",
+  functionVersion: "$LATEST",
   getRemainingTimeInMillis: () => 60_000,
 };
 
@@ -151,6 +156,17 @@ describe("createScheduleHandler", () => {
       ).toThrow("Environment variable FLEX_SCHEDULE_TARGET must be set");
     });
 
+    it("refuses a schedule with no environment", () => {
+      const env = { ...ENV, FLEX_ENVIRONMENT: undefined };
+
+      expect(() =>
+        createScheduleHandler(
+          noAccess(() => Promise.resolve()),
+          env,
+        ),
+      ).toThrow("Environment variable FLEX_ENVIRONMENT must be set");
+    });
+
     it("doesn't take the gateway's upstream target in place of its own", () => {
       const env = {
         ...ENV,
@@ -192,8 +208,10 @@ describe("createScheduleHandler", () => {
 
     it("reads no secret ARN for a schedule without access", () => {
       const env = {
+        FLEX_ENVIRONMENT: "development",
         FLEX_SCHEDULE_TARGET: "https://schedule.test",
       };
+
       expect(() =>
         createScheduleHandler(
           noAccess(() => Promise.resolve()),
@@ -262,26 +280,96 @@ describe("createScheduleHandler", () => {
   });
 
   describe("a run", () => {
-    it("logs its start and its end, with the schedule, the run and the duration", async () => {
+    it("logs its start and its end, with the gateway, the schedule, the run's IDs and the duration", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+
       await createScheduleHandler(
         noAccess(() => Promise.resolve()),
         ENV,
       )(undefined, INVOCATION);
 
       const [started, finished] = capturedRecords();
-      expect(started).toMatchObject({
+      const ids = {
         name: "fixture",
+        gateway: "fixture",
+        environment: "development",
         schedule: "tidy",
-        runId: "run-1",
+        traceId: traceIdFor("run-1", NOW / 1000),
+        lambdaRequestId: "run-1",
+        functionVersion: "$LATEST",
+      };
+
+      expect(started).toMatchObject({
+        ...ids,
         msg: "Schedule run started",
+        telemetry: { event: "gateway_schedule_started", details: {} },
       });
       expect(finished).toMatchObject({
-        name: "fixture",
-        schedule: "tidy",
-        runId: "run-1",
+        ...ids,
         msg: "Schedule run finished",
+        telemetry: {
+          event: "gateway_schedule_finished",
+          details: { durationMs: expect.any(Number) as unknown },
+        },
       });
-      expect(finished?.durationMs).toBeTypeOf("number");
+      expect(finished?.traceId).toBe(started?.traceId);
+      expect(started).not.toHaveProperty("runId");
+      expect(started).not.toHaveProperty("domain");
+    });
+
+    it("gives each run a trace of its own", async () => {
+      const handler = createScheduleHandler(
+        noAccess(() => Promise.resolve()),
+        ENV,
+      );
+
+      await handler(undefined, INVOCATION);
+      await handler(undefined, { ...INVOCATION, awsRequestId: "run-2" });
+
+      const traceIds = new Set(capturedRecords().map(({ traceId }) => traceId));
+
+      expect(traceIds.size).toBe(2);
+    });
+
+    it("logs each request the script makes and each access to the secret, under the run", async () => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        Promise.resolve(new Response("{}")),
+      );
+
+      secretStore({ password: "SYNTHETIC_PASSWORD" });
+
+      await createScheduleHandler(
+        gateway({
+          secret: "read-write",
+          run: async (ctx) => {
+            await ctx.fetch(ctx.target);
+            await ctx.secret.update({ password: "SYNTHETIC_NEW_PASSWORD" });
+          },
+        }),
+        ENV,
+      )(undefined, INVOCATION);
+
+      const lines = capturedRecords();
+
+      expect(
+        lines.map((line) => (line.telemetry as { event: string }).event),
+      ).toEqual([
+        "gateway_schedule_started",
+        "gateway_schedule_fetched",
+        "gateway_schedule_secret_accessed",
+        "gateway_schedule_secret_accessed",
+        "gateway_schedule_finished",
+      ]);
+
+      for (const line of lines) {
+        expect(line).toMatchObject({
+          schedule: "tidy",
+          traceId: lines[0]?.traceId,
+          lambdaRequestId: "run-1",
+        });
+      }
+
+      expect(capturedOutput()).not.toContain("SYNTHETIC");
     });
 
     it("keeps a script's scalar fields under script, beside the schedule", async () => {
@@ -302,7 +390,7 @@ describe("createScheduleHandler", () => {
       );
       expect(line).toMatchObject({
         schedule: "tidy",
-        runId: "run-1",
+        lambdaRequestId: "run-1",
         script: { ageDays: 12, schedule: "other" },
       });
       expect(capturedOutput()).not.toContain("SYNTHETIC");
@@ -326,6 +414,7 @@ describe("createScheduleHandler", () => {
       );
       const run = handler(undefined, {
         awsRequestId: "run-1",
+        functionVersion: "$LATEST",
         getRemainingTimeInMillis: () => 2_000,
       });
       const settled = run.catch(() => undefined);
@@ -347,6 +436,7 @@ describe("createScheduleHandler", () => {
       const pending = failure(
         handler(undefined, {
           awsRequestId: "run-1",
+          functionVersion: "$LATEST",
           getRemainingTimeInMillis: () => 2_000,
         }),
       );
@@ -354,9 +444,17 @@ describe("createScheduleHandler", () => {
       const err = await pending;
 
       expect(err.message).toBe('Schedule "tidy" failed');
+
       const failed = capturedRecords().filter((record) => record.level === 50);
+
       expect(failed).toHaveLength(1);
-      expect(failed[0]?.msg).toBe("Schedule run ran out of time");
+      expect(failed[0]).toMatchObject({
+        msg: "Schedule run ran out of time",
+        telemetry: {
+          event: "gateway_schedule_timed_out",
+          details: { durationMs: expect.any(Number) as unknown },
+        },
+      });
     });
 
     it("logs a GatewayError's message, and throws a fixed error of its own", async () => {
@@ -379,12 +477,15 @@ describe("createScheduleHandler", () => {
       const failed = capturedRecords().filter((record) => record.level === 50);
       expect(failed).toHaveLength(1);
       expect(failed[0]).toMatchObject({
-        msg: "Schedule run failed",
+        msg: "DVLA refused the password",
         schedule: "tidy",
-        runId: "run-1",
-        err: {
-          code: "UPSTREAM_REJECTED",
-          message: "DVLA refused the password",
+        lambdaRequestId: "run-1",
+        telemetry: {
+          event: "gateway_schedule_failed",
+          details: {
+            durationMs: expect.any(Number) as unknown,
+            code: "UPSTREAM_REJECTED",
+          },
         },
       });
     });
@@ -404,8 +505,16 @@ describe("createScheduleHandler", () => {
       expect(capturedOutput()).not.toContain("SYNTHETIC");
       const failed = capturedRecords().filter((record) => record.level === 50);
       expect(failed).toHaveLength(1);
-      expect(failed[0]?.msg).toBe("Schedule run failed");
-      expect(failed[0]?.err).toHaveProperty("frames");
+      expect(failed[0]).toMatchObject({
+        msg: "Schedule run failed",
+        telemetry: {
+          event: "gateway_schedule_failed",
+          details: {
+            durationMs: expect.any(Number) as unknown,
+            frames: expect.any(Array) as unknown,
+          },
+        },
+      });
     });
 
     it("treats a GatewayError with a code that isn't one as any other error", async () => {

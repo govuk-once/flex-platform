@@ -13,6 +13,7 @@ import {
   BUNDLE,
   COMMIT,
   CONFIG,
+  TRACE_ID,
   VERSION,
 } from "../../test/helpers.ts";
 import {
@@ -192,10 +193,10 @@ describe("createReleaseQueue", () => {
     return { queueRelease, calls, sent };
   }
 
-  it("records the release, then sends its key in the domain's group, and answers its ID", async () => {
+  it("records the release, then sends its key in the domain's group with the request's trace, and answers its ID", async () => {
     const { queueRelease, calls, sent } = queue();
 
-    await expect(queueRelease(request)).resolves.toBe(ID);
+    await expect(queueRelease(request, TRACE_ID)).resolves.toBe(ID);
 
     expect(calls).toEqual([["create", ID, request, REQUESTED_AT]]);
     expect(sent).toEqual([
@@ -204,6 +205,9 @@ describe("createReleaseQueue", () => {
         input: {
           QueueUrl: CONFIG.releases.queueUrl,
           MessageBody: expect.any(String) as unknown,
+          MessageAttributes: {
+            traceId: { DataType: "String", StringValue: TRACE_ID },
+          },
           MessageGroupId: "development.example",
           MessageDeduplicationId: ID,
         },
@@ -224,7 +228,7 @@ describe("createReleaseQueue", () => {
       throw new TypeError("SYNTHETIC");
     });
 
-    await expect(queueRelease(request)).rejects.toThrow(TypeError);
+    await expect(queueRelease(request, TRACE_ID)).rejects.toThrow(TypeError);
     expect(calls).toContainEqual([
       "finish",
       KEY,
@@ -238,7 +242,7 @@ describe("createReleaseQueue", () => {
     const { queueRelease, calls, sent } = queue();
 
     await expect(
-      queueRelease({ ...request, versionId: "a version" }),
+      queueRelease({ ...request, versionId: "a version" }, TRACE_ID),
     ).rejects.toThrow(TypeError);
     expect(calls).toEqual([]);
     expect(sent).toEqual([]);
@@ -250,7 +254,7 @@ describe("createReleaseQueue", () => {
     const versionId =
       "3/L4kqtJlcpXroDTDmJ+rmSpXd3dIbrHY+MTRCxf3vjVBH40Nr8X8gdRQBpUMLUo";
 
-    await queueRelease({ ...request, versionId });
+    await queueRelease({ ...request, versionId }, TRACE_ID);
 
     expect(calls).toEqual([
       ["create", ID, { ...request, versionId }, REQUESTED_AT],

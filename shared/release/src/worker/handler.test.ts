@@ -1,3 +1,4 @@
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -18,15 +19,31 @@ import {
 } from "../../test/helpers.ts";
 import { createReleaseHandler } from "./handler.ts";
 import type { ReleaseAws } from "./release.ts";
-import type { SqsEvent } from "./types.ts";
+import type { SqsEvent, SqsRecord } from "./types.ts";
 
 const MESSAGE_ID = "059f36b4-87a3-44ab-83d2-661975830a7d";
 
 // The worker's clock, a second after the release was asked for.
 const NOW = REQUESTED_AT + 1000;
 
-function event(body: string): SqsEvent {
-  return { Records: [{ messageId: MESSAGE_ID, body }] };
+const TRACE_ID = "1-6b49d200-0123456789abcdef01234567";
+
+function event(
+  body: string,
+  messageAttributes: SqsRecord["messageAttributes"] = {
+    traceId: { stringValue: TRACE_ID },
+  },
+): SqsEvent {
+  return {
+    Records: [
+      {
+        messageId: MESSAGE_ID,
+        body,
+        attributes: { SentTimestamp: String(REQUESTED_AT) },
+        messageAttributes,
+      },
+    ],
+  };
 }
 
 function captureLogs() {
@@ -38,6 +55,7 @@ function captureLogs() {
 }
 
 const LAMBDA_FIELDS = {
+  traceId: TRACE_ID,
   lambdaRequestId: "lambda-request-1",
   functionVersion: "$LATEST",
 };
@@ -583,6 +601,63 @@ describe("createReleaseHandler", () => {
           },
         }),
       );
+    },
+  );
+
+  it.each<[string, SqsRecord["messageAttributes"]]>([
+    ["no trace ID", {}],
+    [
+      "one without a trace ID's form",
+      { traceId: { stringValue: "SYNTHETIC" } },
+    ],
+  ])(
+    "traces a message with %s by its own ID and when it was first sent, the same on every attempt",
+    async (_, attributes) => {
+      const logs = captureLogs();
+      const handler = handlerWith(
+        fakeAws(new FakeLambda()).aws,
+        new FakeTable(),
+      );
+
+      await handler(event("SYNTHETIC", attributes));
+      await handler(event("SYNTHETIC", attributes));
+
+      const traceId = traceIdFor(MESSAGE_ID, REQUESTED_AT / 1000);
+      expect(logs).toEqual([
+        expect.objectContaining({ traceId }),
+        expect.objectContaining({ traceId }),
+      ]);
+      expect(JSON.stringify(logs)).not.toContain("SYNTHETIC");
+    },
+  );
+
+  it.each<[string, SqsRecord["attributes"]]>([
+    ["no time it was sent", undefined],
+    ["a time that isn't one", { SentTimestamp: "-5000" }],
+  ])(
+    "traces a message with neither a trace ID nor %s by when the worker took it",
+    async (_, attributes) => {
+      const logs = captureLogs();
+      const handler = handlerWith(
+        fakeAws(new FakeLambda()).aws,
+        new FakeTable(),
+      );
+
+      await handler({
+        Records: [
+          {
+            messageId: MESSAGE_ID,
+            body: "{}",
+            ...(attributes !== undefined && { attributes }),
+          },
+        ],
+      });
+
+      expect(logs).toEqual([
+        expect.objectContaining({
+          traceId: traceIdFor(MESSAGE_ID, NOW / 1000),
+        }),
+      ]);
     },
   );
 

@@ -1,15 +1,12 @@
 ---
 title: Telemetry
-description: The one layout every platform log line follows, the IDs and fields each writer puts at its top, how a line times its work, and how to find a request's lines by its trace ID.
+description: The one layout every platform log line follows, the IDs and fields each writer puts at its top, how a line times its work, and how to find a request's or a job's lines by its trace ID.
 ---
 
-The Frontdoor's functions, the pipeline API, the release workers, the domain SDK and the gateways
-write their log lines in one layout, so one query on `traceId` finds a request's lines, whichever
-of them wrote it. Each component's page says what its lines hold: this page says how they are laid
-out.
-
-A gateway schedule run's lines are laid out as [a run](/flex-platform/gateways/schedules/#a-run)
-describes.
+The Frontdoor's functions, the pipeline API, the release workers, the domain SDK, the gateways and
+their schedules write their log lines in one layout, so one query on `traceId` finds a request's or
+a job's lines, whichever of them wrote it. Each component's page says what its lines hold: this page
+says how they are laid out.
 
 ## A line
 
@@ -32,8 +29,9 @@ key rotation write it through `logTelemetry`, in `@repo/cloudfront-js-utils`:
 }
 ```
 
-The [domain SDK's line](/flex-platform/domains/logging/#the-sdks-line) and a
-[gateway's call line](/flex-platform/gateways/logging/#a-calls-line) follow the same layout, with
+The [domain SDK's line](/flex-platform/domains/logging/#the-sdks-line), a
+[gateway's call line](/flex-platform/gateways/logging/#a-calls-line) and a
+[schedule run's lines](/flex-platform/gateways/schedules/#a-runs-lines) follow the same layout, with
 Pino's own fields beside it.
 
 - **The top level says which line this is and where it came from:** the IDs, and the platform
@@ -59,7 +57,7 @@ Each ID has one name on every line in this layout that holds it. No line holds a
 
 | Field | What it is |
 |---|---|
-| `traceId` | One request. The [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#logs) makes it, and sends it on as `x-correlation-id` |
+| `traceId` | One request or job. For a request, the [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#logs) makes it, and sends it on as `x-correlation-id`. For a job, see [following a job](#following-a-job) |
 | `frontdoorRequestId` | CloudFront's ID for the request |
 | `apiRequestId` | API Gateway's ID for the request |
 | `lambdaRequestId` | Lambda's ID for the invocation, `awsRequestId` on its context |
@@ -88,15 +86,14 @@ Lambda passes it, so no handler reads either from the environment.
 | [CloudFront Function](/flex-platform/frontdoor/cloudfront-function/#logs), and the [pipeline API's](/flex-platform/domains/release-pipeline/#the-first-check) | `traceId`, `frontdoorRequestId` | None |
 | [Lambda@Edge](/flex-platform/frontdoor/lambda-edge/#logs) | `traceId`, `frontdoorRequestId`, `lambdaRequestId`, `functionVersion`, and `domain` on `origin_request_forwarded` | `durationMs`, `keysFetchMs` |
 | [Pipeline API](/flex-platform/domains/release-pipeline/#what-the-api-checks) | `traceId`, `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the pipeline was allowed | `durationMs`, `keysFetchMs` |
-| [Release worker](/flex-platform/domains/release-pipeline/#what-a-release-does), [dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker) | `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the table holds the release | `durationMs` |
-| [Key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), [JWKS](/flex-platform/frontdoor/sealing-keys/#when-it-has-no-key-to-give), [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) | `lambdaRequestId`, `functionVersion` | None |
+| [Release worker](/flex-platform/domains/release-pipeline/#what-a-release-does), [dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker) | `traceId`, `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the table holds the release | `durationMs` |
+| [Key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails) | `traceId`, `lambdaRequestId`, `functionVersion` | None |
+| [JWKS](/flex-platform/frontdoor/sealing-keys/#its-log), [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) | `traceId`, `lambdaRequestId`, `functionVersion`, and `frontdoorRequestId` on JWKS's | `durationMs` |
 | [Domain SDK](/flex-platform/domains/logging/#the-sdks-line) | `traceId`, `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId`, `environment`, `domain`, `functionVersion`, `sdkVersion`, `route`, and `callId` on a [gateway call's line](/flex-platform/domains/logging/#a-gateway-calls-line) | `durationMs`, and `startMs` on a gateway call's line |
 | [Gateway](/flex-platform/gateways/logging/) | `traceId` and `callId` when the domain sent them, `lambdaRequestId`, `functionVersion`, `environment`, `gateway`, `operation`, and `frontdoorRequestId` and `domain` once the caller token is verified | `durationMs`, and `upstreamMs` on a call's line |
+| [A gateway's schedule](/flex-platform/gateways/schedules/#a-runs-lines) | `traceId`, `lambdaRequestId`, `functionVersion`, `environment`, `gateway`, `schedule` | `durationMs` |
 | CloudFront's access log, for the Frontdoor and the pipeline API | `frontdoorRequestId` as `x-edge-request-id`, and `traceId` as `viewer-request-log-data` | Its own `time-taken` |
 | The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | `apiRequestId`, `xrayTraceId`, and `environment` and `domain` as fixed text | Its own latency fields |
-
-The release workers, key rotation, JWKS and JWKS invalidation write no `traceId`: they don't run for
-one request.
 
 A gateway logs the `traceId` and `callId` the domain sent with each call, so `traceId` finds every
 gateway call a request made, and `callId` pairs each with the domain's line for it.
@@ -129,6 +126,9 @@ it made. The gateway also writes a line for each
 [load into its caches](/flex-platform/gateways/logging/#a-cache-loads-line), whose `durationMs` is
 that call's or that load's alone.
 
+A schedule run's `durationMs` is from when the run started, except on a line for an access to the
+secret or a request, which holds that one's own.
+
 A gateway's `durationMs` leaves out the time its function took to start. For a cold call, Lambda's
 `REPORT` line for the invocation gives it as `Init Duration`: search the log group for the call's
 `lambdaRequestId` as text.
@@ -155,3 +155,15 @@ on that name instead.
 Lambda@Edge's lines from copies that ran outside eu-west-2 are
 [dropped](/flex-platform/frontdoor/overview/#logs). The CloudFront Function's line and the access
 log cover each of those requests.
+
+## Following a job
+
+A job's lines share one `traceId`, made where the job starts:
+
+| Job | Its trace ID |
+|---|---|
+| A [release](/flex-platform/domains/release-pipeline/#what-a-release-does) | The trace ID of the pipeline API request that asked for it, so the API's line and every attempt's share it. A message sent without one is traced by its own ID, the same on every attempt |
+| A [key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails) run, a [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change), a [JWKS fetch](/flex-platform/frontdoor/sealing-keys/#its-log) | One for each invocation |
+| A [schedule run](/flex-platform/gateways/schedules/#a-runs-lines) | One for each run |
+
+A JWKS invalidation's `keyIds` join it to the key rotation run that changed those keys.

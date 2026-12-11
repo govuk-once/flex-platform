@@ -41,14 +41,17 @@ export const release: RouteHandler = async (
     return versionUnknown(traceId);
   }
 
-  const releaseId = await options.queueRelease({
-    ...target,
-    version: asked.version,
-    sha256,
-    versionId,
-    runId: pipeline.runId,
-    commit: pipeline.commit,
-  });
+  const releaseId = await options.queueRelease(
+    {
+      ...target,
+      version: asked.version,
+      sha256,
+      versionId,
+      runId: pipeline.runId,
+      commit: pipeline.commit,
+    },
+    traceId,
+  );
   logOutcome("ci_release_queued", request(), {
     ...logged,
     key,

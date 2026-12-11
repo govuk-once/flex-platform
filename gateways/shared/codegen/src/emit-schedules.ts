@@ -56,9 +56,9 @@ export const scheduleEntryModule = (
 import { createScheduleHandler } from "@repo/gateway-runtime/schedule";
 import run from ${JSON.stringify(scriptModule(schedule.name))};
 
-// Built while this module loads, so a schedule with no target, or without a secret it is granted,
-// stops the function as it starts. FLEX_SCHEDULE_TARGET and, where the schedule has access,
-// FLEX_UPSTREAM_SECRET_ARN are read here and nowhere else.
+// Built while this module loads, so a schedule with no target or environment, or without a secret
+// it is granted, stops the function as it starts. FLEX_SCHEDULE_TARGET, FLEX_ENVIRONMENT and, where
+// the schedule has access, FLEX_UPSTREAM_SECRET_ARN are read here and nowhere else.
 export const handler = createScheduleHandler({
   ${[
     `gatewayId: ${JSON.stringify(gatewayId)}`,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { RELEASE_ID, REQUEST } from "../test/helpers.ts";
 import {
@@ -6,6 +6,8 @@ import {
   parseReleaseMessage,
   parseReleaseRequest,
   releaseGroup,
+  releaseMessageAttributes,
+  releaseMessageTraceId,
 } from "./request.ts";
 
 const MESSAGE = {
@@ -46,6 +48,39 @@ describe("parseReleaseMessage", () => {
     ["a number for a name", JSON.stringify({ ...MESSAGE, domain: 1 })],
   ])("refuses %s", (_, text) => {
     expect(parseReleaseMessage(text)).toBeUndefined();
+  });
+});
+
+describe("releaseMessageTraceId", () => {
+  const TRACE_ID = "1-6b49d200-0123456789abcdef01234567";
+
+  it("reads back the trace ID the API sends", () => {
+    const { traceId } = releaseMessageAttributes(TRACE_ID);
+
+    assert.isDefined(traceId);
+
+    expect(
+      releaseMessageTraceId({ traceId: { stringValue: traceId.StringValue } }),
+    ).toBe(TRACE_ID);
+  });
+
+  it.each<[string, Parameters<typeof releaseMessageTraceId>[0]]>([
+    ["no attributes", undefined],
+    ["no trace ID", {}],
+    [
+      "one without a trace ID's form",
+      { traceId: { stringValue: "SYNTHETIC" } },
+    ],
+    ["one that isn't a string", { traceId: { stringValue: 1 as never } }],
+    [
+      "one only the prototype holds",
+      Object.create({ traceId: { stringValue: TRACE_ID } }) as Record<
+        string,
+        never
+      >,
+    ],
+  ])("takes none from %s", (_, attributes) => {
+    expect(releaseMessageTraceId(attributes)).toBeUndefined();
   });
 });
 

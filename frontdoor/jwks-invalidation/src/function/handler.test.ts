@@ -1,6 +1,8 @@
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createHandler, type InvalidationPorts } from "./handler.ts";
+import type { InvalidationPorts, KeysStreamEvent } from "./handler.ts";
+import { createHandler } from "./handler.ts";
 
 const NOW = new Date("2026-11-06T12:00:00Z");
 const DISTRIBUTION = "E1EXAMPLE";
@@ -9,6 +11,18 @@ const CONTEXT = {
   awsRequestId: "lambda-request-1",
   functionVersion: "$LATEST",
 };
+
+// Key rotation made one key and pruned another, which changed the table's count of its changes
+// too.
+const EVENT: KeysStreamEvent = {
+  Records: [
+    { dynamodb: { Keys: { keyId: { S: "20261106T120000Z" } } } },
+    { dynamodb: { Keys: { keyId: { S: "#version" } } } },
+    { dynamodb: { Keys: { keyId: { S: "20261009T120000Z" } } } },
+  ],
+};
+
+const KEY_IDS = ["20261009T120000Z", "20261106T120000Z"];
 
 function captureLogs(): unknown[] {
   const lines: unknown[] = [];
@@ -21,9 +35,17 @@ function captureLogs(): unknown[] {
 const telemetry = (level: string, event: string, details: object) => ({
   level,
   message: "telemetry",
+  traceId: traceIdFor(CONTEXT.awsRequestId, NOW.getTime() / 1000),
   lambdaRequestId: CONTEXT.awsRequestId,
   functionVersion: CONTEXT.functionVersion,
-  telemetry: { event, details },
+  telemetry: {
+    event,
+    details: {
+      durationMs: expect.any(Number) as unknown,
+      keyIds: KEY_IDS,
+      ...details,
+    },
+  },
 });
 
 function ports(overrides: Partial<InvalidationPorts> = {}) {
@@ -38,7 +60,10 @@ function ports(overrides: Partial<InvalidationPorts> = {}) {
   };
   const handler = createHandler(all, () => NOW);
 
-  return { handler: () => handler({}, CONTEXT), invalidations };
+  return {
+    handler: (event: KeysStreamEvent = EVENT) => handler(event, CONTEXT),
+    invalidations,
+  };
 }
 
 class AwsError extends Error {
@@ -115,6 +140,25 @@ describe("createHandler", () => {
       }),
     ]);
     expect(JSON.stringify(lines)).not.toContain("SYNTHETIC_MESSAGE");
+  });
+
+  it("names only what has a key ID's form among the keys the batch changed, once each", async () => {
+    const lines = captureLogs();
+    const { handler } = ports();
+
+    await handler({
+      Records: [
+        { dynamodb: { Keys: { keyId: { S: "SYNTHETIC text" } } } },
+        { dynamodb: { Keys: { keyId: { S: "20261106T120000Z" } } } },
+        { dynamodb: { Keys: { keyId: { S: "20261106T120000Z" } } } },
+        {},
+      ],
+    });
+
+    expect(lines).toMatchObject([
+      { telemetry: { details: { keyIds: ["20261106T120000Z"] } } },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("SYNTHETIC");
   });
 
   it("names no error whose name isn't AWS's kind", async () => {

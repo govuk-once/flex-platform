@@ -62,13 +62,13 @@ export function createReleaseHandler(options: ReleaseHandlerOptions) {
   ): Promise<SqsBatchResponse> => {
     const timeLeft = () =>
       context.getRemainingTimeInMillis() - RECORDING_TIME_MS;
-    return eachMessage(event, (messageId, body) =>
+    return eachMessage(event, (record) =>
       handle(
         options,
         targets,
         timeLeft,
-        messageLog(messageId, { context, now: options.now }),
-        body,
+        messageLog(record, { context, now: options.now }),
+        record.body,
       ),
     );
   };

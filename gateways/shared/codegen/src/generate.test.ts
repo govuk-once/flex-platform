@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -590,7 +590,7 @@ describe("the generated gateway", () => {
       ...built.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+"([^"]+)"/gm),
     ]
       .map((match) => match[1] ?? "")
-      .filter((specifier) => !specifier.startsWith("node:"));
+      .filter((specifier) => !isBuiltin(specifier));
 
     expect(built.startsWith("// GENERATED FILE.")).toBe(true);
     expect(imported).toEqual([]);
@@ -626,19 +626,21 @@ describe("the generated gateway", () => {
       expect(bundle).not.toContain("The fixture's schedule ran");
     });
 
-    it("starts under plain Node with its own target alone, and runs its script", async () => {
+    it("starts under plain Node with its own target and environment alone, and runs its script", async () => {
       // The deployed artifact, as the platform runs it, in an environment holding nothing of the
       // gateway's: no upstream target, no secret and no caller token's keys.
       const script = `
         const { handler } = await import(${JSON.stringify(pathToFileURL(scheduleBundlePath).href)});
-        await handler({}, { awsRequestId: "run-1", getRemainingTimeInMillis: () => 30000 });
+        await handler({}, { awsRequestId: "run-1", functionVersion: "$LATEST", getRemainingTimeInMillis: () => 30000 });
       `;
+
       const { stdout } = await execFile(
         process.execPath,
         ["--input-type=module", "-e", script],
         {
           env: {
             PATH: process.env.PATH,
+            FLEX_ENVIRONMENT: "development",
             FLEX_SCHEDULE_TARGET: "https://schedule.test",
           },
         },
@@ -655,8 +657,10 @@ describe("the generated gateway", () => {
       ]);
       expect(lines[0]).toMatchObject({
         name: "fixture",
+        environment: "development",
         schedule: "tidy",
-        runId: "run-1",
+        lambdaRequestId: "run-1",
+        functionVersion: "$LATEST",
       });
     }, 60_000);
   });

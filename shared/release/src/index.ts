@@ -3,13 +3,13 @@
 export { bundleKey } from "./bundle-key.ts";
 export type { DeadLetterConfig } from "./dead-letter/types.ts";
 export { isReleaseId } from "./release-id.ts";
+export type { ReleaseKey, ReleaseRequest } from "./request.ts";
 export {
   encodeReleaseMessage,
   parseReleaseMessage,
   parseReleaseRequest,
   releaseGroup,
-  type ReleaseKey,
-  type ReleaseRequest,
+  releaseMessageAttributes,
 } from "./request.ts";
 export {
   isScanStatus,

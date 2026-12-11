@@ -35,11 +35,11 @@ export function createDeadLetterHandler(options: DeadLetterHandlerOptions) {
     event: SqsEvent,
     context: InvocationContext,
   ): Promise<SqsBatchResponse> =>
-    eachMessage(event, (messageId, body) =>
+    eachMessage(event, (record) =>
       giveUp(
         options,
-        messageLog(messageId, { context, now: options.now }),
-        body,
+        messageLog(record, { context, now: options.now }),
+        record.body,
       ),
     );
 }

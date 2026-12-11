@@ -4,7 +4,7 @@
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import { isKeyId } from "@repo/frontdoor-shared";
 import type { InvocationContext } from "@repo/lambda-function";
-import { invocationFields } from "@repo/lambda-function";
+import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import type { KeyPolicy } from "./policy.ts";
@@ -29,10 +29,15 @@ export function createHandler(
   now: () => Date,
 ) {
   return async (event: unknown, context: InvocationContext): Promise<void> => {
-    const lambdaFields = invocationFields(context);
+    const at = now();
+
+    // No request starts a run, so its lines share a trace made for it.
+    const lambdaFields = {
+      traceId: invocationTraceId(context, at.getTime()),
+      ...invocationFields(context),
+    };
 
     try {
-      const at = now();
       const keyId = keyToRevoke(event);
       if (keyId !== undefined) {
         // Written and logged before the run, which needs KMS: whatever the run then fails at,

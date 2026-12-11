@@ -201,7 +201,8 @@ test an environment from outside the platform. See
 
 ## Trace ID
 
-The ID of one request, which the Frontdoor gives it. A caller reads it from `x-correlation-id`.
+The ID of one request or [job](/flex-platform/reference/telemetry/#following-a-job). The Frontdoor
+gives a request its trace ID, which a caller reads from `x-correlation-id`.
 [Telemetry](/flex-platform/reference/telemetry/#who-writes-what) lists where it is logged.
 
 ## Upstream

@@ -14,6 +14,7 @@ import {
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { GatewayError } from "./errors.ts";
+import type { LogSink } from "./logging.ts";
 import {
   createSecretReader,
   createSecretsClient,
@@ -22,6 +23,17 @@ import {
 
 const ARN = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:dvla-AbCdEf";
 const REGION = "eu-west-2";
+
+const SILENT: LogSink = { info: () => undefined, warn: () => undefined };
+
+function captureLog() {
+  const lines: { level: string; fields: object; message: string }[] = [];
+  const log: LogSink = {
+    info: (fields, message) => lines.push({ level: "info", fields, message }),
+    warn: (fields, message) => lines.push({ level: "warn", fields, message }),
+  };
+  return { log, lines };
+}
 
 type Command = GetSecretValueCommand | PutSecretValueCommand;
 
@@ -70,7 +82,7 @@ afterEach(() => {
 describe("createSecretReader", () => {
   it("reads the whole secret from the store every time, by its ARN", async () => {
     const { client, sent } = store({ password: "SYNTHETIC_PASSWORD" });
-    const reader = createSecretReader(ARN, client);
+    const reader = createSecretReader(ARN, client, SILENT);
 
     await expect(reader.read()).resolves.toEqual({
       password: "SYNTHETIC_PASSWORD",
@@ -90,7 +102,7 @@ describe("createSecretReader", () => {
     "refuses a secret that is %s without quoting it",
     async (_label, value, message) => {
       const err = await failure(
-        createSecretReader(ARN, store(value).client).read(),
+        createSecretReader(ARN, store(value).client, SILENT).read(),
       );
       expect(err.message).toMatch(message);
       expect(err.message).not.toContain("SYNTHETIC");
@@ -99,7 +111,7 @@ describe("createSecretReader", () => {
 
   it("refuses a secret with no string value", async () => {
     const { client } = store(undefined);
-    const err = await failure(createSecretReader(ARN, client).read());
+    const err = await failure(createSecretReader(ARN, client, SILENT).read());
     expect(err.message).toMatch(/has no value/);
   });
 
@@ -107,7 +119,7 @@ describe("createSecretReader", () => {
     const client = {
       send: () => Promise.resolve({ SecretString: "SYNTHETIC_PASSWORD" }),
     } as unknown as SecretsManagerClient;
-    const err = await failure(createSecretReader(ARN, client).read());
+    const err = await failure(createSecretReader(ARN, client, SILENT).read());
     expect(err.message).toBe("Gateway secret is not JSON");
   });
 
@@ -115,7 +127,7 @@ describe("createSecretReader", () => {
     const client = {
       send: () => Promise.reject(new Error("SYNTHETIC_RESPONSE_BODY")),
     } as unknown as SecretsManagerClient;
-    const err = await failure(createSecretReader(ARN, client).read());
+    const err = await failure(createSecretReader(ARN, client, SILENT).read());
     expect(err.message).toBe("Failed to read the gateway secret");
   });
 });
@@ -128,7 +140,7 @@ describe("createSecretWriter", () => {
       pending: "SYNTHETIC_PENDING",
     });
 
-    await createSecretWriter(ARN, client).update({
+    await createSecretWriter(ARN, client, SILENT).update({
       password: "SYNTHETIC_NEW_PASSWORD",
       pending: undefined,
       changedAt: "2026-12-04",
@@ -144,7 +156,7 @@ describe("createSecretWriter", () => {
 
   it("writes a field named __proto__ as a field, not a prototype", async () => {
     const { client, sent } = store({});
-    await createSecretWriter(ARN, client).update(
+    await createSecretWriter(ARN, client, SILENT).update(
       JSON.parse('{"__proto__": "SYNTHETIC"}') as Record<string, unknown>,
     );
     expect(JSON.stringify(written(sent))).toBe('{"__proto__":"SYNTHETIC"}');
@@ -152,7 +164,7 @@ describe("createSecretWriter", () => {
 
   it("writes once per update, with a token of its own", async () => {
     const { client, sent } = store({});
-    const writer = createSecretWriter(ARN, client);
+    const writer = createSecretWriter(ARN, client, SILENT);
     await writer.update({ a: "SYNTHETIC" });
     await writer.update({ b: "SYNTHETIC" });
 
@@ -166,7 +178,9 @@ describe("createSecretWriter", () => {
   it("writes nothing when the read fails", async () => {
     const send = vi.fn(() => Promise.reject(new Error("SYNTHETIC")));
     const client = { send } as unknown as SecretsManagerClient;
-    const err = await failure(createSecretWriter(ARN, client).update({ a: 1 }));
+    const err = await failure(
+      createSecretWriter(ARN, client, SILENT).update({ a: 1 }),
+    );
     expect(err.message).toBe("Failed to read the gateway secret");
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -178,7 +192,9 @@ describe("createSecretWriter", () => {
           ? Promise.resolve({ SecretString: "{}" })
           : Promise.reject(new Error("SYNTHETIC_RESPONSE_BODY")),
     } as unknown as SecretsManagerClient;
-    const err = await failure(createSecretWriter(ARN, client).update({ a: 1 }));
+    const err = await failure(
+      createSecretWriter(ARN, client, SILENT).update({ a: 1 }),
+    );
     expect(err.message).toBe("Failed to write the gateway secret");
   });
 
@@ -188,7 +204,7 @@ describe("createSecretWriter", () => {
   ])("refuses changes given as %s, before reading", async (_label, changes) => {
     const { client, sent } = store({});
     const err = await failure(
-      createSecretWriter(ARN, client).update(changes as never),
+      createSecretWriter(ARN, client, SILENT).update(changes as never),
     );
     expect(err.message).toBe(
       "A secret update takes an object of the fields to change",
@@ -199,10 +215,102 @@ describe("createSecretWriter", () => {
   it("refuses changes JSON can't hold, without writing", async () => {
     const { client, sent } = store({});
     const err = await failure(
-      createSecretWriter(ARN, client).update({ big: 1n }),
+      createSecretWriter(ARN, client, SILENT).update({ big: 1n }),
     );
     expect(err.message).toBe("Secret changes must be values JSON can hold");
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("timing the store", () => {
+  it("logs each read and write with how long it took, and nothing of the secret", async () => {
+    const { client } = store({ password: "SYNTHETIC_PASSWORD" });
+    const { log, lines } = captureLog();
+
+    await createSecretWriter(ARN, client, log).update({
+      password: "SYNTHETIC_NEW_PASSWORD",
+    });
+
+    expect(lines).toEqual([
+      {
+        level: "info",
+        fields: {
+          telemetry: {
+            event: "gateway_schedule_secret_accessed",
+            details: {
+              action: "read",
+              durationMs: expect.any(Number) as unknown,
+            },
+          },
+        },
+        message: "The gateway secret was read",
+      },
+      {
+        level: "info",
+        fields: {
+          telemetry: {
+            event: "gateway_schedule_secret_accessed",
+            details: {
+              action: "write",
+              durationMs: expect.any(Number) as unknown,
+            },
+          },
+        },
+        message: "The gateway secret was written",
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("SYNTHETIC");
+  });
+
+  it.each([
+    ["read", "The gateway secret could not be read"],
+    ["write", "The gateway secret could not be written"],
+  ] as const)(
+    "logs a %s that failed by the error's name alone",
+    async (action, message) => {
+      class AccessDeniedException extends Error {
+        override name = "AccessDeniedException";
+      }
+      const client = {
+        send: (command: Command) =>
+          action === "write" && command instanceof GetSecretValueCommand
+            ? Promise.resolve({ SecretString: "{}" })
+            : Promise.reject(new AccessDeniedException("SYNTHETIC_BODY")),
+      } as unknown as SecretsManagerClient;
+      const { log, lines } = captureLog();
+
+      await failure(createSecretWriter(ARN, client, log).update({ a: 1 }));
+
+      expect(lines.at(-1)).toEqual({
+        level: "warn",
+        fields: {
+          telemetry: {
+            event: "gateway_schedule_secret_accessed",
+            details: {
+              action,
+              durationMs: expect.any(Number) as unknown,
+              reason: "AccessDeniedException",
+            },
+          },
+        },
+        message,
+      });
+      expect(JSON.stringify(lines)).not.toContain("SYNTHETIC");
+    },
+  );
+
+  it("fails no access for a log that throws", async () => {
+    const { client } = store({ a: 1 });
+    const log: LogSink = {
+      info: () => {
+        throw new Error("log failed");
+      },
+      warn: () => undefined,
+    };
+
+    await expect(createSecretReader(ARN, client, log).read()).resolves.toEqual({
+      a: 1,
+    });
   });
 });
 
@@ -241,9 +349,11 @@ describe("createSecretsClient", () => {
     vi.stubEnv("AWS_ACCESS_KEY_ID", "AKIASYNTHETIC");
     vi.stubEnv("AWS_SECRET_ACCESS_KEY", "SYNTHETIC");
     try {
-      await createSecretWriter(ARN, createSecretsClient(REGION)).update({
-        password: "SYNTHETIC_PASSWORD",
-      });
+      await createSecretWriter(ARN, createSecretsClient(REGION), SILENT).update(
+        {
+          password: "SYNTHETIC_PASSWORD",
+        },
+      );
       expect(tokens).toHaveLength(2);
       expect(tokens[0]).toBeTypeOf("string");
       expect(tokens[1]).toBe(tokens[0]);

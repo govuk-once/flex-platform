@@ -1,11 +1,13 @@
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { GrantedScript } from "@repo/gateway-config";
 import type { ScheduleContext } from "@repo/gateway-core";
-import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { type Env, requiredEnv } from "@repo/utils/required-env";
+import { startTimer } from "@repo/utils/start-timer";
 
 import { loggerUnder } from "./context.ts";
-import { GatewayError } from "./errors.ts";
+import { isDeclaredError } from "./errors.ts";
+import type { LogSink } from "./logging.ts";
 import { createLogger } from "./logging.ts";
 import { runFetch } from "./schedule-fetch.ts";
 import { secretRegion } from "./secret-provider.ts";
@@ -14,6 +16,7 @@ import {
   createSecretsClient,
   createSecretWriter,
 } from "./secret-store.ts";
+import type { GatewayEvent } from "./telemetry.ts";
 import { readGatewayRegion, readUpstreamSecretArn } from "./upstream-target.ts";
 
 // Where a schedule's deployment gives it its own address. It is required and has no fallback,
@@ -27,6 +30,7 @@ const DEADLINE_SAFETY_MARGIN_MS = 500;
 // What Lambda passes a handler beside its event, of which a run reads only this.
 export interface ScheduleInvocation {
   readonly awsRequestId: string;
+  readonly functionVersion: string;
   getRemainingTimeInMillis(): number;
 }
 
@@ -37,13 +41,14 @@ export type ScheduleHandler = (
 
 // A run's context before the secret, which its entry's access decides.
 type RunContext = Omit<ScheduleContext<"none">, "access">;
-type Start = (ctx: RunContext) => Promise<void>;
+type Start = (ctx: RunContext, log: LogSink) => Promise<void>;
 
 class RanOutOfTime extends Error {}
 
 // Builds the context the entry's access says, whatever the script expected: a script with no
 // access is given no secret, and one with `"read"` is given no update. The secret's ARN is read
-// only for an entry that grants access.
+// only for an entry that grants access. Its client is built once, and each run's secret logs
+// through that run's logger.
 function starter(name: string, entry: GrantedScript, env: Env): Start {
   switch (entry.secret) {
     case undefined: {
@@ -52,13 +57,25 @@ function starter(name: string, entry: GrantedScript, env: Env): Start {
     }
     case "read": {
       const { run } = entry;
-      const secret = createSecretReader(...secretAt(env));
-      return (ctx) => run({ ...ctx, access: "read", secret });
+      const [arn, client] = secretAt(env);
+
+      return (ctx, log) =>
+        run({
+          ...ctx,
+          access: "read",
+          secret: createSecretReader(arn, client, log),
+        });
     }
     case "read-write": {
       const { run } = entry;
-      const secret = createSecretWriter(...secretAt(env));
-      return (ctx) => run({ ...ctx, access: "read-write", secret });
+      const [arn, client] = secretAt(env);
+
+      return (ctx, log) =>
+        run({
+          ...ctx,
+          access: "read-write",
+          secret: createSecretWriter(arn, client, log),
+        });
     }
     default:
       throw new TypeError(
@@ -82,8 +99,8 @@ export type ScheduleToRun = {
 } & GrantedScript;
 
 // The Lambda handler for one of a gateway's schedules. Everything is checked as the function
-// starts: the schedule has a script, its address is set, and, where it has access, the secret's
-// ARN is in the function's region. Nothing is read from AWS until a run.
+// starts: the schedule has a script, its address and environment are set, and, where it has
+// access, the secret's ARN is in the function's region. Nothing is read from AWS until a run.
 export function createScheduleHandler(
   schedule: ScheduleToRun,
   env: Env = process.env,
@@ -101,15 +118,22 @@ export function createScheduleHandler(
   }
   const target = requiredEnv(SCHEDULE_TARGET_ENV, env);
   const start = starter(name, schedule, env);
-  const logger = createLogger(gatewayId);
+  const logger = createLogger(gatewayId, requiredEnv("FLEX_ENVIRONMENT", env));
 
   return async (_event, invocation): Promise<void> => {
+    const elapsedMs = startTimer();
+
+    const { awsRequestId, functionVersion } = invocation;
+
     const log = logger.child({
       schedule: name,
-      runId: invocation.awsRequestId,
+      traceId: traceIdFor(awsRequestId, Date.now() / 1000),
+      lambdaRequestId: awsRequestId,
+      functionVersion,
     });
-    const started = Date.now();
-    const durationMs = () => Date.now() - started;
+
+    const ended = () => ({ durationMs: elapsedMs() });
+
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -128,39 +152,62 @@ export function createScheduleHandler(
       );
     });
 
-    log.info("Schedule run started");
+    log.info(
+      {
+        telemetry: {
+          event: "gateway_schedule_started",
+          details: {},
+        } satisfies GatewayEvent,
+      },
+      "Schedule run started",
+    );
     try {
       await Promise.race([
-        start({
-          signal,
-          log: loggerUnder("script", log),
-          fetch: runFetch(signal),
-          target,
-        }),
+        start(
+          {
+            signal,
+            log: loggerUnder("script", log),
+            fetch: runFetch(signal, log),
+            target,
+          },
+          log,
+        ),
         deadline,
       ]);
     } catch (err: unknown) {
       try {
         if (err instanceof RanOutOfTime) {
           log.error(
-            { durationMs: durationMs() },
+            {
+              telemetry: {
+                event: "gateway_schedule_timed_out",
+                details: ended(),
+              } satisfies GatewayEvent,
+            },
             "Schedule run ran out of time",
           );
-        } else if (
-          err instanceof GatewayError &&
-          Object.hasOwn(ERROR_CODES, err.code)
-        ) {
+        } else if (isDeclaredError(err)) {
           log.error(
             {
-              durationMs: durationMs(),
-              err: { code: err.code, message: err.message },
+              telemetry: {
+                event: "gateway_schedule_failed",
+                details: { ...ended(), code: err.code },
+              } satisfies GatewayEvent,
             },
-            "Schedule run failed",
+            err.message,
           );
         } else {
           // Nothing declared this error, so nothing about it is known to be safe to log.
           log.error(
-            { durationMs: durationMs(), err: describeUnexpectedError(err) },
+            {
+              telemetry: {
+                event: "gateway_schedule_failed",
+                details: {
+                  ...ended(),
+                  frames: describeUnexpectedError(err).frames,
+                },
+              } satisfies GatewayEvent,
+            },
             "Schedule run failed",
           );
         }
@@ -177,6 +224,14 @@ export function createScheduleHandler(
       // the same function.
       controller.abort();
     }
-    log.info({ durationMs: durationMs() }, "Schedule run finished");
+    log.info(
+      {
+        telemetry: {
+          event: "gateway_schedule_finished",
+          details: ended(),
+        } satisfies GatewayEvent,
+      },
+      "Schedule run finished",
+    );
   };
 }

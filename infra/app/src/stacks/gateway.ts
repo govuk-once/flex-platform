@@ -294,6 +294,7 @@ export class GatewayStack extends Stack {
         bundle: schedule.bundle,
         // Its own target alone: not the gateway's, nor anything of the caller token's.
         environment: {
+          FLEX_ENVIRONMENT: environment.name,
           FLEX_SCHEDULE_TARGET: target,
           ...(schedule.secret !== "none" && {
             FLEX_UPSTREAM_SECRET_ARN: secretArn,

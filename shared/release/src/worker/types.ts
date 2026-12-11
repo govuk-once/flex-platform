@@ -2,6 +2,8 @@
 
 import type { InvocationContext } from "@repo/lambda-function";
 
+import type { MessageAttribute } from "../request.ts";
+
 /**
  * One domain in one environment, and everything a release of it names. Each value is a plain
  * string, derived from the platform's config when the worker is built.
@@ -40,12 +42,18 @@ export interface ReleaseConfig {
   readonly targets: readonly ReleaseTarget[];
 }
 
+export interface SqsRecord {
+  readonly messageId: string;
+  readonly body: string;
+  readonly attributes?: { readonly SentTimestamp?: string };
+  readonly messageAttributes?: Readonly<
+    Record<string, MessageAttribute | undefined>
+  >;
+}
+
 /** The SQS event, as far as the worker reads it. The queue gives it one message at a time. */
 export interface SqsEvent {
-  readonly Records: readonly {
-    readonly messageId: string;
-    readonly body: string;
-  }[];
+  readonly Records: readonly SqsRecord[];
 }
 
 /** Lambda's context, as far as the worker reads it. */

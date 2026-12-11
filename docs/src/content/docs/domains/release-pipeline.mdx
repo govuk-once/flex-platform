@@ -527,6 +527,9 @@ The worker writes one log line for each attempt at a release, to `/flex/shared/r
 the platform's [telemetry layout](/flex-platform/reference/telemetry/). The line holds what
 happened, as a fixed code. At its top, it holds:
 
+- `traceId`, the trace ID of the API request that asked for the release, so one query finds the
+  API's line and every attempt's. See
+  [following a job](/flex-platform/reference/telemetry/#following-a-job);
 - the invocation's `lambdaRequestId`, and the worker's own `functionVersion`;
 - once the table holds the release: its `environment` and `domain`.
 

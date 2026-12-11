@@ -44,6 +44,9 @@ const signed: string[] = [];
 // What was asked of the release worker.
 const queued: ReleaseRequest[] = [];
 
+// The trace ID each release was queued with.
+const queuedTraces: string[] = [];
+
 // The bucket's objects, by key, and the version each holds.
 const objects = new Map<string, string>();
 
@@ -124,8 +127,9 @@ function handler(documents?: Record<string, unknown>) {
     findArtefact: (domain, version) =>
       Promise.resolve(artefacts.get(`${domain}/${version}`)?.sha256),
     findBundle: (key) => Promise.resolve(objects.get(key)),
-    queueRelease: (request) => {
+    queueRelease: (request, traceId) => {
       queued.push(request);
+      queuedTraces.push(traceId);
       return Promise.resolve(RELEASE_ID);
     },
     findRelease: (key) =>
@@ -196,6 +200,7 @@ describe("createCiHandler", () => {
     logged.length = 0;
     signed.length = 0;
     queued.length = 0;
+    queuedTraces.length = 0;
     objects.clear();
     artefacts.clear();
     releases.clear();
@@ -476,6 +481,7 @@ describe("createCiHandler", () => {
         commit: COMMIT,
       },
     ]);
+    expect(queuedTraces).toEqual([TRACE_ID]);
     expect(logged).toEqual([
       {
         level: "INFO",

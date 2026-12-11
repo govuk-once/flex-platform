@@ -352,14 +352,18 @@ The function answers with a 503 if a read fails, or if the table holds no key in
 The function never answers with an empty set. A caller could keep an empty set for an hour, and
 take it to mean there is nothing to seal to.
 
-The function logs each 503 as an error, and logs nothing for a good answer. Each line is in the
-platform's [telemetry layout](/flex-platform/reference/telemetry/), with the invocation's
-`lambdaRequestId` and the function's `functionVersion` at its top:
+### Its log
 
-| Event | Means |
-|---|---|
-| `jwks_read_failed` | The read failed. `reason` says why |
-| `jwks_no_current_key` | The table was read, and holds no key that has started and hasn't stopped |
+The function logs one line for each request, in the platform's
+[telemetry layout](/flex-platform/reference/telemetry/), with a `traceId` for the request,
+`lambdaRequestId`, `functionVersion`, and CloudFront's `frontdoorRequestId` at its top, and
+`durationMs` in its details:
+
+| Event | Level | Means |
+|---|---|---|
+| `jwks_served` | Info | The function answered with the key set |
+| `jwks_read_failed` | Error | The read failed. `reason` says why |
+| `jwks_no_current_key` | Error | The table was read, and holds no key that has started and hasn't stopped |
 
 The `reason` of `jwks_read_failed` is one of:
 
@@ -444,8 +448,9 @@ The function's role, `frontdoor-<environment>-jwks-invalidation`, may:
 - write to its own log group, `/flex/frontdoor/<environment>/jwks-invalidation`.
 
 The function logs one line each time it runs, in the platform's
-[telemetry layout](/flex-platform/reference/telemetry/), with the invocation's `lambdaRequestId`
-and the function's `functionVersion` at its top:
+[telemetry layout](/flex-platform/reference/telemetry/), with a `traceId` for the run,
+`lambdaRequestId` and `functionVersion` at its top, and `durationMs` and `keyIds`, the keys whose
+change invoked it, in its details:
 
 | Event | Level | Means |
 |---|---|---|
