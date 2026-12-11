@@ -126,58 +126,54 @@ describe("accountNames", () => {
 });
 
 describe("waveOutputs", () => {
-  // The deploy workflow reads these lines as job outputs, and each wave's job takes its matrix
-  // from one.
-  it("writes each wave as a GitHub output, its stacks space-separated", () => {
+  // The deploy workflow reads these lines as job outputs. Each wave's job takes its matrix from
+  // one, and the account's name and stacks from the last.
+  it("writes each wave's accounts as a GitHub output, then their names and stacks", () => {
     const [dev] = FIXTURE_STAGES;
 
     expect(waveOutputs(dev, inventory(synthesizedStage(dev)))).toBe(
       [
-        `wave1=${JSON.stringify([
-          {
-            account: "100000000001",
-            name: "shared",
-            stacks: "shared-flow-logs shared-identity shared-release",
+        `wave1=${JSON.stringify(["100000000001", "100000000002", "100000000003"])}`,
+        `wave2=${JSON.stringify(["100000000001", "100000000003"])}`,
+        `wave3=${JSON.stringify(["100000000003"])}`,
+        `wave4=${JSON.stringify(["100000000002"])}`,
+        `deploys=${JSON.stringify({
+          wave1: {
+            "100000000001": {
+              name: "shared",
+              stacks: "shared-flow-logs shared-identity shared-release",
+            },
+            "100000000002": {
+              name: "frontdoor-sandbox",
+              stacks:
+                "frontdoor-sandbox-caller-token-keys frontdoor-sandbox-edge-logs-eu-west-2 frontdoor-sandbox-sealing-keys",
+            },
+            "100000000003": {
+              name: "sandbox-main",
+              stacks: "domainaccount-sandbox-main",
+            },
           },
-          {
-            account: "100000000002",
-            name: "frontdoor-sandbox",
-            stacks:
-              "frontdoor-sandbox-caller-token-keys frontdoor-sandbox-edge-logs-eu-west-2 frontdoor-sandbox-sealing-keys",
+          wave2: {
+            "100000000001": { name: "shared", stacks: "shared-management" },
+            "100000000003": {
+              name: "sandbox-main",
+              stacks: "network-sandbox-main",
+            },
           },
-          {
-            account: "100000000003",
-            name: "sandbox-main",
-            stacks: "domainaccount-sandbox-main",
+          wave3: {
+            "100000000003": {
+              name: "sandbox-main",
+              stacks:
+                "domain-sandbox-domain-a domain-sandbox-domain-b gateway-sandbox-main-udp",
+            },
           },
-        ])}`,
-        `wave2=${JSON.stringify([
-          {
-            account: "100000000001",
-            name: "shared",
-            stacks: "shared-management",
+          wave4: {
+            "100000000002": {
+              name: "frontdoor-sandbox",
+              stacks: "frontdoor-sandbox",
+            },
           },
-          {
-            account: "100000000003",
-            name: "sandbox-main",
-            stacks: "network-sandbox-main",
-          },
-        ])}`,
-        `wave3=${JSON.stringify([
-          {
-            account: "100000000003",
-            name: "sandbox-main",
-            stacks:
-              "domain-sandbox-domain-a domain-sandbox-domain-b gateway-sandbox-main-udp",
-          },
-        ])}`,
-        `wave4=${JSON.stringify([
-          {
-            account: "100000000002",
-            name: "frontdoor-sandbox",
-            stacks: "frontdoor-sandbox",
-          },
-        ])}`,
+        })}`,
         "",
       ].join("\n"),
     );

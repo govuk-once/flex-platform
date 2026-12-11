@@ -97,9 +97,14 @@ export function deployWaves(
 }
 
 /**
- * A stage's plan as the deploy workflow reads it: a line `wave<n>=<json>` for each of its wave
- * jobs, which takes the list as its matrix. Each entry is an account, its name and its stacks,
- * space-separated as `cdk deploy` takes them. A wave with nothing in it is an empty list.
+ * A stage's plan as the deploy workflow reads it, as GitHub output lines. For each of its wave
+ * jobs, `wave<n>=<json>` lists the accounts in the wave, which the job takes as its matrix. A wave
+ * with nothing in it is an empty list. Then `deploys=<json>` gives, by wave and account, the
+ * account's name and its stacks, space-separated as `cdk deploy` takes them.
+ *
+ * The matrix holds only the account because GitHub adds every matrix value to the job's name. The
+ * name can't take a value from the matrix itself: a wave that is skipped never expands its
+ * matrix, and shows the expression as written.
  */
 export function waveOutputs(
   stage: StageConfig,
@@ -107,12 +112,20 @@ export function waveOutputs(
 ): string {
   const names = accountNames(stage);
   const waves = deployWaves(stacks);
-  return Array.from({ length: DEPLOY_WAVES }, (_, index) => {
-    const wave = (waves[index] ?? []).map((deploy) => ({
-      account: deploy.account,
-      name: heldValue(names, deploy.account),
-      stacks: deploy.stacks.join(" "),
-    }));
-    return `wave${String(index + 1)}=${JSON.stringify(wave)}\n`;
-  }).join("");
+  const deploys: Record<string, Record<string, object>> = {};
+  const lines = Array.from({ length: DEPLOY_WAVES }, (_, index) => {
+    const wave = `wave${String(index + 1)}`;
+    const accounts = waves[index] ?? [];
+    deploys[wave] = Object.fromEntries(
+      accounts.map((deploy) => [
+        deploy.account,
+        {
+          name: heldValue(names, deploy.account),
+          stacks: deploy.stacks.join(" "),
+        },
+      ]),
+    );
+    return `${wave}=${JSON.stringify(accounts.map((deploy) => deploy.account))}\n`;
+  });
+  return `${lines.join("")}deploys=${JSON.stringify(deploys)}\n`;
 }
