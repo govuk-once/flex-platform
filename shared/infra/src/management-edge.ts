@@ -7,7 +7,7 @@ import {
   functionUrlOrigin,
   requireRegion,
 } from "@repo/infra-constructs";
-import { CI_TOKEN_HEADER } from "@repo/shared-viewer-request";
+import { CI_TOKEN_HEADER } from "@repo/shared-common/ci-token";
 import { Validations } from "aws-cdk-lib";
 import type { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import {

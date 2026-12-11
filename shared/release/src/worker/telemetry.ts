@@ -5,8 +5,7 @@
 
 import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
-
-import type { ScanStatus } from "../scan-status.ts";
+import type { ScanStatus } from "@repo/shared-common";
 
 export type ReleaseEventName =
   | "release_done"

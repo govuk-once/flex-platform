@@ -1,4 +1,5 @@
-import type { ReleaseRecord, ScanStatus } from "@repo/shared-release";
+import type { ScanStatus } from "@repo/shared-common";
+import type { ReleaseRecord } from "@repo/shared-release";
 
 import type { SignedUpload } from "./sign-upload.ts";
 import type { FunctionUrlResult } from "./types.ts";

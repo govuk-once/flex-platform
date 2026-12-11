@@ -21,6 +21,7 @@
     "@repo/gateway-infra": "workspace:*",
     "@repo/gateway-service-udp": "workspace:*",
     "@repo/infra-constructs": "workspace:*",
+    "@repo/shared-common": "workspace:*",
     "@repo/shared-infra": "workspace:*",
     "@repo/shared-release": "workspace:*",
     "@repo/shared-viewer-request": "workspace:*",

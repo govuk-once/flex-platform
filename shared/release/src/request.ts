@@ -9,6 +9,7 @@
 
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
+import { isCommit, isGithubId } from "@repo/shared-common";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 import { isTraceId } from "@repo/utils/is-trace-id";
 import { ownValue } from "@repo/utils/own-value";
@@ -43,10 +44,6 @@ export interface ReleaseKey {
 // S3 writes a version ID of up to 1,024 bytes. AWS's own examples hold "+" and "/" as well as
 // URL-safe characters, so base64's are allowed too.
 const VERSION_ID = /^[A-Za-z0-9._+/=-]{1,1024}$/;
-
-const RUN_ID = /^\d{1,20}$/;
-
-const COMMIT = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
 
 /** The request's fields, each a string, as the API writes them to the table. */
 export const REQUEST_FIELDS = [
@@ -143,8 +140,8 @@ export function parseReleaseRequest(
     !matches(version, isBundleVersion) ||
     !matches(sha256, isSha256Hex) ||
     !matches(versionId, (value) => VERSION_ID.test(value)) ||
-    !optional(runId, (value) => RUN_ID.test(value)) ||
-    !optional(commit, (value) => COMMIT.test(value))
+    !optional(runId, isGithubId) ||
+    !optional(commit, isCommit)
   ) {
     return undefined;
   }

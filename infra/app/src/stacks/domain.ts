@@ -18,8 +18,8 @@ import {
   securityGroupIdParameterName,
   subnetIdsParameterName,
 } from "@repo/infra-constructs";
+import { bundleKey } from "@repo/shared-common";
 import { domainCodeBucketName, RELEASE_WORKER_NAME } from "@repo/shared-infra";
-import { bundleKey } from "@repo/shared-release";
 import { Stack } from "aws-cdk-lib";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";

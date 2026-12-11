@@ -14,21 +14,20 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
+import type { ScanStatus } from "@repo/shared-common";
+import { isScanStatus, SCAN_STATUS_TAG } from "@repo/shared-common";
 import type {
   ReleaseKey,
   ReleaseRecord,
   ReleaseRequest,
   ReleaseTable,
-  ScanStatus,
 } from "@repo/shared-release";
 import {
   createReleaseTable,
   encodeReleaseMessage,
-  isScanStatus,
   parseReleaseRequest,
   releaseGroup,
   releaseMessageAttributes,
-  SCAN_STATUS_TAG,
 } from "@repo/shared-release";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 
