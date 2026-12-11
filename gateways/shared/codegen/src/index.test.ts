@@ -7,16 +7,7 @@ import * as layout from "./layout.ts";
 // breaks it fails here rather than in whatever imports it next.
 describe("@repo/gateway-codegen", () => {
   it("exports what the CLI and its callers use", () => {
-    expect(Object.keys(codegen).toSorted()).toEqual([
-      "COMPOSITION",
-      "CONTAINS_BOUNDS",
-      "ProblemsError",
-      "SUBSCHEMAS",
-      "SUBSCHEMA_LISTS",
-      "SUBSCHEMA_MAPS",
-      "checkValue",
-      "emitValidators",
-    ]);
+    expect(Object.keys(codegen).toSorted()).toEqual(["emitValidators"]);
   });
 
   it("names the directories and files a generated gateway holds", () => {

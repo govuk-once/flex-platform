@@ -5,6 +5,7 @@ import path from "node:path";
 import type { GatewaySchemas } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
 import { ownValue } from "@repo/utils/own-value";
+import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { generate } from "json-schema-faker";
 
@@ -19,7 +20,6 @@ import {
   readFixtureFile,
 } from "./fixtures.ts";
 import { FIXTURES_DIR } from "./layout.ts";
-import { ProblemsError } from "./problems-error.ts";
 import { loadVersions, SchemaStoreError } from "./schema-store.ts";
 
 // Writes a fixture for each operation that has none, so a gateway's mock can answer every

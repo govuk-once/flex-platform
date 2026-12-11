@@ -1,7 +1,8 @@
+import { ProblemsError } from "@repo/utils/problems-error";
+
 import { compareCandidate } from "./compare-schemas.ts";
 import { loadDerive } from "./derive-module.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
-import { ProblemsError } from "./problems-error.ts";
 import { OfflineSourceError, schemaSources } from "./schema-sources.ts";
 import { type SchemaVersion, versionAfter } from "./schema-store.ts";
 

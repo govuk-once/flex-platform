@@ -5,10 +5,10 @@ import {
   SECURE_CLAIMS,
 } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
+import { ProblemsError } from "@repo/utils/problems-error";
 
 import { scheduleProblems } from "./check-schedules.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
-import { ProblemsError } from "./problems-error.ts";
 
 // Everything that must hold before anything is emitted. A configuration and its schemas are
 // written separately, so they can disagree: an operation with no schemas, a schema for an

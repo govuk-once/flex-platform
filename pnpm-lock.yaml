@@ -622,9 +622,6 @@ importers:
       '@aws-sdk/credential-providers':
         specifier: 3.1184.0
         version: 3.1184.0
-      '@repo/gateway-codegen':
-        specifier: workspace:*
-        version: link:../../shared/codegen
       '@repo/gateway-config':
         specifier: workspace:*
         version: link:../../shared/config
@@ -634,6 +631,9 @@ importers:
       '@repo/gateway-runtime':
         specifier: workspace:*
         version: link:../../shared/runtime
+      '@repo/gateway-schema':
+        specifier: workspace:*
+        version: link:../../shared/schema
       '@repo/utils':
         specifier: workspace:*
         version: link:../../../packages/lib/utils
@@ -653,6 +653,9 @@ importers:
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../../packages/config/eslint-config
+      '@repo/gateway-codegen':
+        specifier: workspace:*
+        version: link:../../shared/codegen
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../../packages/config/tsconfig
@@ -780,6 +783,9 @@ importers:
       '@repo/gateway-mock':
         specifier: workspace:*
         version: link:../mock
+      '@repo/gateway-schema':
+        specifier: workspace:*
+        version: link:../schema
       '@repo/utils':
         specifier: workspace:*
         version: link:../../../packages/lib/utils
@@ -934,6 +940,37 @@ importers:
       pino:
         specifier: 10.4.0
         version: 10.4.0
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../../packages/config/eslint-config
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../../../packages/config/tsconfig
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../../../packages/config/vitest-config
+      eslint:
+        specifier: 10.16.0
+        version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  gateways/shared/schema:
+    dependencies:
+      '@repo/gateway-core':
+        specifier: workspace:*
+        version: link:../core
+      '@repo/utils':
+        specifier: workspace:*
+        version: link:../../../packages/lib/utils
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1(ajv@8.20.0)
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*

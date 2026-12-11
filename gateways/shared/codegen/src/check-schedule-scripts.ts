@@ -2,11 +2,11 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 
 import { scriptFile } from "./layout.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
-import { ProblemsError } from "./problems-error.ts";
 
 export class ScheduleScriptError extends ProblemsError {
   constructor(gatewayId: string, problems: readonly string[]) {

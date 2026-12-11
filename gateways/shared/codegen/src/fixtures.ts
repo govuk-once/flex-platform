@@ -18,12 +18,12 @@ import {
 import { isRecord } from "@repo/utils/is-record";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
+import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedNames } from "@repo/utils/sorted-names";
 import type { ErrorObject } from "ajv";
 
 import type { CompiledValidators } from "./emit-validators.ts";
 import { FIXTURES_DIR } from "./layout.ts";
-import { ProblemsError } from "./problems-error.ts";
 
 // A gateway's fixtures, as its mock answers from them: one file for each operation in
 // `fixtures/`, named for it. Every operation has one, and every one holds up against the latest

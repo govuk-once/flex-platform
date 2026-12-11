@@ -1,6 +1,6 @@
-import { ProblemsError } from "@repo/gateway-codegen";
 import type { SchemaSources } from "@repo/gateway-config";
 import { isRecord } from "@repo/utils/is-record";
+import { ProblemsError } from "@repo/utils/problems-error";
 import { normalize, upgrade, validate } from "@scalar/openapi-parser";
 
 // An upstream's OpenAPI document, read, checked and brought to one version. Parsing either
