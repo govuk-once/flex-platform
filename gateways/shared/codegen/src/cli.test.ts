@@ -9,6 +9,7 @@ import { main } from "./cli.ts";
 import {
   CLIENT_DIR,
   CLIENT_ENTRY_MODULE,
+  CLIENT_MOCK_MODULE,
   CONTRACT_MODULE,
   FIXTURES_DIR,
   GENERATED_DIR,
@@ -120,7 +121,12 @@ describe("gateway-codegen", () => {
       (await readdir(path.join(gen, RUNTIME_DIR, VALIDATORS_DIR))).toSorted(),
     ).toEqual(["index.js", "schemas.js"]);
     expect((await readdir(path.join(gen, CLIENT_DIR))).toSorted()).toEqual(
-      [CLIENT_ENTRY_MODULE, CONTRACT_MODULE, PACKAGE_DIR].toSorted(),
+      [
+        CLIENT_ENTRY_MODULE,
+        CLIENT_MOCK_MODULE,
+        CONTRACT_MODULE,
+        PACKAGE_DIR,
+      ].toSorted(),
     );
   }, 60_000);
 

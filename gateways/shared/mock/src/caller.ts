@@ -1,5 +1,5 @@
 import { isSecureClaim, type SecureClaims } from "@repo/gateway-core";
-import { GatewayError } from "@repo/gateway-runtime";
+import { GatewayError } from "@repo/gateway-runtime/errors";
 import { isRecord } from "@repo/utils/is-record";
 
 // A fixture's data can answer with what the caller token says, so a mock called by a test user

@@ -8,6 +8,7 @@ import type {
 } from "@repo/gateway-core";
 import {
   createHandler,
+  createLogger,
   createSecretProvider,
   GatewayError,
 } from "@repo/gateway-runtime";
@@ -1350,7 +1351,7 @@ describe("through the runtime handler", () => {
           domain: "domain-a",
           mockGateways: [],
         }),
-      environment: "development",
+      logger: createLogger(config.id, "development"),
     });
     return (event: unknown) =>
       handle(event, {

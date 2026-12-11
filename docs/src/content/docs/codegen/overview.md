@@ -39,7 +39,8 @@ gateway imports.
 | `.gen/mock/bundle.mjs` | `entry.js` and everything it imports, bundled as `runtime/bundle.mjs` is. It holds no driver and no custom handler. |
 | `.gen/client/rpc.ts` | The call contract as types: each operation's input and the union of its outcomes. See [The call contract](/flex-platform/codegen/call-contract/). |
 | `.gen/client/index.ts` | The contract, and a function named for the gateway, such as `createUdpClient`, that creates a [gateway client](/flex-platform/domains/calling-gateways/) typed by it. Codegen builds the client package from it. |
-| `.gen/client/package/` | The [client package](#the-client-package) a domain installs: `package.json`, `index.js` and `index.d.ts`. |
+| `.gen/client/mock.ts` | A function named for the gateway, such as `createMockUdpClient`, that creates a client answered in process by the gateway's mock. Codegen builds the client package's `./mock` from it. |
+| `.gen/client/package/` | The [client package](#the-client-package) a domain installs: `package.json`, `index.js`, `index.d.ts`, `mock.js` and `mock.d.ts`. |
 
 No package includes `.gen/` in its TypeScript project, so nothing typechecks any of it where it
 is written. Nothing outside `.gen/` imports `runtime/` or `schedules/`. The generated entry point,
@@ -78,6 +79,10 @@ its existing output.
 for the gateway, such as `createUdpClient` for `udp`. So a domain that imports several gateways'
 packages has no two exports of the same name.
 
+The package's `./mock` exports one function too, named the same way, such as
+`createMockUdpClient`. It creates a client of the same type, which the gateway's mock answers in
+the domain's own process. See [in a domain's unit tests](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests).
+
 The function takes nothing. It creates a
 [gateway client](/flex-platform/domains/calling-gateways/) for the gateway's function. The
 gateway client names that function from the id and the domain's environment. The client has a
@@ -87,16 +92,20 @@ because the contract's types are gone at runtime.
 Codegen [refuses](/flex-platform/codegen/checks/#generic-checks) an id that can't name the
 package or the function, and an operation named `then`, before it writes anything.
 
-rolldown builds `index.js` and `index.d.ts` in one pass from `client/index.ts`, so the two agree
-on what is external:
+rolldown builds the package in one pass from `client/index.ts` and `client/mock.ts`, so its
+modules and declarations agree on what is external:
 
 - It leaves the gateway client, `@govuk-once/flex-gateway-client`, external. The package names it
   as its one peer dependency. So a domain calling several gateways has one copy of the client, and
   one `GatewayInvocationError`.
 - It bundles in the shared types the contract names from `@repo/gateway-core`, which is not
   published.
+- It bundles the [in-process mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests) into
+  `mock.js` alone, so a domain that imports only the client takes none of it.
 
-Codegen resolves both from its own dependencies, so a gateway declares neither.
+Codegen resolves each of these from its own dependencies, so a gateway declares none of them.
+`mock.d.ts` takes the contract from the package's own name, so the contract is declared once, in
+`index.d.ts`.
 
 The declarations are written from each module on its own, as TypeScript's
 `isolatedDeclarations` does. This is because the compiler emits none for a file it reaches through

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./caller": "./src/caller.ts",
+    "./mock": "./src/mock.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {

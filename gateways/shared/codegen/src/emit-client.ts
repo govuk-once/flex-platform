@@ -7,7 +7,18 @@ import { sortedNames } from "@repo/utils/sorted-names";
 import { rolldown } from "rolldown";
 import { dts } from "rolldown-plugin-dts";
 
-import { CLIENT_ENTRY_MODULE, CONTRACT_MODULE, PACKAGE_DIR } from "./layout.ts";
+import {
+  CLIENT_ENTRY_MODULE,
+  CLIENT_MOCK_MODULE,
+  CONTRACT_MODULE,
+  FIXTURES_MODULE,
+  MOCK_CONFIG_MODULE,
+  MOCK_DIR,
+  PACKAGE_DIR,
+  RUNTIME_DIR,
+  VALIDATORS_DIR,
+  VALIDATORS_MODULE,
+} from "./layout.ts";
 import {
   assertIdentifier,
   formatSource,
@@ -20,9 +31,15 @@ import {
 // which the package names as its one peer, so a domain calling several gateways has one copy of
 // it, one GatewayInvocationError and one caller context. The shared types the contract names are
 // bundled in, since they are not published.
+//
+// The package's `./mock` is a second client, for a domain's unit tests, answered in process by the
+// gateway's mock: the deployed mock's handler, from the same fixtures, configuration and
+// validators, with no AWS SDK and no pino. The mock's code is bundled into that entry alone, so
+// nothing of it reaches a domain that imports only the client.
 
 const CLIENT_PACKAGE = "@govuk-once/flex-gateway-client";
 const SHARED_TYPES = "@repo/gateway-core";
+const IN_PROCESS_MOCK = "@repo/gateway-mock/in-process";
 
 // Resolved as this package resolves them, so a gateway needs neither as a dependency of its own.
 const require = createRequire(import.meta.url);
@@ -47,6 +64,11 @@ export function clientFactoryName(gatewayId: string): string {
   return name;
 }
 
+/** The function the package's `./mock` exports, named apart from the client's for the same reason. */
+export function mockClientFactoryName(gatewayId: string): string {
+  return clientFactoryName(gatewayId).replace(/^create/, "createMock");
+}
+
 const entryModule = (id: string, operations: readonly string[]) => `
 // The client for gateway ${JSON.stringify(id)}: its call contract, and a client typed by it.
 import { createGatewayClient, type GatewayClient } from "${CLIENT_PACKAGE}";
@@ -65,19 +87,50 @@ export function ${clientFactoryName(id)}(): GatewayClient<Operations> {
 }
 `;
 
-// Writes the client's entry point beside the contract it re-exports.
+// The mock is the deployed mock's handler, read from the files codegen wrote for it, so the two
+// answer from the same fixtures, the same configuration and the same validators.
+const mockModule = (id: string, operations: readonly string[]) => `
+// The in-process mock of gateway ${JSON.stringify(id)}, for a domain's unit tests.
+import type { GatewayClient } from "${CLIENT_PACKAGE}";
+import { createMockGatewayClient } from "${CLIENT_PACKAGE}/mock";
+import { createInProcessGateway } from "${IN_PROCESS_MOCK}";
+
+import config from "../${MOCK_DIR}/${MOCK_CONFIG_MODULE}";
+import fixtures from "../${MOCK_DIR}/${FIXTURES_MODULE}";
+import { meta, validators } from "../${RUNTIME_DIR}/${VALIDATORS_DIR}/${VALIDATORS_MODULE}";
+// From the package's own entry, by its name, so the contract is declared once, in its index.
+import type { Operations } from "${clientPackageName(id)}";
+
+/**
+ * A client for the gateway ${JSON.stringify(id)} that answers in this process, from the gateway's fixtures,
+ * as its deployed mock does. It invokes nothing and needs no environment. Its calls are made in a
+ * caller context, as the client's are, and the caller token must choose this gateway's mock.
+ */
+export function ${mockClientFactoryName(id)}(): GatewayClient<Operations> {
+  return createMockGatewayClient<Operations>(
+    ${JSON.stringify(id)},
+    ${JSON.stringify(operations)},
+    createInProcessGateway({ config, fixtures, validators, meta }),
+  );
+}
+`;
+
+// Writes the client's entry points beside the contract they re-export.
 export async function emitClient(
   gatewayId: string,
   operations: readonly string[],
   clientDir: string,
 ): Promise<void> {
+  const sorted = sortedNames(operations);
   await writeGenerated(
     clientDir,
     CLIENT_ENTRY_MODULE,
-    await formatSource(
-      entryModule(gatewayId, sortedNames(operations)),
-      "typescript",
-    ),
+    await formatSource(entryModule(gatewayId, sorted), "typescript"),
+  );
+  await writeGenerated(
+    clientDir,
+    CLIENT_MOCK_MODULE,
+    await formatSource(mockModule(gatewayId, sorted), "typescript"),
   );
 }
 
@@ -136,18 +189,27 @@ export async function bundleClient(
   const clientVersion = await sharedClientVersion();
   const version = clientPackageVersion(clientVersion, schemaVersion);
   const peers = { [CLIENT_PACKAGE]: clientPeerRange(clientVersion) };
-  const external = Object.keys(peers);
+  // The package's own name is the mock's way to its index's types, never bundled into it.
+  const external = [...Object.keys(peers), name];
   const packageDir = path.join(clientDir, PACKAGE_DIR);
 
   const build = await rolldown({
     // Module names in the output are relative to this, so they do not carry the directory the
     // build ran in.
     cwd: clientDir,
-    input: { index: path.join(clientDir, CLIENT_ENTRY_MODULE) },
+    input: {
+      index: path.join(clientDir, CLIENT_ENTRY_MODULE),
+      mock: path.join(clientDir, CLIENT_MOCK_MODULE),
+    },
     platform: "node",
     external: (id) =>
       external.some((peer) => id === peer || id.startsWith(`${peer}/`)),
-    resolve: { alias: { [SHARED_TYPES]: require.resolve(SHARED_TYPES) } },
+    resolve: {
+      alias: {
+        [SHARED_TYPES]: require.resolve(SHARED_TYPES),
+        [IN_PROCESS_MOCK]: require.resolve(IN_PROCESS_MOCK),
+      },
+    },
     plugins: [
       // Declarations from each module's own annotations, read as rolldown reads the modules.
       // The compiler emits none for a file it reaches through node_modules, which is how the
@@ -155,13 +217,17 @@ export async function bundleClient(
       dts({ generator: "oxc", tsconfig: false }),
     ],
   });
+  let files: string[];
   try {
-    await build.write({
+    const { output } = await build.write({
       dir: packageDir,
       format: "esm",
       entryFileNames: "[name].js",
+      // Named without a hash, so the package's files are the same from one build to the next.
+      chunkFileNames: "[name].js",
       banner: HEADER.trimEnd(),
     });
+    files = sortedNames(output.map(({ fileName }) => fileName));
   } finally {
     await build.close();
   }
@@ -173,8 +239,9 @@ export async function bundleClient(
     type: "module",
     exports: {
       ".": { types: "./index.d.ts", default: "./index.js" },
+      "./mock": { types: "./mock.d.ts", default: "./mock.js" },
     },
-    files: ["index.js", "index.d.ts"],
+    files,
     sideEffects: false,
     peerDependencies: peers,
   };

@@ -39,13 +39,30 @@ describe("the published package", () => {
 
   it("imports only its peers", async () => {
     expect(imported(await read("index.js"))).toEqual([
-      "./context.js",
+      "./invocation.js",
       "@aws-sdk/client-lambda",
     ]);
+    expect(imported(await read("invocation.js"))).toEqual(["./context.js"]);
     expect(imported(await read("index.d.ts"))).toEqual([
+      "./client.js",
       "./context.js",
+    ]);
+    expect(imported(await read("client.d.ts"))).toEqual([
       "@aws-sdk/client-lambda",
     ]);
+  });
+
+  // A domain's unit tests run without the Lambda SDK's client being used, and a mock's call and
+  // error are the client's own, so a domain catches one class whichever answered.
+  it("builds the mock on the client's own call and error, without the Lambda SDK", async () => {
+    const mock = await read("mock.js");
+
+    expect(imported(mock)).toEqual(["./invocation.js"]);
+    expect(mock).toMatch(/\bgatewayCall\b.*"\.\/invocation\.js"/);
+    expect(await read("index.js")).toMatch(
+      /\bGatewayInvocationError\b.*"\.\/invocation\.js"/,
+    );
+    expect(imported(await read("mock.d.ts"))).toEqual(["./client.js"]);
   });
 
   it("holds one caller context, which both entries share", async () => {
@@ -68,14 +85,19 @@ describe("the published package", () => {
       exports: {
         ".": { types: "./index.d.ts", default: "./index.js" },
         "./caller": { types: "./caller.d.ts", default: "./caller.js" },
+        "./mock": { types: "./mock.d.ts", default: "./mock.js" },
       },
       files: [
         "caller.d.ts",
         "caller.js",
+        "client.d.ts",
         "context.d.ts",
         "context.js",
         "index.d.ts",
         "index.js",
+        "invocation.js",
+        "mock.d.ts",
+        "mock.js",
       ],
       sideEffects: false,
       peerDependencies: manifest.peerDependencies,

@@ -45,6 +45,7 @@ import {
   BUNDLE_MODULE,
   CLIENT_DIR,
   CLIENT_ENTRY_MODULE,
+  CLIENT_MOCK_MODULE,
   CONTRACT_MODULE,
   ENTRY_MODULE,
   FIXTURES_DIR,
@@ -542,11 +543,18 @@ describe("the generated gateway", () => {
       "schemas.js",
     ]);
     expect(await listing(CLIENT_DIR)).toEqual(
-      [CONTRACT_MODULE, CLIENT_ENTRY_MODULE, PACKAGE_DIR].toSorted(),
+      [
+        CONTRACT_MODULE,
+        CLIENT_ENTRY_MODULE,
+        CLIENT_MOCK_MODULE,
+        PACKAGE_DIR,
+      ].toSorted(),
     );
     expect(await listing(CLIENT_DIR, PACKAGE_DIR)).toEqual([
       "index.d.ts",
       "index.js",
+      "mock.d.ts",
+      "mock.js",
       "package.json",
     ]);
   });
@@ -1031,7 +1039,10 @@ describe("the generated gateway", () => {
       expect(manifest).toMatchObject({
         name,
         type: "module",
-        exports: { ".": { types: "./index.d.ts", default: "./index.js" } },
+        exports: {
+          ".": { types: "./index.d.ts", default: "./index.js" },
+          "./mock": { types: "./mock.d.ts", default: "./mock.js" },
+        },
         // The fixture holds two schema versions.
         version: `${version.split(".")[0]}.2.0`,
         peerDependencies: {
@@ -1041,19 +1052,37 @@ describe("the generated gateway", () => {
       expect(manifest).not.toHaveProperty("dependencies");
     });
 
-    it("imports nothing but the gateway client", () => {
-      const imported = (source: string) =>
-        [
-          ...source.matchAll(
-            /^\s*(?:import|export)\b(?:[^;"]*?\bfrom)?\s*"([^"]+)"/gm,
-          ),
-        ]
-          .map((match) => match[1] ?? "")
-          .toSorted();
+    // What a package's module or declarations import, a bare import included, sorted.
+    const imported = (source: string) =>
+      [
+        ...source.matchAll(
+          /^\s*(?:import|export)\b(?:[^;"]*?\bfrom)?\s*"([^"]+)"/gm,
+        ),
+      ]
+        .map((match) => match[1] ?? "")
+        .toSorted();
 
+    it("imports nothing but the gateway client", () => {
       expect(imported(clientModule)).toEqual([sharedClient]);
       expect(imported(clientDeclarations)).toEqual([sharedClient]);
       expect(clientModule.startsWith("// GENERATED FILE.")).toBe(true);
+    });
+
+    // The mock's code is its entry's alone: a domain that imports only the client takes none of
+    // it, and the mock reaches its contract through the package's own index.
+    it("bundles the mock into its own entry, which imports the gateway client's and Node's own", async () => {
+      const read = (file: string) =>
+        readFile(path.join(packageDir, file), "utf-8");
+      const mockModule = await read("mock.js");
+
+      expect(imported(mockModule)).toEqual([
+        `${sharedClient}/mock`,
+        "node:async_hooks",
+        "node:util",
+      ]);
+      expect(imported(await read("mock.d.ts"))).toEqual([sharedClient, name]);
+      expect(mockModule).toContain("mock-request-0001");
+      expect(clientModule).not.toContain("mock-request-0001");
     });
 
     it("typechecks a domain against its declarations", async () => {
@@ -1064,8 +1093,11 @@ describe("the generated gateway", () => {
 import { GatewayInvocationError } from "${sharedClient}";
 import { withCallerContext } from "${sharedClient}/caller";
 import { createFixtureClient, type CreateUserResponse } from "${name}";
+import { createMockFixtureClient } from "${name}/mock";
 
 const fixture = createFixtureClient();
+// The mock is the client's own type, so a domain is given either.
+export const either: typeof fixture = createMockFixtureClient();
 
 export async function created(email: string): Promise<string | undefined> {
   const response: CreateUserResponse = await fixture.createUser({
@@ -1228,6 +1260,65 @@ export const named = () => createFixtureClient({ functionName: "other" });
       } finally {
         lambda.close();
       }
-    });
+    }, 60_000);
+
+    // A domain's unit test: no environment, no AWS, and a token whose signature nothing checks.
+    it("answers from the gateway's fixtures under plain Node, as the deployed mock does", async () => {
+      const script = `
+        import { withCallerContext } from ${JSON.stringify(`${sharedClient}/caller`)};
+        import { createMockFixtureClient } from ${JSON.stringify(`${name}/mock`)};
+
+        const fixture = createMockFixtureClient();
+        const called = (token, email) => withCallerContext(
+          { deadline: Date.now() + 60_000, secure: { token } },
+          () => fixture.createUser({ payload: { email } }),
+        );
+        const [chosen, other, unchosen] = JSON.parse(process.argv[1]);
+        console.log(JSON.stringify([
+          await called(chosen, "a@b.test"),
+          await called(chosen, "taken@example.test"),
+          // JSON leaves out the field, as it would going to the gateway.
+          await called(chosen, undefined),
+          await called(other, "a@b.test"),
+          await called(unchosen, "a@b.test"),
+          await called(undefined, "a@b.test"),
+        ]));
+      `;
+      // Signed with a key no gateway knows: the in-process mock checks everything but that.
+      const tokens = [
+        callerToken({ mockGateways: ["fixture"] }),
+        callerToken({ mockGateways: ["fixture"], pairwiseId: "pairwise-b" }),
+        callerToken(),
+      ];
+
+      const { stdout } = await execFile(
+        process.execPath,
+        ["--input-type=module", "-e", script, JSON.stringify(tokens)],
+        { cwd: domain, env: {} },
+      );
+
+      expect(JSON.parse(stdout)).toEqual([
+        {
+          ok: true,
+          outcome: "created",
+          data: { id: "pairwise-id" },
+          meta: { requestId: "mock-request-0001" },
+        },
+        {
+          ok: false,
+          error: { code: "UPSTREAM_REJECTED" },
+          meta: { requestId: "mock-request-0002" },
+        },
+        { ok: false, error: { code: "INVALID_INPUT" } },
+        {
+          ok: true,
+          outcome: "created",
+          data: { id: "pairwise-b" },
+          meta: { requestId: "mock-request-0001" },
+        },
+        { ok: false, error: { code: "UNAUTHENTICATED" } },
+        { ok: false, error: { code: "UNAUTHENTICATED" } },
+      ]);
+    }, 60_000);
   });
 });

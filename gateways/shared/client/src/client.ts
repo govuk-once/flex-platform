@@ -4,24 +4,19 @@
 
 import type { LambdaClientConfig } from "@aws-sdk/client-lambda";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import type { EnvelopeResponse } from "@repo/gateway-core";
 import {
   assertGatewayId,
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayMockFunctionName,
 } from "@repo/gateway-core";
-import { isTraceId } from "@repo/utils/is-trace-id";
-import { startTimer } from "@repo/utils/start-timer";
 
-import type {
-  CallerContext,
-  CallResult,
-  InvocationFailure,
-  SettledCall,
-} from "./context.ts";
-import { currentCallerContext } from "./context.ts";
-import { parseResponse } from "./response.ts";
+import type { CallIds } from "./invocation.ts";
+import {
+  gatewayCall,
+  GatewayInvocationError,
+  operationFunctions,
+} from "./invocation.ts";
 
 /** What a generated contract's `Operations` holds for each operation. */
 export interface ContractOperation {
@@ -61,40 +56,6 @@ export type GatewayClient<TOperations extends ContractOperations<TOperations>> =
     ) => Promise<TOperations[TName]["response"]>;
   };
 
-/** The call a `GatewayInvocationError` was thrown for. */
-interface InvocationCall {
-  readonly gateway: string;
-  readonly operation: string;
-}
-
-interface InvokeOptions {
-  readonly caller: CallerContext;
-  readonly callId: string;
-  readonly callOptions: CallOptions;
-}
-
-/**
- * A call the gateway did not answer. Its message is fixed text, safe to log, and so are the
- * gateway and the operation, which are configuration.
- */
-export class GatewayInvocationError extends Error {
-  override readonly name = "GatewayInvocationError";
-
-  readonly gateway: string | undefined;
-  readonly operation: string | undefined;
-
-  constructor(
-    readonly reason: InvocationFailure,
-    message: string,
-    call?: InvocationCall,
-  ) {
-    super(message);
-
-    this.gateway = call?.gateway;
-    this.operation = call?.operation;
-  }
-}
-
 /** The Lambda client's settings, which only this package's tests give. Retries are always off. */
 export type LambdaSettings = Omit<
   LambdaClientConfig,
@@ -124,134 +85,37 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
   // depends on the operation and the deadline, which the SDK knows nothing of.
   const lambda = new LambdaClient({ ...settings, maxAttempts: 1 });
 
-  // Every operation's function calls this. A domain sees only the functions.
-  async function call(
-    operation: string,
-    input: unknown,
-    callOptions: CallOptions = {},
-  ): Promise<EnvelopeResponse> {
+  // A test user who chose the gateway's mock is answered by it. The edge signs that choice for a
+  // test user alone, and the mock answers no one else.
+  const call = gatewayCall(gatewayId, (invocation) => {
     const names = functionNames();
-    const invocation: InvocationCall = { gateway: gatewayId, operation };
-    const caller = currentCallerContext();
-    // A test user who chose the gateway's mock is answered by it. The edge signs that choice for a
-    // test user alone, and the mock answers no one else.
-    const name =
-      caller.mockGateways?.includes(gatewayId) === true
-        ? names.mock
-        : names.gateway;
-
-    // Before the call starts, so an input that can't be serialised throws without settling a call.
-    const payload = new TextEncoder().encode(
-      JSON.stringify({ operation, input, secure: caller.secure }),
-    );
-
-    const callId = crypto.randomUUID();
-
-    const startedAt = Date.now();
-    const elapsedMs = startTimer();
-
-    const settleCall = (result: CallResult) => {
-      notifyCallSettled(caller, {
-        ...invocation,
-        callId,
-        startedAt,
-        durationMs: elapsedMs(),
-        result,
-      });
-    };
-
-    let response: EnvelopeResponse;
-
-    try {
-      response = await invokeGateway(name, invocation, payload, {
-        caller,
-        callId,
-        callOptions,
-      });
-    } catch (error) {
-      if (error instanceof GatewayInvocationError) {
-        settleCall({ reason: error.reason });
+    return async (caller, payload, signal, ids) => {
+      const name =
+        caller.mockGateways?.includes(gatewayId) === true
+          ? names.mock
+          : names.gateway;
+      const output = await lambda.send(
+        new InvokeCommand({
+          FunctionName: name,
+          InvocationType: "RequestResponse",
+          // Outside the envelope, so its schemas don't change.
+          ClientContext: encodeClientContext(ids),
+          Payload: payload,
+        }),
+        { abortSignal: signal },
+      );
+      if (output.FunctionError !== undefined) {
+        throw new GatewayInvocationError(
+          "function_error",
+          `The gateway's function failed: ${output.FunctionError}`,
+          invocation,
+        );
       }
+      return output.StatusCode === 200 ? output.Payload : undefined;
+    };
+  });
 
-      throw error;
-    }
-
-    settleCall(
-      response.ok
-        ? { outcome: response.outcome }
-        : { code: response.error.code },
-    );
-
-    return response;
-  }
-
-  async function invokeGateway(
-    name: string,
-    invocation: InvocationCall,
-    payload: Uint8Array,
-    { caller, callId, callOptions }: InvokeOptions,
-  ): Promise<EnvelopeResponse> {
-    const remaining = caller.deadline - Date.now();
-    if (remaining <= 0) {
-      throw new GatewayInvocationError(
-        "timed_out",
-        "The caller's deadline had passed, so the gateway was not invoked",
-        invocation,
-      );
-    }
-    const deadline = AbortSignal.timeout(remaining);
-    const command = new InvokeCommand({
-      FunctionName: name,
-      InvocationType: "RequestResponse",
-      // Outside the envelope, so its schemas don't change.
-      ClientContext: encodeClientContext(caller, callId),
-      Payload: payload,
-    });
-
-    let output;
-    try {
-      output = await lambda.send(command, {
-        abortSignal: callOptions.signal
-          ? AbortSignal.any([callOptions.signal, deadline])
-          : deadline,
-      });
-    } catch (error) {
-      throw invokeError(error, invocation, callOptions.signal, deadline);
-    }
-
-    if (output.FunctionError !== undefined) {
-      throw new GatewayInvocationError(
-        "function_error",
-        `The gateway's function failed: ${output.FunctionError}`,
-        invocation,
-      );
-    }
-    const response =
-      output.StatusCode === 200 && output.Payload
-        ? parseResponse(output.Payload)
-        : undefined;
-    if (response === undefined) {
-      throw new GatewayInvocationError(
-        "invalid_response",
-        "The gateway's answer is not a response envelope",
-        invocation,
-      );
-    }
-    // The envelope's shape is checked, not its outcome: the gateway checked that against its
-    // schemas before answering.
-    return response;
-  }
-
-  // Own properties of a plain object, so a stub can replace one. Each function's arguments depend
-  // on its operation's input, which TypeScript cannot relate to one function written for all.
-  return Object.fromEntries(
-    operations.map((operation) => [
-      operation,
-      // An input left out is sent as the empty object it stands for.
-      (input: unknown = {}, callOptions?: CallOptions) =>
-        call(operation, input, callOptions),
-    ]),
-  ) as unknown as GatewayClient<TOperations>;
+  return operationFunctions<TOperations>(operations, call);
 }
 
 interface FunctionNames {
@@ -267,58 +131,6 @@ function namesIn(environment: string, gatewayId: string): FunctionNames {
   };
 }
 
-// The SDK's message can carry the service's own text, so only the error's name is kept, which
-// for a Lambda refusal is its exception type.
-function invokeError(
-  error: unknown,
-  invocation: InvocationCall,
-  signal: AbortSignal | undefined,
-  deadline: AbortSignal,
-): GatewayInvocationError {
-  if (signal?.aborted) {
-    return new GatewayInvocationError(
-      "aborted",
-      "The call was abandoned before the gateway answered",
-      invocation,
-    );
-  }
-  if (deadline.aborted) {
-    return new GatewayInvocationError(
-      "timed_out",
-      "The caller's deadline passed before the gateway answered",
-      invocation,
-    );
-  }
-  const name = error instanceof Error ? error.name : "a non-error value";
-  return new GatewayInvocationError(
-    "invoke_failed",
-    `The gateway could not be invoked: ${name}`,
-    invocation,
-  );
-}
-
-function encodeClientContext(
-  { traceId }: CallerContext,
-  callId: string,
-): string {
-  const custom =
-    traceId !== undefined && isTraceId(traceId)
-      ? { traceId, callId }
-      : { callId };
-
+function encodeClientContext(custom: CallIds): string {
   return Buffer.from(JSON.stringify({ custom })).toString("base64");
-}
-
-function notifyCallSettled(
-  { onCallSettled }: CallerContext,
-  call: SettledCall,
-): void {
-  try {
-    const returned: unknown = onCallSettled?.(call);
-
-    // An async callback that rejects would otherwise be an unhandled rejection, ending the process.
-    if (returned instanceof Promise) void returned.catch(() => undefined);
-  } catch {
-    // The call's result is unchanged.
-  }
 }

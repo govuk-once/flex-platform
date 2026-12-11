@@ -49,6 +49,7 @@ const entryModule = (id: string) => `
 import { createMockExecutor } from "@repo/gateway-mock";
 import {
   createHandler,
+  createLogger,
   readCallerTokenVerifier,
   readEnvironment,
   verifyingMockChoice,
@@ -69,7 +70,7 @@ const gateway = createHandler(config, {
     config.id,
     "mock",
   ),
-  environment,
+  logger: createLogger(config.id, environment),
 });
 
 export const handler = (event, context) =>
