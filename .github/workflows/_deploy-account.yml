@@ -14,6 +14,10 @@ on:
         description: "The account ID"
         required: true
         type: string
+      name:
+        description: "The account's name, which the job takes"
+        required: true
+        type: string
       stacks:
         description: "The stacks to deploy, space-separated"
         required: true
@@ -24,7 +28,9 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy
+    # The account's name, such as frontdoor-development. The plan gives it, short enough to read in
+    # a run's list of jobs, where the stacks are not.
+    name: ${{ inputs.name }}
     runs-on: ubuntu-latest
     # The deploy role's session lasts as long, from later in the job, so the job never outlives it.
     # A first distribution, certificate and Lambda@Edge function take about half of it.

@@ -1,30 +1,30 @@
-// Plans a deploy from a synthesized cloud assembly: `tsx bin/deploy-waves.ts <cdk.out> <file>`.
-// Appends `wave1=<json>` to `wave<DEPLOY_WAVES>=<json>` to the file, which is $GITHUB_OUTPUT in the
-// deploy workflow. Each is a list of `{ account, stacks }`, the stacks space-separated as
-// `cdk deploy` takes them, and an empty list for a wave with nothing in it.
+// Plans a stage's deploy from its synthesized cloud assembly:
+// `tsx bin/deploy-waves.ts <stage> <cdk.out> <file>`. Appends the plan to the file, which is
+// $GITHUB_OUTPUT in the deploy workflow: see `waveOutputs`.
 
 import { appendFileSync } from "node:fs";
 
 import { CloudAssembly } from "aws-cdk-lib/cx-api";
 
-import { DEPLOY_WAVES, deployWaves } from "../src/deploy-waves.ts";
+import { STAGES } from "../src/config/stages.ts";
+import { selectStage } from "../src/config/utils/select-stage.ts";
+import { waveOutputs } from "../src/deploy-waves.ts";
 import { inventory } from "../src/inventory.ts";
 
-const [assemblyDirectory, outputFile] = process.argv.slice(2);
-if (assemblyDirectory === undefined || outputFile === undefined) {
+const [stageName, assemblyDirectory, outputFile] = process.argv.slice(2);
+if (
+  stageName === undefined ||
+  assemblyDirectory === undefined ||
+  outputFile === undefined
+) {
   throw new Error(
-    "Usage: deploy-waves.ts <cloud assembly directory> <output file>",
+    "Usage: deploy-waves.ts <stage> <cloud assembly directory> <output file>",
   );
 }
 
-const waves = deployWaves(inventory(new CloudAssembly(assemblyDirectory)));
-
-const lines = Array.from({ length: DEPLOY_WAVES }, (_, index) => {
-  const wave = (waves[index] ?? []).map(({ account, stacks }) => ({
-    account,
-    stacks: stacks.join(" "),
-  }));
-  return `wave${String(index + 1)}=${JSON.stringify(wave)}\n`;
-});
-appendFileSync(outputFile, lines.join(""));
-process.stdout.write(lines.join(""));
+const outputs = waveOutputs(
+  selectStage(STAGES, stageName),
+  inventory(new CloudAssembly(assemblyDirectory)),
+);
+appendFileSync(outputFile, outputs);
+process.stdout.write(outputs);
