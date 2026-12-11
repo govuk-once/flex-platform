@@ -1,3 +1,4 @@
+import { KEYS_BACKOFF_MS, KEYS_MAX_AGE_MS } from "@repo/jwt-verifier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -14,11 +15,7 @@ import {
   OTHER_KEY,
   token,
 } from "../../test/helpers.ts";
-import {
-  createTokenVerifier,
-  KEYS_BACKOFF_MS,
-  KEYS_MAX_AGE_MS,
-} from "./token.ts";
+import { createTokenVerifier } from "./token.ts";
 
 const CALLER = { pairwiseId: "pairwise-id", issuer: ISSUER };
 

@@ -113,7 +113,7 @@ Lambda@Edge and the pipeline API write it on every line of a request. Each relea
 on every line of a message, from when the worker took the message.
 
 `keysFetchMs` is the time this request spent fetching the token issuer's keys, when it fetched
-them. The JWT verifier, in `@repo/lambda-function`, times each fetch it makes, one that failed
+them. The JWT verifier, in `@repo/jwt-verifier`, times each fetch it makes, one that failed
 included, and tells only the call that made it. The two functions add up a request's
 fetches. A request that used the keys the verifier held has no `keysFetchMs`.
 

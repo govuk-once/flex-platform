@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 
+import { KEYS_BACKOFF_MS, KEYS_MAX_AGE_MS } from "@repo/jwt-verifier";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -19,11 +20,7 @@ import {
   REPOSITORY_ID,
   token,
 } from "../../test/helpers.ts";
-import {
-  createTokenVerifier,
-  KEYS_BACKOFF_MS,
-  KEYS_MAX_AGE_MS,
-} from "./token.ts";
+import { createTokenVerifier } from "./token.ts";
 
 // How long the library waits, after a key ID the issuer's keys didn't hold, to fetch them again.
 const UNKNOWN_KEY_WAIT_MS = 10_000;
