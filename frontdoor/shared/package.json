@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./jwks": "./src/jwks.ts",
     "./sealed-value": "./src/sealed-value.ts"
   },
   "scripts": {

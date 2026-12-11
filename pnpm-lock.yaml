@@ -440,9 +440,6 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../packages/lib/cloudfront-js-utils
-      '@repo/frontdoor-jwks':
-        specifier: workspace:*
-        version: link:../jwks
       '@repo/frontdoor-shared':
         specifier: workspace:*
         version: link:../shared

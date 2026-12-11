@@ -6,7 +6,7 @@ import {
   CreateInvalidationCommand,
 } from "@aws-sdk/client-cloudfront";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
-import { JWKS_PATH } from "@repo/frontdoor-jwks";
+import { JWKS_PATH } from "@repo/frontdoor-shared/jwks";
 
 import type { InvalidationPorts } from "./handler.ts";
 import type { JwksInvalidationConfig } from "./types.ts";
