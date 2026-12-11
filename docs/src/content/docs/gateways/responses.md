@@ -85,8 +85,9 @@ The driver decides which upstream responses produce which codes. See
 
 ## Health rulings
 
-The runtime classifies each result for upstream health and logs the classification. It does not
-yet operate a circuit breaker.
+The runtime classifies each result for upstream health and logs the classification as `signal`
+on the [call's line](/flex-platform/gateways/logging/#a-calls-line). It does not yet operate a
+circuit breaker.
 
 - `NOT_FOUND` and `UPSTREAM_REJECTED` are answers from an upstream that is working, so they count
   as upstream success.

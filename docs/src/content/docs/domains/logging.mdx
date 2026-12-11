@@ -57,10 +57,9 @@ or response values.
 
 ### Telemetry
 
-`telemetry` holds a fixed `event` naming the outcome, and its `details`. The Frontdoor's functions,
-the pipeline API and the release workers write their lines in the same
-[telemetry layout](/flex-platform/reference/telemetry/), with their IDs at the line's top, so a
-metric filter or a query finds an outcome by `telemetry.event`, whichever of them wrote it.
+`telemetry` holds a fixed `event` naming the outcome, and its `details`. The line follows the
+platform's [telemetry layout](/flex-platform/reference/telemetry/), so a metric filter or a query
+finds an outcome by `telemetry.event`, whichever component wrote it.
 
 Every event's `details` hold:
 
@@ -151,6 +150,9 @@ request with `domain_gateway_call_uncaught`.
 
 A call that settles after the request has answered, such as one the handler doesn't wait for, may
 have its line delayed or lost.
+
+The gateway writes [its own line](/flex-platform/gateways/logging/#a-calls-line) for the call,
+with the same `callId`.
 
 ## Following a request
 

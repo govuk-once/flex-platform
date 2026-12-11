@@ -148,8 +148,8 @@ still running then, the run fails without waiting for it, so the failure is logg
 stops the function. When a run ends, however it ends, the signal aborts, which ends any request
 the script left open.
 
-A run logs these lines, each under the gateway's `id` as `name`, with the schedule's name as
-`schedule` and Lambda's request ID as `runId`:
+A run logs these lines, each under the gateway's `id` as `name` and `gateway`, with the schedule's
+name as `schedule` and Lambda's request ID as `runId`:
 
 | Message | Level | When |
 |---|---|---|

@@ -120,6 +120,8 @@ Each call sends two IDs to the gateway in the invoke's `ClientContext`, not in t
 - `callId` is a UUID the client makes for each call, so two calls to one gateway in one request are
   told apart.
 
+The gateway logs both on its [lines for the call](/flex-platform/gateways/logging/).
+
 ## When a call settles
 
 Once a call has an answer or has failed, the client calls the caller context's `onCallSettled`

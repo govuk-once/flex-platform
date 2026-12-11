@@ -175,7 +175,7 @@ interface DriverContext {
 | `upstream(fn)` | Make each upstream call through this, once per call. The runtime limits the attempt by the policy timeout and the request's remaining time budget. It passes a fresh abort signal, and reports an attempt that runs out of time or is aborted as `UPSTREAM_TIMEOUT`. |
 | `meta(name, value)` | Report something about the exchange beside its result, such as an upstream request id. The runtime keeps it only if the gateway's schemas declare the name, and validates it. Nothing reported can fail a call. Report it as soon as it is known. Then, if the driver fails, the value is still returned. |
 | `caller` | The claims of the [caller token](/flex-platform/frontdoor/caller-token/) the runtime verified for the call: `pairwiseId`, `service` and `pushId`. The secure bindings already hold the input to them, so a driver that sends the input needs none of them. The [mock](/flex-platform/gateways/fixtures/#answering-as-the-caller) answers with them. They identify the caller, so a driver never logs them. |
-| `log.info`, `log.warn` | A message and scalar fields of the driver's own, written under `driver` beside the matched operation. |
+| `log.info`, `log.warn` | A message and scalar fields of the driver's own, written under `driver` on the call's [lines](/flex-platform/gateways/logging/#every-line), beside the matched operation. |
 
 ### Failures
 

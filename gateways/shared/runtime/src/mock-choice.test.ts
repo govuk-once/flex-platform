@@ -11,6 +11,7 @@ const caller = (mockGateways: readonly string[]): VerifiedCaller => ({
     pushId: "mock-push-id",
   },
   tokenId: "request-1",
+  domain: "domain-a",
   mockGateways,
 });
 

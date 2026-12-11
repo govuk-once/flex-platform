@@ -283,8 +283,16 @@ describe("GatewayStack", () => {
       "FLEX_CALLER_TOKEN_AUDIENCE",
       "FLEX_CALLER_TOKEN_KEYS_ENDPOINT",
       "FLEX_CALLER_TOKEN_KEYS_TABLE",
+      "FLEX_ENVIRONMENT",
       "FLEX_UPSTREAM_SECRET_ARN",
     ]);
+  });
+
+  it("names its environment, which its lines are written under", () => {
+    const template = Template.fromStack(build().stack);
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Environment: { Variables: { FLEX_ENVIRONMENT: "dev" } },
+    });
   });
 
   it("verifies the caller token with the edge's public keys, scanned through its network's endpoint, for its environment's audience", () => {
@@ -535,6 +543,7 @@ describe("GatewayStack", () => {
           "FLEX_CALLER_TOKEN_AUDIENCE",
           "FLEX_CALLER_TOKEN_KEYS_ENDPOINT",
           "FLEX_CALLER_TOKEN_KEYS_TABLE",
+          "FLEX_ENVIRONMENT",
         ],
       );
 

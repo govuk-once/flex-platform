@@ -104,14 +104,14 @@ them too.
 | Deadline | The handler works out the request's time budget: the invocation's remaining time, minus a safety margin. | |
 | Execute | The driver's execute function runs. It makes each upstream call through `ctx.upstream`. Each attempt is limited to `upstreamTimeout` or the budget left, whichever is smaller. | Any `GatewayError` the driver raises, or `UPSTREAM_TIMEOUT` if an attempt timed out or had no budget left |
 | Outcome | The handler checks the driver's result against the schema for the outcome it named. | `UPSTREAM_CONTRACT_VIOLATION` |
-| Health | The handler classifies the result or error for upstream health, and logs it. | |
+| Health | The handler classifies the result or error for upstream health, and [logs it](/flex-platform/gateways/logging/#a-calls-line). | |
 | Response | The handler returns `{ ok: true, outcome, data }` or `{ ok: false, error: { code } }`, with any declared `meta`. | `INTERNAL` for anything uncaught |
 
-The handler compiles once, when it is created. It takes each invocation's deadline as an
-argument, so it captures nothing specific to one invocation. Invalid configuration fails when the
-handler is created, never on a request. See
-[Responses and errors](/flex-platform/gateways/responses/) for the response shapes and every error
-code.
+The handler compiles once, when it is created. It takes each invocation's deadline and IDs as an
+argument, so it captures nothing specific to one invocation. It holds only whether it has been
+called before, for a call line's `coldStart`. Invalid configuration fails when the handler is
+created, never on a request. See [Responses and errors](/flex-platform/gateways/responses/) for the
+response shapes and every error code.
 
 ## Where things live
 

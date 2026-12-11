@@ -34,7 +34,8 @@ A link on the site such as `/flex-platform/gateways/overview/#a-request` is the 
 | What is implemented and what is planned | `start/platform.mdx` |
 | Packages, where each lives and what it depends on | `reference/packages.mdx` |
 | How a gateway works, dispatch order, placement | `gateways/overview.mdx` |
-| Configuration, policy, logging, bindings | `gateways/configuration.md` |
+| Configuration, policy, payload logging, bindings | `gateways/configuration.md` |
+| A gateway's log lines and the IDs on them | `gateways/logging.md` |
 | Schedules, their scripts, a run and its access to the secret | `gateways/schedules.md` |
 | Schema versions and `gateway-schemas` | `gateways/schemas.md` |
 | Deriving schemas, from a description or the configuration | `drivers/contract.md`, `codegen/checks.md` |

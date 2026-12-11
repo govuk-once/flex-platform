@@ -22,8 +22,10 @@ the gateway client. See
 
 ## Call ID
 
-The ID of one gateway call, a UUID the gateway client makes and sends with the call. See
-[A call's IDs](/flex-platform/domains/calling-gateways/#a-calls-ids).
+The ID of one gateway call, a UUID the gateway client makes and sends with the call. The domain
+and the gateway both log it, so their lines for the call
+[pair up](/flex-platform/gateways/logging/#following-a-call).
+See [A call's IDs](/flex-platform/domains/calling-gateways/#a-calls-ids).
 
 ## Caller token
 

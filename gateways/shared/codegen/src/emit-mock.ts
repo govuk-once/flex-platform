@@ -50,6 +50,7 @@ import { createMockExecutor } from "@repo/gateway-mock";
 import {
   createHandler,
   readCallerTokenVerifier,
+  readEnvironment,
   verifyingMockChoice,
 } from "@repo/gateway-runtime";
 
@@ -57,6 +58,7 @@ import config from "./${MOCK_CONFIG_MODULE}";
 import fixtures from "./${FIXTURES_MODULE}";
 import { meta, validators } from "../${RUNTIME_DIR}/${VALIDATORS_DIR}/${VALIDATORS_MODULE}";
 
+// Read as the gateway's own entry point reads them, so the mock's lines hold the same fields.
 const gateway = createHandler(config, {
   validators,
   meta,
@@ -66,11 +68,15 @@ const gateway = createHandler(config, {
     config.id,
     "mock",
   ),
+  environment: readEnvironment(),
 });
 
 export const handler = (event, context) =>
   gateway(event, {
     deadline: { remainingMs: () => context.getRemainingTimeInMillis() },
+    clientContext: context.clientContext,
+    lambdaRequestId: context.awsRequestId,
+    functionVersion: context.functionVersion,
   });
 `;
 
