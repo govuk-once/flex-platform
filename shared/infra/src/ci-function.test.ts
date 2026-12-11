@@ -21,11 +21,26 @@ const TABLE_ARN = `arn:aws:dynamodb:eu-west-2:${ACCOUNT}:table/shared-releases`;
 
 const ARTEFACT_TABLE_ARN = `arn:aws:dynamodb:eu-west-2:${ACCOUNT}:table/shared-release-artefacts`;
 
+const TESTING = {
+  frontdoor: "https://app.sandbox.flex.example",
+  userPoolId: "eu-west-2_SYNTHETIC",
+  clientId: "synthetic0client0id",
+};
+
+const USER_POOL_ARN = `arn:aws:cognito-idp:eu-west-2:${ACCOUNT}:userpool/eu-west-2_SYNTHETIC`;
+
 const PROPS: CiFunctionProps = {
   zoneName: ZONE.zoneName,
   codeBucketName: BUCKET,
   environments: [
-    { name: "development", publishes: true, domains: ["example"] },
+    {
+      name: "development",
+      publishes: true,
+      domains: ["example"],
+      testing: TESTING,
+    },
+    // Trusts no test users, as an environment real users reach.
+    { name: "production", publishes: false, domains: [], testing: null },
   ],
   domains: [
     { name: "example", repositoryId: "700000001", ownerId: "90000001" },
@@ -87,7 +102,7 @@ describe("CiFunction", () => {
   });
 
   // No managed policy, which would let it create a log group.
-  it("runs as a role that may only write to its own log group, upload a bundle and ask for a release", () => {
+  it("runs as a role that may only write to its own log group, upload a bundle, ask for a release and make test users", () => {
     const built = Template.fromStack(build().stack);
 
     built.hasResourceProperties("AWS::IAM::Role", {
@@ -117,6 +132,8 @@ describe("CiFunction", () => {
       "dynamodb:GetItem",
       "dynamodb:PutItem",
       "dynamodb:UpdateItem",
+      "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminSetUserPassword",
     ]);
     built.resourceCountIs("AWS::IAM::Policy", 0);
   });
@@ -236,6 +253,47 @@ describe("CiFunction", () => {
     });
   });
 
+  // A user is made and given its password. None is read, changed after or deleted.
+  it("may make users in the stage's test user pool, and in no other", () => {
+    const template = Template.fromStack(build().stack);
+
+    template.hasResourceProperties("AWS::IAM::Role", {
+      Policies: [
+        {
+          PolicyDocument: {
+            Statement: Match.arrayWith([
+              {
+                Effect: "Allow",
+                Action: [
+                  "cognito-idp:AdminCreateUser",
+                  "cognito-idp:AdminSetUserPassword",
+                ],
+                Resource: USER_POOL_ARN,
+              },
+            ]),
+          },
+        },
+      ],
+    });
+  });
+
+  it("may make no test users where no environment trusts them", () => {
+    const { stack } = build("eu-west-2", false, {
+      ...PROPS,
+      environments: [
+        {
+          name: "development",
+          publishes: true,
+          domains: ["example"],
+          testing: null,
+        },
+      ],
+    });
+    const template = Template.fromStack(stack);
+
+    expect(JSON.stringify(template.toJSON())).not.toContain("cognito-idp");
+  });
+
   // What the URL admits is `cloudFrontFunctionUrl`'s, and tested with it.
   it("has one URL, for its own function, and gives that URL's host", () => {
     const { stack, ci } = build();
@@ -287,6 +345,15 @@ describe("CiFunction", () => {
     expect(code).toContain(`queueUrl: "${QUEUE_URL}"`);
     expect(code).toContain('table: "shared-releases"');
     expect(code).toContain('table: "shared-release-artefacts"');
+  });
+
+  it("is built with where each environment trusts test users", () => {
+    const code = bundle();
+
+    expect(code).toContain(`frontdoor: "${TESTING.frontdoor}"`);
+    expect(code).toContain(`userPoolId: "${TESTING.userPoolId}"`);
+    expect(code).toContain(`clientId: "${TESTING.clientId}"`);
+    expect(code).toContain("testing: null");
   });
 
   it("refuses to build with a repository that isn't given by GitHub's IDs", () => {

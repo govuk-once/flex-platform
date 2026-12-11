@@ -36,10 +36,19 @@ export const CI_CONCURRENCY = 20;
  */
 export const CI_MEMORY_MB = 1769;
 
+/** What the function does in the test user pool: make a user, and give it its password. */
+export const TEST_USER_MAKER_ACTIONS = [
+  "cognito-idp:AdminCreateUser",
+  "cognito-idp:AdminSetUserPassword",
+];
+
 export interface CiFunctionProps {
   /** The shared account's zone, whose apex the pipeline API answers at. */
   readonly zoneName: string;
-  /** Each environment of the stage, whether pipelines upload there, and the domains it hosts. */
+  /**
+   * Each environment of the stage, whether pipelines upload there, the domains it hosts, and
+   * where it trusts test users.
+   */
   readonly environments: readonly CiEnvironment[];
   /** Each of the stage's domains that has a repository, and GitHub's IDs for it. */
   readonly domains: readonly CiDomain[];
@@ -61,7 +70,8 @@ export interface CiFunctionProps {
  * a signature carries no more than the signer's own permission. It may never read a bundle, only
  * the tags of one, which hold what GuardDuty's scan found. It may record each version a pipeline
  * uploads and read one back, look for a bundle by listing its key, to release only one that was
- * uploaded, put a release on the release worker's queue, and read how a release went.
+ * uploaded, put a release on the release worker's queue, and read how a release went. Where an
+ * environment trusts test users, it may make them in the stage's test user pool.
  *
  * The URL admits CloudFront alone from outside the account (see `cloudFrontFunctionUrl`). The
  * function relies on the token it verifies, never on where a request came from.
@@ -98,6 +108,21 @@ export class CiFunction extends Construct {
       account: "",
       resource: props.codeBucketName,
     });
+    // The stage's test user pool, which every environment that trusts test users names: one, by
+    // config's checks, or none.
+    const testUserPools = [
+      ...new Set(
+        props.environments.flatMap(({ testing }) =>
+          testing === null ? [] : [testing.userPoolId],
+        ),
+      ),
+    ].map((userPoolId) =>
+      stack.formatArn({
+        service: "cognito-idp",
+        resource: "userpool",
+        resourceName: userPoolId,
+      }),
+    );
     const built = platformFunction(this, {
       functionName: CI_FUNCTION_NAME,
       roleName: CI_FUNCTION_NAME,
@@ -136,6 +161,16 @@ export class CiFunction extends Construct {
           actions: RELEASE_RECORDER_ACTIONS,
           resources: [props.releaseTable.arn],
         }),
+        // To make the test users a pipeline asks for. Signing one in is Cognito's public API,
+        // which takes no grant.
+        ...(testUserPools.length === 0
+          ? []
+          : [
+              new PolicyStatement({
+                actions: TEST_USER_MAKER_ACTIONS,
+                resources: testUserPools,
+              }),
+            ]),
       ],
       acknowledgements: [
         {

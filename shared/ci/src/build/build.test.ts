@@ -7,7 +7,12 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { CONFIG, functionUrlEvent, token } from "../../test/helpers.ts";
+import {
+  CONFIG,
+  functionUrlEvent,
+  TESTING,
+  token,
+} from "../../test/helpers.ts";
 import type { CiConfig, FunctionUrlEvent } from "../function/types.ts";
 import { buildCiFunction, HANDLER } from "./build.ts";
 
@@ -151,15 +156,24 @@ describe("buildCiFunction", () => {
     ],
     [
       "an environment whose name a path can't hold",
-      { environments: [{ name: "Development", publishes: true, domains: [] }] },
+      {
+        environments: [
+          { name: "Development", publishes: true, domains: [], testing: null },
+        ],
+      },
       'The environment "Development"',
     ],
     [
       "an environment listed twice",
       {
         environments: [
-          { name: "development", publishes: true, domains: [] },
-          { name: "development", publishes: true, domains: ["example"] },
+          { name: "development", publishes: true, domains: [], testing: null },
+          {
+            name: "development",
+            publishes: true,
+            domains: ["example"],
+            testing: null,
+          },
         ],
       },
       "The environment development is listed twice",
@@ -168,11 +182,61 @@ describe("buildCiFunction", () => {
       "a hosted domain whose name a path can't hold",
       {
         environments: [
-          { name: "development", publishes: true, domains: ["a/b"] },
+          {
+            name: "development",
+            publishes: true,
+            domains: ["a/b"],
+            testing: null,
+          },
         ],
       },
       'The domain of development "a/b"',
     ],
+    ...(
+      [
+        [
+          "a Frontdoor with a path",
+          { frontdoor: "https://app.sandbox.flex.example/app" },
+          "is not an https origin",
+        ],
+        [
+          "a Frontdoor that isn't https",
+          { frontdoor: "http://app.sandbox.flex.example" },
+          "is not an https origin",
+        ],
+        [
+          "a test user pool in another region",
+          { userPoolId: "us-east-1_SYNTHETIC" },
+          "is not a pool in eu-west-2",
+        ],
+        [
+          "a test user pool given by its issuer",
+          {
+            userPoolId:
+              "https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_SYNTHETIC",
+          },
+          "is not a pool in eu-west-2",
+        ],
+        [
+          "a test user client with no ID",
+          { clientId: "" },
+          "is not a pool in eu-west-2",
+        ],
+      ] as const
+    ).map(([name, testing, message]): [string, Partial<CiConfig>, string] => [
+      name,
+      {
+        environments: [
+          {
+            name: "development",
+            publishes: true,
+            domains: [],
+            testing: { ...TESTING, ...testing },
+          },
+        ],
+      },
+      message,
+    ]),
     [
       "a domain registered twice",
       {
