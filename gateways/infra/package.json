@@ -22,7 +22,7 @@
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "cdk-nag": "3.1.0",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "vitest": "5.1.2"
   }
 }
