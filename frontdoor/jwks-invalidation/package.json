@@ -15,7 +15,6 @@
     "@aws-sdk/client-cloudfront": "3.1184.0",
     "@aws-sdk/client-ssm": "3.1184.0",
     "@repo/cloudfront-js-utils": "workspace:*",
-    "@repo/frontdoor-jwks": "workspace:*",
     "@repo/frontdoor-shared": "workspace:*",
     "@repo/lambda-function": "workspace:*",
     "@repo/utils": "workspace:*"

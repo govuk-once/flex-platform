@@ -3,6 +3,7 @@
 // it. So the handler reads nothing of the event but CloudFront's ID for the request, for the log.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import { JWKS_MAX_AGE_SECONDS } from "@repo/frontdoor-shared/jwks";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
@@ -10,7 +11,7 @@ import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { startTimer } from "@repo/utils/start-timer";
 
 import { currentKeys, type KeyItem, KeysRefused } from "./keys.ts";
-import { type FunctionUrlResult, JWKS_MAX_AGE_SECONDS } from "./types.ts";
+import type { FunctionUrlResult } from "./types.ts";
 
 /** The function URL's event, as far as the handler reads it. */
 export interface JwksRequest {

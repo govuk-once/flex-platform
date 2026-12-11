@@ -1,4 +1,4 @@
-import { JWKS_MAX_AGE_SECONDS, JWKS_PATH } from "@repo/frontdoor-jwks";
+import { JWKS_MAX_AGE_SECONDS, JWKS_PATH } from "@repo/frontdoor-shared/jwks";
 import {
   SEALED_HEADER,
   UNSEALED_HEADER,
