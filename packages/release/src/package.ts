@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { isRecord } from "@repo/utils/is-record";
 import { sortedNames } from "@repo/utils/sorted-names";
+
+import { execFile } from "./exec-file.ts";
 
 // A built package as it is published: its digest, which the record keeps, and its tarball. Both
 // hold every file the build wrote, with the manifest it is published under in place of the built
@@ -121,4 +123,22 @@ export async function packPackage(
   }
   blocks.push(Buffer.alloc(BLOCK * 2));
   await writeFile(file, gzipSync(Buffer.concat(blocks)));
+}
+
+// Unpacks a published package's tarball into `dir`, each file where it is in the package. tar
+// does it, since a registry may hold a tarball laid out in ways `packPackage` never writes, and
+// tar refuses a member that would land outside the directory.
+export async function unpackPackage(
+  tarball: Buffer,
+  dir: string,
+): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  const file = `${dir}.tgz`;
+  await writeFile(file, tarball);
+  try {
+    await execFile("tar", ["-xzf", file, "-C", dir, "--strip-components=1"]);
+  } finally {
+    await rm(file, { force: true });
+  }
 }

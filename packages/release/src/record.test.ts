@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { execFile as execFileCb } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 
-import { parseRecord, releasedBetween, serializeRecord } from "./record.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  parseRecord,
+  RECORD_FILE,
+  recordOnMain,
+  releasedBetween,
+  serializeRecord,
+} from "./record.ts";
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const release = (version: string) => ({ version, digest: DIGEST });
@@ -94,5 +106,63 @@ describe("releasedBetween", () => {
     expect(() => releasedBetween(before, after)).toThrow(
       "changes what @govuk-once/a 0.1.0 released. Release a new version instead.",
     );
+  });
+});
+
+describe("recordOnMain", () => {
+  const execFile = promisify(execFileCb);
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "release-record-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  // Runs git with settings of its own, so a commit needs nothing of the machine's.
+  const git = (cwd: string, ...args: string[]) =>
+    execFile(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd },
+    );
+
+  const commitRecord = async (repo: string, version: string) => {
+    const file = path.join(repo, RECORD_FILE);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      serializeRecord(new Map([["@govuk-once/a", release(version)]])),
+    );
+    await git(repo, "add", "--all");
+    await git(repo, "commit", "--quiet", "--message", version);
+  };
+
+  it("is the record main holds on the remote now, not as the clone was made", async () => {
+    const remote = path.join(dir, "remote");
+    const clone = path.join(dir, "clone");
+    await mkdir(remote);
+    await git(remote, "init", "--quiet", "--initial-branch", "main");
+    await commitRecord(remote, "0.1.0");
+    await git(dir, "clone", "--quiet", remote, clone);
+    await commitRecord(remote, "0.2.0");
+
+    expect(await recordOnMain(clone)).toEqual(
+      new Map([["@govuk-once/a", release("0.2.0")]]),
+    );
+    // The clone's own commit, which the run packs, is left where it was.
+    expect(
+      parseRecord((await git(clone, "show", `HEAD:${RECORD_FILE}`)).stdout),
+    ).toEqual(new Map([["@govuk-once/a", release("0.1.0")]]));
   });
 });

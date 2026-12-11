@@ -1,8 +1,10 @@
 import { execFile as execFileCb } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { heldValue } from "@repo/utils/held-value";
+import { isRecord } from "@repo/utils/is-record";
 import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -13,20 +15,22 @@ import {
   SDK,
   setFile,
 } from "../test/fixture.ts";
+import { packPackage, unpackPackage } from "./package.ts";
 import { type Chooser, prepare, releaseAll } from "./prepare.ts";
 import {
   packRelease,
-  PLAN_FILE,
+  publishFinals,
+  publishPacked,
   publishRelease,
   type Registry,
 } from "./publish.ts";
-import { readRecord, RECORD_FILE } from "./record.ts";
+import { readRecord, RECORD_FILE, type ReleaseRecord } from "./record.ts";
 import { verifyRelease } from "./verify.ts";
 import type { Bump } from "./versions.ts";
 import type { Workspace } from "./workspace.ts";
 
-// A release from end to end, against the fixture workspace: preparing it, packing what a merge
-// publishes, and publishing a stage.
+// A release from end to end, against the fixture workspace: preparing it, packing and publishing
+// what goes out at merge, and publishing the finals that go out at production.
 
 let workspace: Workspace;
 
@@ -292,17 +296,23 @@ describe("prepare", () => {
   });
 });
 
-// A registry held in memory, which a publish adds to.
-function memoryRegistry(out: string) {
-  const held = new Map<string, string[]>();
+// A registry held in memory, which a publish adds to, tarball and all.
+function memoryRegistry() {
+  const held = new Map<string, Map<string, Buffer>>();
   const sent: string[] = [];
   const registry: Registry = {
-    versions: (name) => Promise.resolve(held.get(name) ?? []),
-    publish: (file, tag) => {
+    versions: (name) => Promise.resolve([...(held.get(name)?.keys() ?? [])]),
+    tarball: (name, version) => {
+      const tarball = held.get(name)?.get(version);
+      assert(tarball, `${name}@${version} is not published`);
+      return Promise.resolve(tarball);
+    },
+    publish: async (file, tag) => {
       const { name, version } = specOf(path.basename(file));
-      held.set(name, [...(held.get(name) ?? []), version]);
-      sent.push(`${path.relative(out, file)} ${tag}`);
-      return Promise.resolve();
+      const versions = held.get(name) ?? new Map<string, Buffer>();
+      assert(!versions.has(version), `${name}@${version} is published twice`);
+      held.set(name, versions.set(version, await readFile(file)));
+      sent.push(`${name}@${version} ${tag}`);
     },
   };
   return { registry, sent };
@@ -318,63 +328,75 @@ function specOf(file: string): { name: string; version: string } {
   return { name: `@govuk-once/${name}`, version };
 }
 
+const execFile = promisify(execFileCb);
+const out = () => path.join(workspace.root, "release-out");
+
+// One file of a tarball, as text.
+async function fileIn(tarball: string, file: string): Promise<string> {
+  const args = ["-xzOf", tarball, `package/${file}`];
+  return (await execFile("tar", args)).stdout;
+}
+
+// One file of a published version, as text.
+async function publishedFile(
+  registry: Registry,
+  name: string,
+  version: string,
+  file: string,
+): Promise<string> {
+  const tarball = path.join(workspace.root, "published.tgz");
+  await writeFile(tarball, await registry.tarball(name, version));
+  return fileIn(tarball, file);
+}
+
+// Publishes what main holds, under a candidate number, as a run at merge does.
+const mergeRun = (registry: Registry, candidate: number) =>
+  publishRelease(workspace, candidate, registry);
+
+// The finals, as a run at production publishes them, for a commit main has not moved past
+// unless the test says what main's record holds.
+async function productionRun(registry: Registry, main?: ReleaseRecord) {
+  const deployed = await readRecord(workspace.root);
+  return publishFinals({ deployed, main: main ?? deployed }, registry);
+}
+
 describe("packRelease", () => {
-  const out = () => path.join(workspace.root, "release-out");
   const options = () => ({ out: out(), candidate: 7 });
-  const execFile = promisify(execFileCb);
   const manifestIn = async (packed: { file: string } | undefined) => {
     assert(packed, "Nothing was packed there");
     return JSON.parse(
-      (
-        await execFile("tar", [
-          "-xzOf",
-          path.join(out(), packed.file),
-          "package/package.json",
-        ])
-      ).stdout,
+      await fileIn(path.join(out(), packed.file), "package.json"),
     ) as Record<string, unknown>;
   };
   const specs = (
-    packed: readonly { name: string; version: string; tag?: string }[],
-  ) => packed.map((p) => `${p.name}@${p.version}${p.tag ? ` ${p.tag}` : ""}`);
-  const nothing = { merge: [], production: [], withheld: [] };
+    packed: readonly { name: string; version: string; tag: string }[],
+  ) => packed.map((p) => `${p.name}@${p.version} ${p.tag}`);
+  const nothing = { packed: [], withheld: [] };
 
   it("packs nothing before anything is released", async () => {
-    const { registry } = memoryRegistry(out());
+    const { registry } = memoryRegistry();
     await change("gateways/a/src.js");
 
     expect(await packRelease(workspace, options(), registry)).toEqual(nothing);
   });
 
-  it("packs a release: finals published at merge, and each gateway's candidate then, and its final at production", async () => {
+  it("packs a release: the finals published at merge, and a candidate of each gateway", async () => {
     await firstRelease();
-    const { registry } = memoryRegistry(out());
+    const { registry } = memoryRegistry();
 
     const plan = await packRelease(workspace, options(), registry);
 
-    expect(specs(plan.merge)).toEqual([
+    expect(specs(plan.packed)).toEqual([
       `${CLIENT}@0.1.0 latest`,
       `${gateway("a")}@0.1.0-rc.7 rc`,
       `${gateway("b")}@0.1.0-rc.7 rc`,
       `${SDK}@0.1.0 latest`,
     ]);
-    expect(specs(plan.production)).toEqual([
-      `${gateway("a")}@0.1.0 latest`,
-      `${gateway("b")}@0.1.0 latest`,
-    ]);
     expect(plan.withheld).toEqual([]);
-    expect(await readJson(out(), PLAN_FILE)).toEqual(plan);
 
     // A gateway's candidate names the client's final, published before it.
-    expect(await manifestIn(plan.merge[1])).toMatchObject({
+    expect(await manifestIn(plan.packed[1])).toMatchObject({
       version: "0.1.0-rc.7",
-      peerDependencies: { [CLIENT]: ">=0.1.0 <1.0.0" },
-    });
-    expect(await manifestIn(plan.merge[3])).toMatchObject({
-      dependencies: { [CLIENT]: "^0.1.0" },
-    });
-    expect(await manifestIn(plan.production[0])).toMatchObject({
-      version: "0.1.0",
       peerDependencies: { [CLIENT]: ">=0.1.0 <1.0.0" },
       repository: {
         type: "git",
@@ -382,31 +404,45 @@ describe("packRelease", () => {
         directory: "gateways/a",
       },
     });
+    expect(await manifestIn(plan.packed[3])).toMatchObject({
+      dependencies: { [CLIENT]: "^0.1.0" },
+    });
   });
 
   it("packs only what the registry is missing, so a later run makes up for one that did not finish", async () => {
     await firstRelease();
-    const { registry } = memoryRegistry(out());
-    await packRelease(workspace, options(), registry);
-    await publishRelease(out(), "merge", registry);
-
+    const { registry } = memoryRegistry();
     const plan = await packRelease(workspace, options(), registry);
-    expect(plan.merge).toEqual([]);
-    expect(specs(plan.production)).toEqual([
-      `${gateway("a")}@0.1.0 latest`,
-      `${gateway("b")}@0.1.0 latest`,
-    ]);
+    // The run stopped after the client and one gateway's candidate.
+    for (const packed of plan.packed.slice(0, 2)) {
+      await registry.publish(path.join(out(), packed.file), packed.tag);
+    }
 
-    await publishRelease(out(), "production", registry);
-    expect(await packRelease(workspace, options(), registry)).toEqual(nothing);
+    expect(
+      specs((await packRelease(workspace, options(), registry)).packed),
+    ).toEqual([`${gateway("b")}@0.1.0-rc.7 rc`, `${SDK}@0.1.0 latest`]);
+  });
+
+  it("packs one candidate of a version, however many runs follow before its final", async () => {
+    await firstRelease();
+    const { registry, sent } = memoryRegistry();
+    await mergeRun(registry, 7);
+    sent.length = 0;
+
+    // The candidates are all the gateways have published: neither has a final yet.
+    const none = { published: [], skipped: [] };
+    expect(await mergeRun(registry, 8)).toEqual(none);
+    expect(sent).toEqual([]);
+
+    await productionRun(registry);
+    expect(await mergeRun(registry, 9)).toEqual(none);
   });
 
   it("packs a gateway's later release under the version it records, not the one its build writes", async () => {
     await firstRelease();
-    const { registry } = memoryRegistry(out());
-    await packRelease(workspace, options(), registry);
-    await publishRelease(out(), "merge", registry);
-    await publishRelease(out(), "production", registry);
+    const { registry } = memoryRegistry();
+    await mergeRun(registry, 7);
+    await productionRun(registry);
     await change("gateways/a/src.js");
     await prepare(workspace, releaseAll);
 
@@ -417,40 +453,31 @@ describe("packRelease", () => {
       await readJson(workspace.root, "gateways/a/.gen/package/package.json"),
     ).toMatchObject({ version: "0.1.0" });
     expect(await released()).toMatchObject({ [gateway("a")]: "0.1.1" });
-    expect(specs(plan.merge)).toEqual([`${gateway("a")}@0.1.1-rc.7 rc`]);
-    expect(specs(plan.production)).toEqual([`${gateway("a")}@0.1.1 latest`]);
-    expect(await manifestIn(plan.merge[0])).toMatchObject({
+    expect(specs(plan.packed)).toEqual([`${gateway("a")}@0.1.1-rc.7 rc`]);
+    expect(await manifestIn(plan.packed[0])).toMatchObject({
       version: "0.1.1-rc.7",
-    });
-    expect(await manifestIn(plan.production[0])).toMatchObject({
-      version: "0.1.1",
     });
   });
 
   it("packs nothing for changes no release records", async () => {
     await firstRelease();
-    const { registry } = memoryRegistry(out());
-    await packRelease(workspace, options(), registry);
-    await publishRelease(out(), "merge", registry);
-    await publishRelease(out(), "production", registry);
+    const { registry } = memoryRegistry();
+    await mergeRun(registry, 7);
+    await productionRun(registry);
     await change("gateways/a/src.js");
     await change("client/src.js");
 
-    expect(await packRelease(workspace, options(), registry)).toMatchObject({
-      merge: [],
-      production: [],
-    });
+    expect(await packRelease(workspace, options(), registry)).toEqual(nothing);
   });
 
   it("passes over a release main has changed since, and holds back what names it", async () => {
     await firstRelease();
     await change("client/src.js");
-    const { registry } = memoryRegistry(out());
+    const { registry } = memoryRegistry();
 
     const plan = await packRelease(workspace, options(), registry);
 
-    expect(plan.merge).toEqual([]);
-    expect(plan.production).toEqual([]);
+    expect(plan.packed).toEqual([]);
     expect(plan.withheld).toEqual([
       {
         name: CLIENT,
@@ -469,7 +496,7 @@ describe("packRelease", () => {
   it("refuses a record that releases a package nothing builds", async () => {
     await firstRelease();
     await rm(path.join(workspace.root, "gateways/b/package.json"));
-    const { registry } = memoryRegistry(out());
+    const { registry } = memoryRegistry();
 
     await expect(packRelease(workspace, options(), registry)).rejects.toThrow(
       `${RECORD_FILE} releases ${gateway("b")}, which nothing here builds.`,
@@ -478,44 +505,243 @@ describe("packRelease", () => {
 });
 
 describe("publishRelease", () => {
-  it("publishes a stage in order, each under its tag, passing over what is published", async () => {
+  it("publishes a release in order, each package under its tag", async () => {
     await firstRelease();
-    const out = path.join(workspace.root, "release-out");
-    const { registry, sent } = memoryRegistry(out);
-    await packRelease(workspace, { out, candidate: 1 }, registry);
-    await registry.publish(
-      path.join(out, "merge", "govuk-once-gateway-a-0.1.0-rc.1.tgz"),
-      "rc",
-    );
-    sent.length = 0;
+    const { registry, sent } = memoryRegistry();
 
-    expect(await publishRelease(out, "merge", registry)).toEqual({
+    expect(await publishRelease(workspace, 1, registry)).toEqual({
       published: [
         `${CLIENT}@0.1.0`,
+        `${gateway("a")}@0.1.0-rc.1`,
         `${gateway("b")}@0.1.0-rc.1`,
         `${SDK}@0.1.0`,
       ],
-      skipped: [`${gateway("a")}@0.1.0-rc.1`],
+      skipped: [],
     });
-    await publishRelease(out, "production", registry);
-
     expect(sent).toEqual([
-      "merge/govuk-once-client-0.1.0.tgz latest",
-      "merge/govuk-once-gateway-b-0.1.0-rc.1.tgz rc",
-      "merge/govuk-once-sdk-0.1.0.tgz latest",
-      "production/govuk-once-gateway-a-0.1.0.tgz latest",
-      "production/govuk-once-gateway-b-0.1.0.tgz latest",
+      `${CLIENT}@0.1.0 latest`,
+      `${gateway("a")}@0.1.0-rc.1 rc`,
+      `${gateway("b")}@0.1.0-rc.1 rc`,
+      `${SDK}@0.1.0 latest`,
     ]);
   });
 
-  it("refuses a plan that lists no such stage", async () => {
-    const out = path.join(workspace.root, "release-out");
-    await setFile(out, PLAN_FILE, "{}\n");
-    const { registry } = memoryRegistry(out);
+  it("lists what it holds back with the reason, and publishes the rest", async () => {
+    await firstRelease();
+    const { registry } = memoryRegistry();
+    await publishRelease(workspace, 1, registry);
+    await productionRun(registry);
+    await change("gateways/a/src.js");
+    await change("gateways/b/src.js");
+    await prepare(workspace, releaseAll);
+    // main has changed one gateway again since that release.
+    await change("gateways/b/src.js", "export const b = 3;\n");
 
-    await expect(publishRelease(out, "merge", registry)).rejects.toThrow(
-      `${PLAN_FILE} lists no merge.`,
+    expect(await publishRelease(workspace, 2, registry)).toEqual({
+      published: [`${gateway("a")}@0.1.1-rc.2`],
+      skipped: [
+        {
+          spec: `${gateway("b")}@0.1.1`,
+          reason:
+            "main has changed it since its release, so a later release replaces it",
+        },
+      ],
+    });
+  });
+});
+
+describe("publishPacked", () => {
+  it("passes over a version that is already published", async () => {
+    await firstRelease();
+    const { registry, sent } = memoryRegistry();
+    const options = { out: out(), candidate: 1 };
+    const { packed } = await packRelease(workspace, options, registry);
+    await registry.publish(
+      path.join(out(), "govuk-once-client-0.1.0.tgz"),
+      "latest",
     );
+    sent.length = 0;
+
+    expect(await publishPacked(out(), packed, registry)).toEqual({
+      published: [
+        `${gateway("a")}@0.1.0-rc.1`,
+        `${gateway("b")}@0.1.0-rc.1`,
+        `${SDK}@0.1.0`,
+      ],
+      skipped: [{ spec: `${CLIENT}@0.1.0`, reason: "it is already published" }],
+    });
+    expect(sent).toHaveLength(3);
+  });
+});
+
+describe("publishFinals", () => {
+  it("publishes each gateway's final as its candidate's files, under the recorded version", async () => {
+    await firstRelease();
+    const { registry, sent } = memoryRegistry();
+    await mergeRun(registry, 7);
+    sent.length = 0;
+
+    expect(await productionRun(registry)).toEqual({
+      published: [`${gateway("a")}@0.1.0`, `${gateway("b")}@0.1.0`],
+      skipped: [],
+    });
+    expect(sent).toEqual([
+      `${gateway("a")}@0.1.0 latest`,
+      `${gateway("b")}@0.1.0 latest`,
+    ]);
+
+    const file = (version: string, name: string) =>
+      publishedFile(registry, gateway("a"), version, name);
+    const manifest = async (version: string) =>
+      JSON.parse(await file(version, "package.json")) as Record<
+        string,
+        unknown
+      >;
+    expect(await manifest("0.1.0")).toEqual({
+      ...(await manifest("0.1.0-rc.7")),
+      version: "0.1.0",
+    });
+    expect(await file("0.1.0", "index.js")).toBe(
+      await file("0.1.0-rc.7", "index.js"),
+    );
+
+    // Running it again publishes nothing more.
+    expect(await productionRun(registry)).toEqual({
+      published: [],
+      skipped: [],
+    });
+  });
+
+  it("publishes the candidate's files whatever main builds by then", async () => {
+    await firstRelease();
+    const { registry } = memoryRegistry();
+    await mergeRun(registry, 7);
+    const candidate = await publishedFile(
+      registry,
+      gateway("a"),
+      "0.1.0-rc.7",
+      "index.js",
+    );
+    // The commit platform-prod deployed holds the release, and changes since.
+    await change("gateways/a/src.js");
+
+    expect(await productionRun(registry)).toMatchObject({
+      published: [`${gateway("a")}@0.1.0`, `${gateway("b")}@0.1.0`],
+    });
+    expect(
+      await publishedFile(registry, gateway("a"), "0.1.0", "index.js"),
+    ).toBe(candidate);
+  });
+
+  it("publishes a final only while main's record still holds its version", async () => {
+    await firstRelease();
+    const { registry, sent } = memoryRegistry();
+    await mergeRun(registry, 7);
+    sent.length = 0;
+    // Since the commit platform-prod deployed, main has released one gateway again, and no
+    // longer records the other.
+    const main = new Map(await readRecord(workspace.root));
+    main.set(gateway("a"), {
+      ...heldValue(main, gateway("a")),
+      version: "0.1.1",
+    });
+    main.delete(gateway("b"));
+
+    expect(await productionRun(registry, main)).toEqual({
+      published: [],
+      skipped: [
+        {
+          spec: `${gateway("a")}@0.1.0`,
+          reason: "main's record now holds 0.1.1",
+        },
+        {
+          spec: `${gateway("b")}@0.1.0`,
+          reason: "main's record does not hold it",
+        },
+      ],
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it("publishes no final before a candidate of it is published", async () => {
+    await firstRelease();
+    const { registry, sent } = memoryRegistry();
+    const plan = await packRelease(
+      workspace,
+      { out: out(), candidate: 7 },
+      registry,
+    );
+    // The run at merge stopped after the client and one gateway's candidate.
+    for (const packed of plan.packed.slice(0, 2)) {
+      await registry.publish(path.join(out(), packed.file), packed.tag);
+    }
+    sent.length = 0;
+
+    expect(await productionRun(registry)).toEqual({
+      published: [`${gateway("a")}@0.1.0`],
+      skipped: [gateway("b"), SDK].map((name) => ({
+        spec: `${name}@0.1.0`,
+        reason: "no candidate of it is published",
+      })),
+    });
+    expect(sent).toEqual([`${gateway("a")}@0.1.0 latest`]);
+  });
+
+  // A candidate of gateway a's first release, packed by hand under any number: of the release's
+  // files, or of others when given other code.
+  const candidateOfA = async (number: number, code?: string) => {
+    const options = { out: out(), candidate: number };
+    await packRelease(workspace, options, memoryRegistry().registry);
+    const file = path.join(
+      out(),
+      `govuk-once-gateway-a-0.1.0-rc.${number}.tgz`,
+    );
+    if (code !== undefined) {
+      const dir = path.join(workspace.root, "other-files");
+      await unpackPackage(await readFile(file), dir);
+      const manifest = await readJson(dir, "package.json");
+      assert(isRecord(manifest), "The candidate has no manifest");
+      await writeFile(path.join(dir, "index.js"), code);
+      await packPackage(dir, manifest, file);
+    }
+    return file;
+  };
+
+  it("takes the oldest candidate of a version that has more than one", async () => {
+    await firstRelease();
+    const { registry } = memoryRegistry();
+    await registry.publish(await candidateOfA(10), "rc");
+    await registry.publish(await candidateOfA(7), "rc");
+    const fetched: string[] = [];
+    const watched: Registry = {
+      ...registry,
+      tarball: (name, version) => {
+        fetched.push(version);
+        return registry.tarball(name, version);
+      },
+    };
+
+    expect(await productionRun(watched)).toMatchObject({
+      published: [`${gateway("a")}@0.1.0`],
+    });
+    // By the candidates' numbers, not the order of their names.
+    expect(fetched).toEqual(["0.1.0-rc.7"]);
+  });
+
+  it("fails for a candidate whose files are not the release's, publishing nothing from it", async () => {
+    await firstRelease();
+    const { registry, sent } = memoryRegistry();
+    await registry.publish(
+      await candidateOfA(5, "export const a = 2;\n"),
+      "rc",
+    );
+    await registry.publish(await candidateOfA(7), "rc");
+    sent.length = 0;
+
+    await expect(productionRun(registry)).rejects.toThrow(
+      `${gateway("a")}@0.1.0-rc.5 does not hold what ${RECORD_FILE} released as 0.1.0, so no final is published from it.`,
+    );
+    expect(sent).toEqual([]);
   });
 });
 

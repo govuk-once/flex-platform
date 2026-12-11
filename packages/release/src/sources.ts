@@ -17,9 +17,9 @@ export interface Source {
   readonly versioning: "declared" | "derived";
   /**
    * When a release's final is published. `merge`: as the release merges, and the package is never
-   * published otherwise. `production`: once production serves what the package calls, so a
-   * gateway's package never offers a schema production does not. Until then, a candidate stands in
-   * for it, published as the release merges.
+   * published otherwise. `production`: once platform-prod has deployed the release, so a gateway's
+   * package never offers a schema the pipeline has not deployed in full. Until then, a candidate
+   * stands in for it, published as the release merges.
    */
   readonly finalAt: "merge" | "production";
 }

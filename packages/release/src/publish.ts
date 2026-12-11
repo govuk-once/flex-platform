@@ -1,4 +1,5 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { heldValue } from "@repo/utils/held-value";
@@ -6,10 +7,20 @@ import { isRecord } from "@repo/utils/is-record";
 
 import { execFile } from "./exec-file.ts";
 import { publishedManifest } from "./manifest.ts";
-import { packPackage, tarballName } from "./package.ts";
-import { readRecord, RECORD_FILE } from "./record.ts";
+import {
+  contentDigest,
+  packPackage,
+  tarballName,
+  unpackPackage,
+} from "./package.ts";
+import {
+  readRecord,
+  RECORD_FILE,
+  type Release,
+  type ReleaseRecord,
+} from "./record.ts";
 import { buildsAsRecorded, statusesOf } from "./status.ts";
-import { candidateVersion } from "./versions.ts";
+import { candidatesOf, candidateVersion } from "./versions.ts";
 import {
   buildWorkspace,
   declaredVersions,
@@ -17,29 +28,30 @@ import {
   dependencyOrder,
   nameOf,
   type Publishable,
+  readManifest,
   repositoryOf,
+  SCOPE,
   type Workspace,
 } from "./workspace.ts";
 
-// What the pipeline runs on main. Nothing is published that a release did not record:
-// `packRelease` packs each recorded version the registry does not have yet, into a directory the
-// pipeline keeps for the run, and `publishRelease` publishes one stage of it. The `merge` stage
-// goes out as the run starts: the finals of what is released as it merges, such as the client,
-// and a candidate of each gateway's package, which stands in for its final until production
-// serves it. The `production` stage goes out then: the finals of the gateways' packages, each the
-// same build as its candidate, under its own version, so what is published is what was tested.
+// What the pipeline runs. Nothing is published that a release did not record.
+//
+// At merge, on main, `publishRelease` packs each recorded version the registry does not have yet,
+// and publishes it: the finals of what is released as it merges, such as the client, and a
+// candidate of each gateway's package, which stands in for its final until platform-prod has
+// deployed the release.
+//
+// At production, on the commit platform-prod deployed, `publishFinals` publishes each gateway
+// package's final. It builds nothing: the final is its candidate's own files, under the version
+// the release recorded, so what is published is what was tried, whatever main builds by then.
 //
 // Each run publishes whatever is missing, so a run that was dropped or failed is made up by the
 // next, and running one again changes nothing.
 
-export const PLAN_FILE = "plan.json";
-
-export type Stage = "merge" | "production";
-
 export interface Packed {
   readonly name: string;
   readonly version: string;
-  /** The tarball, from the directory the plan is in. */
+  /** The tarball, from the directory it was packed into. */
   readonly file: string;
   /** A candidate goes out under `rc`, never `latest`, since a publish moves `latest` to it. */
   readonly tag: "rc" | "latest";
@@ -52,12 +64,13 @@ export interface Withheld {
   readonly reason: string;
 }
 
-export type Plan = Readonly<Record<Stage, readonly Packed[]>> & {
+export interface Plan {
+  readonly packed: readonly Packed[];
   readonly withheld: readonly Withheld[];
-};
+}
 
 export interface PackOptions {
-  /** The directory the tarballs and the plan are written to. It is emptied first. */
+  /** The directory the tarballs are written to. It is emptied first. */
   readonly out: string;
   /** The number the candidates are packed under. */
   readonly candidate: number;
@@ -97,21 +110,14 @@ export async function packRelease(
   const declared = await declaredVersions(workspace);
   const repository = await repositoryOf(root);
   await rm(options.out, { recursive: true, force: true });
-  for (const stage of ["merge", "production"]) {
-    await mkdir(path.join(options.out, stage), { recursive: true });
-  }
-  const plan = {
-    merge: [] as Packed[],
-    production: [] as Packed[],
-    withheld: [] as Withheld[],
-  };
+  await mkdir(options.out, { recursive: true });
+  const plan = { packed: [] as Packed[], withheld: [] as Withheld[] };
   const pack = async (
-    stage: Stage,
     tag: Packed["tag"],
     pkg: Publishable,
     version: string,
   ) => {
-    const file = path.join(stage, tarballName(nameOf(pkg), version));
+    const file = tarballName(nameOf(pkg), version);
     const manifest = publishedManifest(pkg.built, {
       version,
       workspace: declared,
@@ -119,7 +125,7 @@ export async function packRelease(
       directory: pkg.directory,
     });
     await packPackage(pkg.builtDir, manifest, path.join(options.out, file));
-    plan[stage].push({ name: nameOf(pkg), version, file, tag });
+    plan.packed.push({ name: nameOf(pkg), version, file, tag });
   };
   // A package names each package whose final goes out at merge at the version its build does.
   // That version must be published, or published first by this run. Before that package's first
@@ -131,7 +137,7 @@ export async function packRelease(
       .find(
         (dep) =>
           !heldValue(published, dep.name).has(dep.version) &&
-          !plan.merge.some(
+          !plan.packed.some(
             (p) => p.name === dep.name && p.version === dep.version,
           ),
       );
@@ -148,26 +154,6 @@ export async function packRelease(
       ? undefined
       : `its build names ${dep.name} ${dep.version}, which is not published`;
   };
-  // A final goes out at merge, or at production with a candidate at merge, unless one went out.
-  const packReleased = async (
-    pkg: Publishable,
-    version: string,
-    versions: ReadonlySet<string>,
-  ) => {
-    if (pkg.source.finalAt === "merge") {
-      await pack("merge", "latest", pkg, version);
-      return;
-    }
-    if (![...versions].some((v) => v.startsWith(`${version}-rc.`))) {
-      await pack(
-        "merge",
-        "rc",
-        pkg,
-        candidateVersion(version, options.candidate),
-      );
-    }
-    await pack("production", "latest", pkg, version);
-  };
 
   for (const pkg of pkgs) {
     const name = nameOf(pkg);
@@ -176,63 +162,107 @@ export async function packRelease(
     const { version } = release;
     const versions = heldValue(published, name);
     if (versions.has(version)) continue;
+    // A package whose final waits for production has one candidate of each version. Its final
+    // is that candidate's files, so once the candidate is out nothing more is packed.
+    const candidate = pkg.source.finalAt === "production";
+    if (candidate && candidatesOf(version, [...versions]).length > 0) continue;
     const reason = withheld(pkg);
-    if (reason === undefined) await packReleased(pkg, version, versions);
-    else plan.withheld.push({ name, version, reason });
+    if (reason !== undefined) {
+      plan.withheld.push({ name, version, reason });
+    } else if (candidate) {
+      await pack("rc", pkg, candidateVersion(version, options.candidate));
+    } else {
+      await pack("latest", pkg, version);
+    }
   }
-  await writeFile(
-    path.join(options.out, PLAN_FILE),
-    `${JSON.stringify(plan, null, 2)}\n`,
-  );
   return plan;
 }
 
 export interface Registry {
   /** Every version of the package published, or none when the package is not there. */
   versions(name: string): Promise<string[]>;
+  /** A published version's tarball. */
+  tarball(name: string, version: string): Promise<Buffer>;
   publish(file: string, tag: string): Promise<void>;
 }
 
-// What `pnpm view <name> versions --json` says of a package: its versions, one as a string and
-// more as a list, or an error whose code says the package is not there. Any other error, such as
-// a refused token, is not an answer.
-const NOT_PUBLISHED = new Set([
-  "ERR_PNPM_PACKAGE_NOT_FOUND",
-  "ERR_PNPM_FETCH_404",
-]);
-
-export function versionsFrom(output: string, name: string): string[] {
-  const parsed: unknown = JSON.parse(output);
-  if (isRecord(parsed) && isRecord(parsed.error)) {
-    const { code } = parsed.error;
-    if (typeof code === "string" && NOT_PUBLISHED.has(code)) return [];
-    throw new Error(
-      `The registry gave no answer for ${name}: ${output.trim()}`,
-    );
+// What a registry says of a package, in the document it serves at the package's name: each
+// version published, and where its tarball is.
+export function tarballsFrom(
+  document: unknown,
+  name: string,
+): Map<string, string> {
+  const versions = isRecord(document) ? document.versions : undefined;
+  if (!isRecord(versions)) {
+    throw new Error(`The registry gave no versions for ${name}.`);
   }
-  const versions = [parsed].flat();
-  if (!versions.every((v) => typeof v === "string")) {
-    throw new Error(
-      `The registry gave no versions for ${name}: ${output.trim()}`,
-    );
-  }
-  return versions;
+  return new Map(
+    Object.entries(versions).map(([version, manifest]): [string, string] => {
+      const dist = isRecord(manifest) ? manifest.dist : undefined;
+      const tarball = isRecord(dist) ? dist.tarball : undefined;
+      if (typeof tarball !== "string") {
+        throw new TypeError(
+          `The registry gave no tarball for ${name}@${version}.`,
+        );
+      }
+      return [version, tarball];
+    }),
+  );
 }
 
-// The registry through pnpm, from the workspace root, whose .npmrc names it for the scope.
-export function pnpmRegistry(root: string): Registry {
+// The registry, read over HTTP with the token and published to through pnpm, from the workspace
+// root. A package's versions are read from the registry's own document, never with `pnpm view`.
+// That resolves a tag first, `latest` unless told another, and a package with only candidates has
+// no `latest`: pnpm then answers that the package is not there, and a candidate would be packed
+// again on every run.
+export function httpRegistry(
+  url: string,
+  token: string | undefined,
+  root: string,
+): Registry {
+  const base = new URL(url.endsWith("/") ? url : `${url}/`);
+  // The token goes to the registry and nowhere else, whatever address the registry names.
+  const get = async (target: URL): Promise<Response> => {
+    if (target.origin !== base.origin) {
+      throw new Error(
+        `${target.origin} is not the registry, ${base.origin}, so nothing is read from it.`,
+      );
+    }
+    if (token === undefined || token === "") {
+      throw new Error(
+        "Reading the registry needs a token, in NODE_AUTH_TOKEN.",
+      );
+    }
+    return fetch(target, {
+      headers: { accept: "application/json", authorization: `Bearer ${token}` },
+    });
+  };
+  const tarballs = async (name: string): Promise<Map<string, string>> => {
+    const response = await get(new URL(name.replace("/", "%2F"), base));
+    if (response.status === 404) return new Map();
+    if (!response.ok) {
+      throw new Error(
+        `The registry gave no answer for ${name}: ${response.status}.`,
+      );
+    }
+    return tarballsFrom(await response.json(), name);
+  };
   return {
     async versions(name) {
-      const args = ["view", name, "versions", "--json"];
-      const output = await execFile("pnpm", args, { cwd: root }).then(
-        ({ stdout }) => stdout,
-        (error: unknown) => {
-          const { stdout } = isRecord(error) ? error : {};
-          if (typeof stdout !== "string" || stdout.trim() === "") throw error;
-          return stdout;
-        },
-      );
-      return versionsFrom(output, name);
+      return [...(await tarballs(name)).keys()];
+    },
+    async tarball(name, version) {
+      const address = (await tarballs(name)).get(version);
+      if (address === undefined) {
+        throw new Error(`The registry does not hold ${name}@${version}.`);
+      }
+      const response = await get(new URL(address));
+      if (!response.ok) {
+        throw new Error(
+          `The registry gave no tarball for ${name}@${version}: ${response.status}.`,
+        );
+      }
+      return Buffer.from(await response.arrayBuffer());
     },
     async publish(file, tag) {
       const args = ["publish", file, "--tag", tag, "--no-git-checks"];
@@ -241,31 +271,154 @@ export function pnpmRegistry(root: string): Registry {
   };
 }
 
-// Each package goes out under the tag the plan gives it, in the plan's order, so a dependency is
-// published before what names it. A version already published is passed over, so a stage that
-// failed part of the way through can run again.
-export async function publishRelease(
-  dir: string,
-  stage: Stage,
-  registry: Registry,
-): Promise<{ published: string[]; skipped: string[] }> {
-  const plan = JSON.parse(
-    await readFile(path.join(dir, PLAN_FILE), "utf-8"),
-  ) as unknown;
-  const packed = isRecord(plan) ? plan[stage] : undefined;
-  if (!Array.isArray(packed)) {
-    throw new TypeError(`${PLAN_FILE} lists no ${stage}.`);
+// The registry the workspace's .npmrc names for the scope, with the token the pipeline gives the
+// step, which is the one .npmrc has pnpm publish with.
+export async function workspaceRegistry(root: string): Promise<Registry> {
+  const key = `${SCOPE.slice(0, -1)}:registry`;
+  const { stdout } = await execFile("pnpm", ["config", "get", key], {
+    cwd: root,
+  });
+  const url = stdout.trim();
+  if (!URL.canParse(url)) {
+    throw new Error(`The workspace's .npmrc names no registry for ${SCOPE}.`);
   }
+  return httpRegistry(url, process.env.NODE_AUTH_TOKEN, root);
+}
+
+/** A version not published, and why. */
+export interface Skipped {
+  readonly spec: string;
+  readonly reason: string;
+}
+
+/** What a run published, and what it did not. */
+export interface Published {
+  readonly published: string[];
+  readonly skipped: Skipped[];
+}
+
+// Each package goes out under the tag it was packed for, in the order it was packed, so a
+// dependency is published before what names it. A version already published is passed over, so
+// a run that failed part of the way through can run again.
+export async function publishPacked(
+  dir: string,
+  packed: readonly Packed[],
+  registry: Registry,
+): Promise<Published> {
   const published: string[] = [];
-  const skipped: string[] = [];
-  for (const entry of packed as Packed[]) {
+  const skipped: Skipped[] = [];
+  for (const entry of packed) {
     const spec = `${entry.name}@${entry.version}`;
     if ((await registry.versions(entry.name)).includes(entry.version)) {
-      skipped.push(spec);
+      skipped.push({ spec, reason: "it is already published" });
       continue;
     }
     await registry.publish(path.join(dir, entry.file), entry.tag);
     published.push(spec);
   }
   return { published, skipped };
+}
+
+// Packs what the registry is missing, under the candidate number given, and publishes it. The
+// tarballs are kept no longer than the run. A recorded version that is held back is listed with
+// what was skipped.
+export async function publishRelease(
+  workspace: Workspace,
+  candidate: number,
+  registry: Registry,
+): Promise<Published> {
+  const out = await mkdtemp(path.join(tmpdir(), "release-publish-"));
+  try {
+    const plan = await packRelease(workspace, { out, candidate }, registry);
+    const { published, skipped } = await publishPacked(
+      out,
+      plan.packed,
+      registry,
+    );
+    const withheld = plan.withheld.map(({ name, version, reason }) => ({
+      spec: `${name}@${version}`,
+      reason,
+    }));
+    return { published, skipped: [...withheld, ...skipped] };
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+}
+
+export interface FinalsOf {
+  /** The record as the commit platform-prod deployed holds it. */
+  readonly deployed: ReleaseRecord;
+  /** The record as main holds it when the finals are published. */
+  readonly main: ReleaseRecord;
+}
+
+// Publishes the final of each recorded version that has a candidate and no final yet: a gateway's
+// package, once platform-prod has deployed its release. A package whose final goes out at merge
+// never has a candidate.
+//
+// The final is the candidate's files, packed again under the recorded version. Nothing is built,
+// so it does not matter what main builds by now. A version has one candidate, and the oldest is
+// taken of any more. Its files must have the digest the record holds, which is what makes it the
+// release, or publishing stops there.
+//
+// A final goes out only while main's record still holds its version. Once a later release
+// replaces it, that release's final is the one to publish, and publishing this one after it would
+// move `latest` back.
+export async function publishFinals(
+  { deployed, main }: FinalsOf,
+  registry: Registry,
+): Promise<Published> {
+  const published: string[] = [];
+  const skipped: Skipped[] = [];
+  const work = await mkdtemp(path.join(tmpdir(), "release-finals-"));
+  try {
+    for (const [name, release] of deployed) {
+      const spec = `${name}@${release.version}`;
+      const versions = await registry.versions(name);
+      if (versions.includes(release.version)) continue;
+      const [oldest] = candidatesOf(release.version, versions);
+      if (oldest === undefined) {
+        skipped.push({ spec, reason: "no candidate of it is published" });
+        continue;
+      }
+      const current = main.get(name)?.version;
+      if (current !== release.version) {
+        const reason =
+          current === undefined
+            ? "main's record does not hold it"
+            : `main's record now holds ${current}`;
+        skipped.push({ spec, reason });
+        continue;
+      }
+      const file = await finalFrom(name, release, oldest, registry, work);
+      await registry.publish(file, "latest");
+      published.push(spec);
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+  return { published, skipped };
+}
+
+// The final's tarball, packed in `work` from the candidate's files. A candidate whose files do not
+// have the release's digest is not the release: the registry holds something no release recorded,
+// or something changed it since. That is never passed over.
+async function finalFrom(
+  name: string,
+  { version, digest }: Release,
+  candidate: string,
+  registry: Registry,
+  work: string,
+): Promise<string> {
+  const dir = path.join(work, tarballName(name, candidate));
+  await unpackPackage(await registry.tarball(name, candidate), dir);
+  const manifest = await readManifest(path.join(dir, "package.json"));
+  if ((await contentDigest(dir, manifest)) !== digest) {
+    throw new Error(
+      `${name}@${candidate} does not hold what ${RECORD_FILE} released as ${version}, so no final is published from it.`,
+    );
+  }
+  const file = path.join(work, tarballName(name, version));
+  await packPackage(dir, { ...manifest, version }, file);
+  return file;
 }
