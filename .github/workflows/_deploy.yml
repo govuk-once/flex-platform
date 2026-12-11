@@ -23,11 +23,13 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # A wave with nothing in it is an empty list.
+      # Each wave's accounts. A wave with nothing in it is an empty list.
       wave1: ${{ steps.waves.outputs.wave1 }}
       wave2: ${{ steps.waves.outputs.wave2 }}
       wave3: ${{ steps.waves.outputs.wave3 }}
       wave4: ${{ steps.waves.outputs.wave4 }}
+      # Each account's name and stacks, by wave and account.
+      deploys: ${{ steps.waves.outputs.deploys }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,17 +78,18 @@ jobs:
   # of skipping a job whose needs were skipped is right. fail-fast is off so that an account that
   # fails doesn't stop another's deploy midway. Any failure stops the next wave.
   #
-  # A wave's name takes the account from the matrix. Without that, GitHub adds every matrix value
-  # to it, the stacks included.
+  # A wave's matrix is only its accounts, which GitHub adds to the job's name, as in
+  # "Wave 1 (553915472156)". The name can't take the account from the matrix itself: a wave that
+  # is skipped never expands its matrix, so it would show the expression as written.
 
   wave1:
-    name: Wave 1 (${{ matrix.account }})
+    name: Wave 1
     needs: plan
     if: needs.plan.outputs.wave1 != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave1) }}
+        account: ${{ fromJSON(needs.plan.outputs.wave1) }}
     permissions:
       contents: read
       deployments: read
@@ -95,17 +98,17 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
-      name: ${{ matrix.name }}
-      stacks: ${{ matrix.stacks }}
+      name: ${{ fromJSON(needs.plan.outputs.deploys).wave1[matrix.account].name }}
+      stacks: ${{ fromJSON(needs.plan.outputs.deploys).wave1[matrix.account].stacks }}
 
   wave2:
-    name: Wave 2 (${{ matrix.account }})
+    name: Wave 2
     needs: [plan, wave1]
     if: needs.plan.outputs.wave2 != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave2) }}
+        account: ${{ fromJSON(needs.plan.outputs.wave2) }}
     permissions:
       contents: read
       deployments: read
@@ -114,17 +117,17 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
-      name: ${{ matrix.name }}
-      stacks: ${{ matrix.stacks }}
+      name: ${{ fromJSON(needs.plan.outputs.deploys).wave2[matrix.account].name }}
+      stacks: ${{ fromJSON(needs.plan.outputs.deploys).wave2[matrix.account].stacks }}
 
   wave3:
-    name: Wave 3 (${{ matrix.account }})
+    name: Wave 3
     needs: [plan, wave2]
     if: needs.plan.outputs.wave3 != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave3) }}
+        account: ${{ fromJSON(needs.plan.outputs.wave3) }}
     permissions:
       contents: read
       deployments: read
@@ -133,17 +136,17 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
-      name: ${{ matrix.name }}
-      stacks: ${{ matrix.stacks }}
+      name: ${{ fromJSON(needs.plan.outputs.deploys).wave3[matrix.account].name }}
+      stacks: ${{ fromJSON(needs.plan.outputs.deploys).wave3[matrix.account].stacks }}
 
   wave4:
-    name: Wave 4 (${{ matrix.account }})
+    name: Wave 4
     needs: [plan, wave3]
     if: needs.plan.outputs.wave4 != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.wave4) }}
+        account: ${{ fromJSON(needs.plan.outputs.wave4) }}
     permissions:
       contents: read
       deployments: read
@@ -152,5 +155,5 @@ jobs:
     with:
       stage: ${{ inputs.stage }}
       account: ${{ matrix.account }}
-      name: ${{ matrix.name }}
-      stacks: ${{ matrix.stacks }}
+      name: ${{ fromJSON(needs.plan.outputs.deploys).wave4[matrix.account].name }}
+      stacks: ${{ fromJSON(needs.plan.outputs.deploys).wave4[matrix.account].stacks }}
