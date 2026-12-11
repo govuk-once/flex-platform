@@ -3,6 +3,8 @@
 // it. So the handler reads nothing of the event.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import type { InvocationContext } from "@repo/lambda-function";
+import { invocationFields } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import { currentKeys, type KeyItem, KeysRefused } from "./keys.ts";
@@ -47,7 +49,12 @@ const UNAVAILABLE: FunctionUrlResult = {
 };
 
 export function createHandler(ports: JwksPorts, now: () => Date) {
-  return async (): Promise<FunctionUrlResult> => {
+  return async (
+    _event: unknown,
+    context: InvocationContext,
+  ): Promise<FunctionUrlResult> => {
+    const lambdaFields = invocationFields(context);
+
     let keys;
     try {
       keys = currentKeys(
@@ -55,11 +62,16 @@ export function createHandler(ports: JwksPorts, now: () => Date) {
         Math.floor(now().getTime() / 1000),
       );
     } catch (error) {
-      logTelemetry("ERROR", "jwks_read_failed", readFailure(error));
+      logTelemetry(
+        "ERROR",
+        "jwks_read_failed",
+        readFailure(error),
+        lambdaFields,
+      );
       return UNAVAILABLE;
     }
     if (keys.length === 0) {
-      logTelemetry("ERROR", "jwks_no_current_key", {});
+      logTelemetry("ERROR", "jwks_no_current_key", {}, lambdaFields);
       return UNAVAILABLE;
     }
     return {

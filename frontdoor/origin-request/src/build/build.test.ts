@@ -63,7 +63,11 @@ async function invoke(
     const { handler } = require("./index.js");
     (async () => {
       const responses = [];
-      for (const event of JSON.parse(process.argv[1])) responses.push(await handler(event));
+      const events = JSON.parse(process.argv[1]);
+      for (const [i, event] of events.entries()) {
+        const context = { awsRequestId: "request-" + i, functionVersion: "3" };
+        responses.push(await handler(event, context));
+      }
       process.stdout.write(JSON.stringify({ responses, logs }));
     })();
   `;
@@ -113,6 +117,8 @@ describe("buildOriginRequestFunction", () => {
     ]);
     expect(logs).toEqual([
       expect.objectContaining({
+        lambdaRequestId: "request-0",
+        functionVersion: "3",
         telemetry: expect.objectContaining({
           event: "origin_request_token_missing",
         }) as unknown,
@@ -150,9 +156,12 @@ describe("buildOriginRequestFunction", () => {
       }),
       expect.objectContaining({
         level: "ERROR",
-        telemetry: expect.objectContaining({
+        telemetry: {
           event: "origin_request_failed",
-        }) as unknown,
+          details: expect.objectContaining({
+            keysFetchMs: expect.any(Number) as unknown,
+          }) as unknown,
+        },
       }),
     ]);
   });

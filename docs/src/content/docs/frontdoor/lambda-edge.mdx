@@ -124,14 +124,18 @@ error, so the runtime never prints an error's text, which can quote a claim.
 
 ## Logs
 
-Lambda@Edge writes one log line for every request, in the CloudFront Function's shape. The line
-names the outcome, such as `origin_request_forwarded`, `origin_request_route_unknown` or
-`origin_request_token_expired`. It holds a fixed reason code, the trace ID and CloudFront's request
-ID.
+Lambda@Edge writes one log line for every request, in the platform's
+[telemetry layout](/flex-platform/reference/telemetry/). The line names the outcome, such as
+`origin_request_forwarded`, `origin_request_route_unknown` or `origin_request_token_expired`.
 
-- `origin_request_forwarded` names the domain, as the config names it, and says whether the
-  request carries an [unsealed value](/flex-platform/frontdoor/sealing-keys/#logs). No line holds
-  the caller's path.
+- At its top, the line holds `traceId`, `frontdoorRequestId`, and the function's own
+  `lambdaRequestId` and `functionVersion`.
+- Its details hold `durationMs`, the function's time on the request, and `keysFetchMs`, when the
+  request [fetched the issuer's keys](/flex-platform/reference/telemetry/#timing). A refusal adds a
+  fixed reason code.
+- `origin_request_forwarded` names the domain at its top, as the config names it, and says whether
+  the request carries an [unsealed value](/flex-platform/frontdoor/sealing-keys/#logs). No line
+  holds the caller's path.
 - A failure is `origin_request_failed`, logged as its source locations only, as
   [a gateway logs an error](/flex-platform/gateways/responses/#what-reaches-a-log).
 - No line holds the token, its claims, a sealed or unsealed value, or a library's error text, and

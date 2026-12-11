@@ -1,5 +1,7 @@
 // The config baked into the release worker, and the SQS event it is given.
 
+import type { InvocationContext } from "@repo/lambda-function";
+
 /**
  * One domain in one environment, and everything a release of it names. Each value is a plain
  * string, derived from the platform's config when the worker is built.
@@ -47,7 +49,7 @@ export interface SqsEvent {
 }
 
 /** Lambda's context, as far as the worker reads it. */
-export interface LambdaContext {
+export interface LambdaContext extends InvocationContext {
   getRemainingTimeInMillis(): number;
 }
 

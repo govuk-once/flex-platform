@@ -144,11 +144,14 @@ request, in order, it:
 
 So who may release a domain changes only with a change to config and a deploy of `shared-release`.
 
-The function writes one log line for each request. The line holds what happened as a fixed code,
-the request's trace ID and how long the request took. For a verified token, it also holds GitHub's
-IDs for the repository, its owner and the workflow run, and the commit the job runs for. It logs
-the environment and the domain only for a pipeline that was allowed, when they are names from
-config. Each route adds more:
+The function writes one log line for each request, in the platform's
+[telemetry layout](/flex-platform/reference/telemetry/). The line holds what happened as a fixed
+code. At its top, it holds the request's `traceId`, and the function's own `lambdaRequestId` and
+`functionVersion`. It adds `environment` and `domain` there only for a pipeline that was allowed,
+when they are names from config. Its details hold `durationMs`, how long the request took, and
+`keysFetchMs`, when the request [fetched GitHub's keys](/flex-platform/reference/telemetry/#timing).
+For a verified token, they also hold GitHub's IDs for the repository, its owner and the workflow
+run, and the commit the job runs for. Each route adds more:
 
 - An upload's line adds the version, the bundle's key and its size.
 - A release's line adds the version. Once the API finds the bundle, it adds the bundle's key. For a
@@ -519,20 +522,25 @@ A worker that stops before it finishes, by running out of time or memory, record
 release stays `releasing`, at the step it had reached. The queue delivers the message again after 20 minutes, and the next
 attempt picks up where Lambda shows the last one stopped.
 
-The worker writes one log line for each attempt at a release, to `/flex/shared/release-worker`. The
-line holds:
+The worker writes one log line for each attempt at a release, to `/flex/shared/release-worker`, in
+the platform's [telemetry layout](/flex-platform/reference/telemetry/). The line holds what
+happened, as a fixed code. At its top, it holds:
 
-- what happened, as a fixed code;
-- the queue's ID for the message;
-- how long the attempt took;
-- once the table holds the release: its ID, the environment, the domain, the version, the bundle's
-  hash, GitHub's ID for the run and the commit.
+- the invocation's `lambdaRequestId`, and the worker's own `functionVersion`;
+- once the table holds the release: its `environment` and `domain`.
+
+Its details hold:
+
+- `messageId`, the queue's ID for the message;
+- `durationMs`, how long the attempt took;
+- once the table holds the release: its ID as `releaseId`, the version, the bundle's hash, GitHub's
+  ID for the run and the commit.
 
 A release that stopped adds the step and a reason. The reason is AWS's code for the error, such as
 `AccessDeniedException`, or Lambda's code for a function that won't become ready, such as
-`SubnetOutOfIPAddresses`. It is never a message. A release that succeeded adds the function
-version, and whether the release created the function and moved `live`. Either adds `scanStatus`,
-what GuardDuty tagged the bundle, if the attempt read the tag. The worker logs a
+`SubnetOutOfIPAddresses`. It is never a message. A release that succeeded adds to the details the
+version `live` points at, as `functionVersion`, and whether the release created the function and
+moved `live`. That `functionVersion` is the domain's. The one at the line's top is the worker's own. The worker logs a
 superseded release as `release_superseded`, at `INFO`, because a domain that releases quickly will
 see it. It logs every other refusal as `release_refused`, at `ERROR`.
 
@@ -575,7 +583,7 @@ nothing else. The queue's policy denies taking a message to every other role. It
 timeout. Lambda holds a queue's visibility timeout to at least its reader's timeout. So the
 dead-letter queue's can be two minutes, rather than the release worker's 20.
 `ReleaseDeadLetterWorker` in `shared/infra` builds it, and it logs to
-`/flex/shared/release-dead-letter-worker`.
+`/flex/shared/release-dead-letter-worker`. Its lines hold the same fields as the release worker's.
 
 | Timing | Value |
 |---|---|

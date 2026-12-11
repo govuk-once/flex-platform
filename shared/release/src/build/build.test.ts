@@ -38,7 +38,8 @@ async function invoke(code: string, bodies: readonly string[]) {
     (async () => {
       const responses = [];
       for (const [index, body] of JSON.parse(process.argv[1]).entries()) {
-        responses.push(await handler({ Records: [{ messageId: String(index), body }] }));
+        const context = { awsRequestId: "request-" + index, functionVersion: "$LATEST" };
+        responses.push(await handler({ Records: [{ messageId: String(index), body }] }, context));
       }
       process.stdout.write(JSON.stringify({ responses, logs }));
     })();

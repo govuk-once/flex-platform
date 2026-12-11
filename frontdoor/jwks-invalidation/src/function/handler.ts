@@ -3,6 +3,8 @@
 // same invalidation, so the handler reads nothing of the event.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import type { InvocationContext } from "@repo/lambda-function";
+import { invocationFields } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 /** What the function does to AWS, so the handler itself is plain logic. */
@@ -32,23 +34,33 @@ function failure(error: unknown): Record<string, unknown> {
 }
 
 export function createHandler(ports: InvalidationPorts, now: () => Date) {
-  return async (): Promise<void> => {
+  return async (_event: unknown, context: InvocationContext): Promise<void> => {
+    const lambdaFields = invocationFields(context);
+
     try {
       const distributionId = await ports.distributionId();
       if (distributionId === undefined) {
         // Before the distribution's stack first deploys: no copy of the key set exists to drop.
-        logTelemetry("INFO", "jwks_invalidation_skipped", {
-          reason: "no_distribution",
-        });
+        logTelemetry(
+          "INFO",
+          "jwks_invalidation_skipped",
+          { reason: "no_distribution" },
+          lambdaFields,
+        );
         return;
       }
       const invalidation = await ports.invalidate(
         distributionId,
         now().toISOString(),
       );
-      logTelemetry("INFO", "jwks_invalidated", { invalidation });
+      logTelemetry("INFO", "jwks_invalidated", { invalidation }, lambdaFields);
     } catch (error) {
-      logTelemetry("ERROR", "jwks_invalidation_failed", failure(error));
+      logTelemetry(
+        "ERROR",
+        "jwks_invalidation_failed",
+        failure(error),
+        lambdaFields,
+      );
       // Thrown, so Lambda counts the failure and gives the function the stream's records again.
       throw error;
     }

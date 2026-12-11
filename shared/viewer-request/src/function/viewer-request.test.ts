@@ -43,13 +43,11 @@ function telemetry(event: string, reason?: string) {
   return {
     level: "INFO",
     message: "telemetry",
+    traceId: TRACE_ID,
+    frontdoorRequestId: REQUEST_ID,
     telemetry: {
       event,
-      details: {
-        traceId: TRACE_ID,
-        requestId: REQUEST_ID,
-        ...(reason === undefined ? {} : { reason }),
-      },
+      details: reason === undefined ? {} : { reason },
     },
   };
 }

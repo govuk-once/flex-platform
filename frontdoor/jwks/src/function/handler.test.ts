@@ -6,8 +6,10 @@ import {
   rsaPublicKey,
   VERSION_ITEM,
 } from "../../test/items.ts";
+import type { JwksPorts } from "./handler.ts";
 import { createHandler } from "./handler.ts";
-import { type KeyItem, KeysRefused } from "./keys.ts";
+import type { KeyItem } from "./keys.ts";
+import { KeysRefused } from "./keys.ts";
 
 const NOW = new Date("2026-11-06T12:00:00Z");
 const SECONDS = NOW.getTime() / 1000;
@@ -19,11 +21,26 @@ const SCHEDULED = "20261030T121500Z";
 
 const KEY = rsaPublicKey();
 
+const CONTEXT = {
+  awsRequestId: "lambda-request-1",
+  functionVersion: "$LATEST",
+};
+
+const LAMBDA_FIELDS = {
+  lambdaRequestId: CONTEXT.awsRequestId,
+  functionVersion: CONTEXT.functionVersion,
+};
+
+function handlerWith(ports: JwksPorts) {
+  const handler = createHandler(ports, () => NOW);
+  return (event: unknown = {}) => handler(event, CONTEXT);
+}
+
 const reading = (items: readonly KeyItem[]) =>
-  createHandler({ read: () => Promise.resolve(items) }, () => NOW);
+  handlerWith({ read: () => Promise.resolve(items) });
 
 const failing = (error: Error) =>
-  createHandler({ read: () => Promise.reject(error) }, () => NOW);
+  handlerWith({ read: () => Promise.reject(error) });
 
 function captureLogs(): unknown[] {
   const lines: unknown[] = [];
@@ -76,10 +93,7 @@ describe("createHandler", () => {
     const read = vi.fn(() =>
       Promise.resolve([keyItem(CURRENT, KEY, SECONDS - DAY)]),
     );
-    const handler: (...event: unknown[]) => Promise<unknown> = createHandler(
-      { read },
-      () => NOW,
-    );
+    const handler = handlerWith({ read });
 
     const first = await handler({ rawPath: "/.well-known/jwks.json" });
     const second = await handler({ rawPath: "/anything", body: "ignored" });
@@ -102,6 +116,7 @@ describe("createHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
         telemetry: {
           event: "jwks_read_failed",
           details: {
@@ -193,6 +208,7 @@ describe("createHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
         telemetry: { event: "jwks_no_current_key", details: {} },
       },
     ]);

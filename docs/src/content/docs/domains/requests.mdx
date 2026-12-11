@@ -23,7 +23,7 @@ request.
    the one way an encoder writes it, whose payload holds both IDs, and any `mockGateways` as a list
    of strings. If it can't read one, it answers with a 500. It gives `mockGateways` to the
    [gateway client](/flex-platform/domains/calling-gateways/#the-caller-context), never to the
-   handler. It also [logs](/flex-platform/domains/logging/#following-a-request) the token's `jti`
+   handler. It also [logs](/flex-platform/domains/logging/#the-sdks-line) the token's `jti`
    as `frontdoorRequestId`, if it has the form of CloudFront's request ID. A `jti` never decides how
    the request is answered.
 2. **The path.** The SDK refuses a path that could be read as another, with a 400. Such a path has

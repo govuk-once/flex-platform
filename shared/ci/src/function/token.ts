@@ -8,6 +8,7 @@
 import {
   createJwtVerifier,
   type JwtRejectionReason,
+  type OnKeysFetched,
 } from "@repo/lambda-function";
 import type { Fetcher } from "aws-jwt-verify/https";
 import type { JwtPayload } from "aws-jwt-verify/jwt-model";
@@ -36,7 +37,10 @@ export interface Pipeline {
   readonly commit: string | undefined;
 }
 
-export type VerifyToken = (token: string) => Promise<TokenRejection | Pipeline>;
+export type VerifyToken = (
+  token: string,
+  onKeysFetched?: OnKeysFetched,
+) => Promise<TokenRejection | Pipeline>;
 
 // A job's token is a few kilobytes at most, and the CloudFront Function lets no longer one through.
 const MAX_TOKEN_LENGTH = 8192;
@@ -71,9 +75,9 @@ export function createTokenVerifier(
     fetcher,
   );
 
-  return async (token) => {
+  return async (token, onKeysFetched) => {
     if (token.length > MAX_TOKEN_LENGTH) return { reason: "malformed" };
-    const verified = await verify(token);
+    const verified = await verify(token, onKeysFetched);
     return "reason" in verified ? verified : pipelineOf(verified.payload);
   };
 }

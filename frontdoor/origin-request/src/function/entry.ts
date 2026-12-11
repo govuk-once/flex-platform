@@ -54,4 +54,5 @@ export const handler = createOriginRequestHandler({
       tableName: ORIGIN_REQUEST_CONFIG.sealingPrivateKeysTable,
     }),
   ),
+  now: () => Date.now(),
 });

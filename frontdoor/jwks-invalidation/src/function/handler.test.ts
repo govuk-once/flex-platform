@@ -5,6 +5,11 @@ import { createHandler, type InvalidationPorts } from "./handler.ts";
 const NOW = new Date("2026-11-06T12:00:00Z");
 const DISTRIBUTION = "E1EXAMPLE";
 
+const CONTEXT = {
+  awsRequestId: "lambda-request-1",
+  functionVersion: "$LATEST",
+};
+
 function captureLogs(): unknown[] {
   const lines: unknown[] = [];
   vi.spyOn(console, "log").mockImplementation((line: string) => {
@@ -16,6 +21,8 @@ function captureLogs(): unknown[] {
 const telemetry = (level: string, event: string, details: object) => ({
   level,
   message: "telemetry",
+  lambdaRequestId: CONTEXT.awsRequestId,
+  functionVersion: CONTEXT.functionVersion,
   telemetry: { event, details },
 });
 
@@ -29,7 +36,9 @@ function ports(overrides: Partial<InvalidationPorts> = {}) {
     },
     ...overrides,
   };
-  return { handler: createHandler(all, () => NOW), invalidations };
+  const handler = createHandler(all, () => NOW);
+
+  return { handler: () => handler({}, CONTEXT), invalidations };
 }
 
 class AwsError extends Error {

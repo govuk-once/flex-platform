@@ -1,8 +1,10 @@
 // One log line per request, in the CloudFront Function's shape. Every value is a fixed code, an ID
-// the platform derived, or a source location. Never the token, its claims, a sealed value or what
-// it holds, or a library's error text, which can quote a claim.
+// the platform derived, a duration, or a source location. Never the token, its claims, a sealed
+// value or what it holds, or a library's error text, which can quote a claim.
 
+import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import type { OnKeysFetched } from "@repo/lambda-function";
 import type { UnexpectedErrorSummary } from "@repo/utils/describe-unexpected-error";
 
 export type OriginRequestEventName =
@@ -19,13 +21,6 @@ export type OriginRequestEventName =
   | "origin_request_token_expired"
   | "origin_request_failed";
 
-// The two IDs that join this line to the rest of the request: the trace ID every hop logs, and
-// the request ID in CloudFront's own logs.
-export interface RequestIds {
-  readonly traceId: string;
-  readonly requestId: string;
-}
-
 // A reason is a fixed code. A domain is a name from the config, never the caller's path. A sealing
 // key's ID is one the private keys table holds, never one only a sealed value names.
 export interface OutcomeDetails {
@@ -36,20 +31,47 @@ export interface OutcomeDetails {
   readonly sealingKeyId?: string;
 }
 
-export function logOutcome(
-  event: Exclude<OriginRequestEventName, "origin_request_failed">,
-  ids: RequestIds,
-  details: OutcomeDetails = {},
-): void {
-  logTelemetry("INFO", event, { ...ids, ...details });
+export interface RequestLogOptions {
+  readonly startedMs: number;
+  readonly now: () => number;
 }
 
-export function logFailure(
-  ids: RequestIds,
-  error: UnexpectedErrorSummary,
-): void {
-  logTelemetry("ERROR", "origin_request_failed", {
-    ...ids,
-    frames: error.frames,
-  });
+export interface RequestLog {
+  readonly keysFetched: OnKeysFetched;
+  readonly outcome: (
+    event: Exclude<OriginRequestEventName, "origin_request_failed">,
+    details?: OutcomeDetails,
+  ) => void;
+  readonly failure: (error: UnexpectedErrorSummary) => void;
+}
+
+export function requestLog(
+  requestIds: TelemetryFields,
+  { startedMs, now }: RequestLogOptions,
+): RequestLog {
+  let keysFetchMs: number | undefined;
+
+  const timings = () => ({ durationMs: now() - startedMs, keysFetchMs });
+
+  return {
+    keysFetched: (durationMs) => {
+      keysFetchMs = (keysFetchMs ?? 0) + durationMs;
+    },
+    outcome: (event, { domain, ...details } = {}) => {
+      logTelemetry(
+        "INFO",
+        event,
+        { ...timings(), ...details },
+        { ...requestIds, domain },
+      );
+    },
+    failure: (error) => {
+      logTelemetry(
+        "ERROR",
+        "origin_request_failed",
+        { ...timings(), frames: error.frames },
+        requestIds,
+      );
+    },
+  };
 }

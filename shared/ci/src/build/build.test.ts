@@ -44,7 +44,10 @@ async function invoke(
     const { handler } = require("./index.js");
     (async () => {
       const responses = [];
-      for (const event of JSON.parse(process.argv[1])) responses.push(await handler(event));
+      for (const [index, event] of JSON.parse(process.argv[1]).entries()) {
+        const context = { awsRequestId: "request-" + index, functionVersion: "$LATEST" };
+        responses.push(await handler(event, context));
+      }
       process.stdout.write(JSON.stringify({ responses, logs }));
     })();
   `;

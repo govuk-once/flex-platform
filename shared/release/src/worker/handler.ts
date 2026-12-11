@@ -6,6 +6,7 @@ import {
   type ReleaseTable,
   releaseTarget,
 } from "../table.ts";
+import type { MessageLog } from "./message.ts";
 import { askedFor, eachMessage, messageLog, releaseFor } from "./message.ts";
 import {
   release,
@@ -13,7 +14,7 @@ import {
   ReleaseFailure,
   type TimeLeft,
 } from "./release.ts";
-import { logRelease, type ReleaseEventName } from "./telemetry.ts";
+import type { ReleaseEventName } from "./telemetry.ts";
 import type {
   LambdaContext,
   ReleaseConfig,
@@ -62,7 +63,13 @@ export function createReleaseHandler(options: ReleaseHandlerOptions) {
     const timeLeft = () =>
       context.getRemainingTimeInMillis() - RECORDING_TIME_MS;
     return eachMessage(event, (messageId, body) =>
-      handle(options, targets, timeLeft, messageId, body),
+      handle(
+        options,
+        targets,
+        timeLeft,
+        messageLog(messageId, { context, now: options.now }),
+        body,
+      ),
     );
   };
 }
@@ -72,11 +79,9 @@ async function handle(
   options: ReleaseHandlerOptions,
   targets: ReadonlyMap<string, ReleaseTarget>,
   timeLeft: TimeLeft,
-  messageId: string,
+  log: MessageLog,
   body: string,
 ): Promise<boolean> {
-  const log = messageLog(messageId, options.now);
-  const { details, failed } = log;
   const found = await releaseFor(options.table, body, log, "read-record");
   if (typeof found === "boolean") return found;
   const { key, record } = found;
@@ -89,7 +94,7 @@ async function handle(
       await options.table.finish(key, outcome, options.now(), "releasing");
       return true;
     } catch (error) {
-      return failed("record-outcome", error, asked);
+      return log.failed("record-outcome", error, asked);
     }
   };
 
@@ -97,12 +102,12 @@ async function handle(
   try {
     claimed = await options.table.claim(key, options.now());
   } catch (error) {
-    return failed("claim", error, asked);
+    return log.failed("claim", error, asked);
   }
   // Only a final release can't be claimed, so there is nothing more to record.
   if (!claimed) {
-    logRelease("INFO", "release_not_claimed", {
-      ...details(asked),
+    log.write("INFO", "release_not_claimed", {
+      ...asked,
       status: record.status,
     });
     return true;
@@ -110,7 +115,7 @@ async function handle(
 
   const target = targets.get(releaseTarget(record.environment, record.domain));
   if (target === undefined) {
-    logRelease("ERROR", "release_unknown_target", details(asked));
+    log.write("ERROR", "release_unknown_target", asked);
     return finish({ status: "refused", reason: "unknown-target" });
   }
 
@@ -140,11 +145,7 @@ async function handle(
         },
       },
     );
-    logRelease("INFO", "release_done", {
-      ...details(asked),
-      ...released,
-      ...scan,
-    });
+    log.write("INFO", "release_done", { ...asked, ...released, ...scan });
     outcome = { status: "released", ...released };
   } catch (error) {
     const failure = error instanceof ReleaseFailure ? error : undefined;
@@ -152,8 +153,8 @@ async function handle(
     const reason = failure?.reason ?? "unexpected";
     // A domain that releases quickly sees releases superseded, and nothing is wrong.
     const superseded = reason === "superseded";
-    logRelease(superseded ? "INFO" : "ERROR", eventOf(retry, superseded), {
-      ...details(asked),
+    log.write(superseded ? "INFO" : "ERROR", eventOf(retry, superseded), {
+      ...asked,
       ...(failure !== undefined && { step: failure.step }),
       reason,
       ...scan,

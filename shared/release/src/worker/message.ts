@@ -1,12 +1,15 @@
 // What the release worker and the dead-letter worker do alike with each message a queue gives
 // them: take them one at a time, read the release a message names, and log as they go.
 
+import type { InvocationContext } from "@repo/lambda-function";
+import { invocationFields } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import { parseReleaseMessage, type ReleaseKey } from "../request.ts";
 import type { ReleaseRecord, ReleaseTable } from "../table.ts";
 import { reasonOf } from "./release.ts";
-import { logRelease, type ReleaseDetails } from "./telemetry.ts";
+import type { ReleaseDetails, ReleaseEventName } from "./telemetry.ts";
+import { logRelease } from "./telemetry.ts";
 import type { SqsBatchResponse, SqsEvent } from "./types.ts";
 
 /**
@@ -27,28 +30,45 @@ export async function eachMessage(
 }
 
 export interface MessageLog {
-  /** What every line about the message holds, with `more`. */
-  readonly details: (more?: Partial<ReleaseDetails>) => ReleaseDetails;
+  /** Logs a line about the message, with `details` beside the ones every line about it holds. */
+  readonly write: (
+    level: "INFO" | "ERROR",
+    event: ReleaseEventName,
+    details?: Partial<ReleaseDetails>,
+  ) => void;
   /** Logs a step that failed, which may not next time, and gives the message back. */
   readonly failed: (
     step: string,
     error: unknown,
-    more?: Partial<ReleaseDetails>,
+    details?: Partial<ReleaseDetails>,
   ) => false;
 }
 
-export function messageLog(messageId: string, now: () => number): MessageLog {
+export interface MessageLogOptions {
+  readonly context: InvocationContext;
+  readonly now: () => number;
+}
+
+export function messageLog(
+  messageId: string,
+  { context, now }: MessageLogOptions,
+): MessageLog {
   const started = now();
-  const details = (more: Partial<ReleaseDetails> = {}): ReleaseDetails => ({
-    messageId,
-    durationMs: now() - started,
-    ...more,
-  });
+  const lambdaFields = invocationFields(context);
+
+  const write: MessageLog["write"] = (level, event, details = {}) => {
+    logRelease(level, event, lambdaFields, {
+      messageId,
+      durationMs: now() - started,
+      ...details,
+    });
+  };
+
   return {
-    details,
-    failed: (step, error, more = {}) => {
-      logRelease("ERROR", "release_failed", {
-        ...details(more),
+    write,
+    failed: (step, error, details = {}) => {
+      write("ERROR", "release_failed", {
+        ...details,
         step,
         reason: reasonOf(error),
         frames: describeUnexpectedError(error).frames,
@@ -71,7 +91,7 @@ export async function releaseFor(
 ): Promise<{ key: ReleaseKey; record: ReleaseRecord } | boolean> {
   const key = parseReleaseMessage(body);
   if (key === undefined) {
-    logRelease("ERROR", "release_invalid", log.details());
+    log.write("ERROR", "release_invalid");
     return true;
   }
   let record: ReleaseRecord | undefined;
@@ -81,7 +101,7 @@ export async function releaseFor(
     return log.failed(readStep, error);
   }
   if (record === undefined) {
-    logRelease("ERROR", "release_unknown", log.details());
+    log.write("ERROR", "release_unknown");
     return true;
   }
   return { key, record };

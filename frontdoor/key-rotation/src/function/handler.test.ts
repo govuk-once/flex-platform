@@ -5,10 +5,22 @@ import { MemoryPorts } from "../../test/ports.ts";
 import { createHandler as createKindHandler } from "./handler.ts";
 import type { RotationPorts } from "./rotation.ts";
 
-const createHandler = (ports: RotationPorts, now: () => Date) =>
-  createKindHandler(ports, POLICY, now);
-
 const NOW = new Date("2026-11-06T12:00:00Z");
+
+const CONTEXT = {
+  awsRequestId: "lambda-request-1",
+  functionVersion: "$LATEST",
+};
+
+const LAMBDA_FIELDS = {
+  lambdaRequestId: CONTEXT.awsRequestId,
+  functionVersion: CONTEXT.functionVersion,
+};
+
+const createHandler = (ports: RotationPorts, now: () => Date) => {
+  const handler = createKindHandler(ports, POLICY, now);
+  return (event: unknown) => handler(event, CONTEXT);
+};
 
 function captureLogs(): unknown[] {
   const lines: unknown[] = [];
@@ -21,6 +33,7 @@ function captureLogs(): unknown[] {
 const telemetry = (level: string, event: string, details: unknown) => ({
   level,
   message: "telemetry",
+  ...LAMBDA_FIELDS,
   telemetry: { event, details },
 });
 
@@ -37,6 +50,7 @@ describe("createHandler", () => {
     expect(lines).toContainEqual({
       level: "INFO",
       message: "telemetry",
+      ...LAMBDA_FIELDS,
       telemetry: {
         event: "key_generated",
         details: {
@@ -143,6 +157,7 @@ describe("createHandler", () => {
       {
         level: "ERROR",
         message: "telemetry",
+        ...LAMBDA_FIELDS,
         telemetry: {
           event: "key_check_failed",
           details: {
