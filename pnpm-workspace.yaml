@@ -2,7 +2,10 @@ packages:
   - docs
   - domains/*
   - frontdoor/*
-  - packages/*
+  - packages/config/*
+  - packages/functions/*
+  - packages/lib/*
+  - packages/release
   - gateways/shared/*
   - gateways/drivers/*
   - gateways/services/*
