@@ -152,7 +152,8 @@ A call that settles after the request has answered, such as one the handler does
 have its line delayed or lost.
 
 The gateway writes [its own line](/flex-platform/gateways/logging/#a-calls-line) for the call,
-with the same `callId`.
+with the same `callId`, and a line for each
+[upstream call](/flex-platform/gateways/logging/#an-upstream-calls-line) it makes.
 
 ## Following a request
 

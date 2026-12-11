@@ -22,12 +22,17 @@ import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
 import type { SecureClaims } from "@repo/gateway-core";
 import { SECURE_CLAIMS } from "@repo/gateway-core";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
+import { loggableErrorName } from "@repo/utils/loggable-error-name";
 import { ownValue } from "@repo/utils/own-value";
 import type { Env } from "@repo/utils/required-env";
 import { requiredEnv } from "@repo/utils/required-env";
+import { startTimer } from "@repo/utils/start-timer";
 
 import { AWS_REQUEST_HANDLER } from "./aws-request-handler.ts";
+import { logCacheLoad } from "./cache-timing.ts";
 import { GatewayError } from "./errors.ts";
+import type { LogSink } from "./logging.ts";
+import type { CacheLoadedDetails } from "./telemetry.ts";
 import { readGatewayRegion } from "./upstream-target.ts";
 
 export const CALLER_TOKEN_KEYS_TABLE_ENV = "FLEX_CALLER_TOKEN_KEYS_TABLE";
@@ -82,14 +87,9 @@ export interface VerifiedCaller {
   readonly mockGateways: readonly string[];
 }
 
-/** Where a read of the keys that failed is logged: the logger of the call that started it. */
-export interface KeyReadLog {
-  warn(fields: object, message: string): void;
-}
-
 export type VerifyCallerToken = (
   token: string | undefined,
-  log?: KeyReadLog,
+  log?: LogSink,
 ) => Promise<VerifiedCaller>;
 
 /** One of the edge's public keys, and the times it signs between, in seconds since the epoch. */
@@ -100,9 +100,9 @@ export interface CallerTokenKey {
   readonly signsUntil?: number;
 }
 
-/** The edge's public keys, by key ID. A read made for the call that fails is logged to `log`. */
+/** The edge's public keys, by key ID. A read made for the call is logged to `log`. */
 export interface CallerTokenKeys {
-  get(kid: string, log?: KeyReadLog): Promise<CallerTokenKey | undefined>;
+  get(kid: string, log?: LogSink): Promise<CallerTokenKey | undefined>;
 }
 
 export interface CallerTokenVerifierOptions {
@@ -306,18 +306,11 @@ class KeysRefused extends Error {
   }
 }
 
-// AWS's names for its errors, such as AccessDeniedException. No refusal of the gateway's own has
-// this shape, so one is never read as the other.
-const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-
 // Why a read failed, as a log may say it: the gateway's own reason, or the error's name, which
-// for an answer from DynamoDB is AWS's code for it. Never the message, which can hold what the
-// store sent, and never anything of an item.
+// for an answer from DynamoDB is AWS's code for it. No refusal of the gateway's own has the shape
+// of a name, so one is never read as the other. Never anything of an item.
 function readFailure(error: unknown): string {
-  if (error instanceof KeysRefused) return error.reason;
-  return error instanceof Error && ERROR_NAME.test(error.name)
-    ? error.name
-    : "unnamed_error";
+  return error instanceof KeysRefused ? error.reason : loggableErrorName(error);
 }
 
 // The table as key rotation writes it: a key's item gives the key and the times it signs between.
@@ -382,8 +375,8 @@ export function scanKeyTable(
  * The public keys, read once, kept for a minute, and read again sooner for a key ID they don't
  * hold, but never more than once in ten seconds. A read that fails keeps the keys the gateway has,
  * for five minutes from the last read that worked. With none, the call fails as INTERNAL, since
- * a caller can't have caused it. Each read that fails is logged, with why, so a table the gateway
- * can't read shows before any call fails.
+ * a caller can't have caused it. Each read is logged with how long it took, and one that fails
+ * with why, so a table the gateway can't read shows before any call fails.
  */
 export function createCallerTokenKeys(
   options: CallerTokenKeysOptions,
@@ -394,22 +387,29 @@ export function createCallerTokenKeys(
   let triedAt = Number.NEGATIVE_INFINITY;
   let inFlight: Promise<void> | undefined;
 
-  async function refresh(at: number, log?: KeyReadLog): Promise<void> {
+  async function refresh(at: number, log?: LogSink): Promise<void> {
+    const details: Pick<CacheLoadedDetails, "cache" | "refresh"> = {
+      cache: "caller_token_keys",
+      refresh: triedAt !== Number.NEGATIVE_INFINITY,
+    };
+
+    const elapsedMs = startTimer();
+
     triedAt = at;
+
     try {
       keys = parseKeyItems(await options.read());
       readAt = at;
+
+      logCacheLoad(log, { ...details, durationMs: elapsedMs() });
     } catch (error) {
       // Neither the store's error nor the item that failed to parse is kept: the log says why
-      // in a word. Logging never fails the call, which goes on with the keys it has.
-      try {
-        log?.warn(
-          { reason: readFailure(error) },
-          "The caller token's keys could not be read",
-        );
-      } catch {
-        // The call is answered either way.
-      }
+      // in a word. The call goes on with the keys it has.
+      logCacheLoad(log, {
+        ...details,
+        durationMs: elapsedMs(),
+        reason: readFailure(error),
+      });
     }
   }
 

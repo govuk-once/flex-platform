@@ -1,8 +1,10 @@
 import { SecretsProvider } from "@aws-lambda-powertools/parameters/secrets";
+import type { SecretsGetOptions } from "@aws-lambda-powertools/parameters/secrets/types";
 import type { SecretObject, SecretProvider } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
 
 import { AWS_REQUEST_HANDLER } from "./aws-request-handler.ts";
+import { cacheLoadTimer } from "./cache-timing.ts";
 import { GatewayError } from "./errors.ts";
 
 // arn:<partition>:secretsmanager:<region>:<account>:secret:<name>. The secret must be in the
@@ -55,6 +57,19 @@ export function secretRegion(arn: string, gatewayRegion: string): string {
   return region;
 }
 
+// Powertools fetches from the store only when its cache can't answer, through `_get`, the method
+// a provider built on its base implements. Each fetch is timed there.
+class TimedSecretsProvider extends SecretsProvider {
+  readonly #timeFetch = cacheLoadTimer("secret");
+
+  protected override _get(
+    name: string,
+    options?: NonNullable<SecretsGetOptions>,
+  ): Promise<string | Uint8Array | undefined> {
+    return this.#timeFetch(() => super._get(name, options));
+  }
+}
+
 // One Powertools SecretsProvider per gateway, reading the secret the ARN names with the
 // workload's AWS identity, in the gateway's region. Powertools keeps the cache; this wrapper adds
 // the deployment contract and controlled diagnostics. Nothing here knows what the secret
@@ -64,7 +79,7 @@ export function createSecretProvider(
   gatewayRegion: string,
 ): SecretProvider {
   const region = secretRegion(arn, gatewayRegion);
-  const secrets = new SecretsProvider({
+  const secrets = new TimedSecretsProvider({
     clientConfig: {
       region,
       requestHandler: AWS_REQUEST_HANDLER,

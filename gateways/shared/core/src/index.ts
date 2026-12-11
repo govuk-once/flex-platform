@@ -8,6 +8,8 @@ export type {
   ExecuteFn,
   OperationHandler,
   OperationResult,
+  UpstreamAttempt,
+  UpstreamResult,
 } from "./driver.ts";
 export type {
   EnvelopeError,
@@ -21,7 +23,7 @@ export type {
 } from "./envelope.ts";
 export { isSecureClaim, SECURE_CLAIMS } from "./envelope.ts";
 export type { ErrorCode, ErrorRuling, SignalRuling } from "./errors.ts";
-export { ERROR_CODES } from "./errors.ts";
+export { ERROR_CODES, isErrorCode } from "./errors.ts";
 export {
   assertGatewayId,
   assertScheduleName,

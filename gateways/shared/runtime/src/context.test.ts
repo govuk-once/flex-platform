@@ -11,6 +11,7 @@ import {
 import type { DeadlineProvider } from "./context.ts";
 import { createDriverContext } from "./context.ts";
 import { GatewayError } from "./errors.ts";
+import type { LogSink } from "./logging.ts";
 import type { ResolvedPolicy } from "./policy.ts";
 
 const testPolicy: ResolvedPolicy = {
@@ -22,6 +23,31 @@ const testPolicy: ResolvedPolicy = {
 const noDeadline: DeadlineProvider = { remainingMs: () => Infinity };
 
 const CALLER = { pairwiseId: "user-me", service: "app", pushId: "push-me" };
+
+interface LoggedLine {
+  readonly level: string;
+  readonly fields: object;
+  readonly message: string;
+}
+
+function recordingSink(): { lines: LoggedLine[]; sink: LogSink } {
+  const lines: LoggedLine[] = [];
+  return {
+    lines,
+    sink: {
+      info: (fields, message) => lines.push({ level: "info", fields, message }),
+      warn: (fields, message) => lines.push({ level: "warn", fields, message }),
+    },
+  };
+}
+
+// A call whose credentials the upstream did not refuse, unless `details` says it did.
+const upstreamCalledFields = (details: object) => ({
+  telemetry: {
+    event: "gateway_upstream_called",
+    details: { credentialsRefused: false, ...details },
+  },
+});
 
 describe("createDriverContext", () => {
   beforeEach(() => {
@@ -199,5 +225,252 @@ describe("createDriverContext", () => {
     } catch (err) {
       expect(err).toBe(original);
     }
+  });
+
+  describe("an upstream call's line", () => {
+    it("says what the driver said the answer was, and how long the attempt took", async () => {
+      const { lines, sink } = recordingSink();
+
+      const totals = { callCount: 0, durationMs: 0 };
+
+      const ctx = createDriverContext(
+        testPolicy,
+        noDeadline,
+        CALLER,
+        new Map(),
+        sink,
+        totals,
+        new Set(["created"]),
+      );
+
+      await ctx.upstream((_signal, attempt) => {
+        attempt.answeredWith({ outcome: "created" });
+        return Promise.resolve();
+      });
+
+      await ctx.upstream((_signal, attempt) => {
+        attempt.credentialsRefused();
+        attempt.replayed();
+        attempt.answeredWith({ code: "NOT_FOUND" });
+        return Promise.resolve();
+      });
+
+      await ctx.upstream(() => Promise.resolve());
+
+      const durationMs = expect.any(Number) as unknown;
+
+      expect(lines).toEqual([
+        {
+          level: "info",
+          fields: upstreamCalledFields({
+            durationMs,
+            replayed: false,
+            outcome: "created",
+          }),
+          message: "upstream: call answered",
+        },
+        {
+          level: "warn",
+          fields: upstreamCalledFields({
+            durationMs,
+            replayed: true,
+            credentialsRefused: true,
+            code: "NOT_FOUND",
+          }),
+          message: "upstream: call answered with an error",
+        },
+        {
+          level: "info",
+          fields: upstreamCalledFields({ durationMs, replayed: false }),
+          message: "upstream: call answered",
+        },
+      ]);
+      expect(totals.callCount).toBe(3);
+    });
+
+    it("leaves out a report that is not one of the operation's outcomes or the gateway's codes", async () => {
+      const { lines, sink } = recordingSink();
+
+      const ctx = createDriverContext(
+        testPolicy,
+        noDeadline,
+        CALLER,
+        new Map(),
+        sink,
+        { callCount: 0, durationMs: 0 },
+        new Set(["created"]),
+      );
+
+      for (const report of [
+        { code: "SYNTHETIC" },
+        { code: "toString" },
+        { outcome: 404 },
+        { outcome: "deleted" },
+        { outcome: "toString" },
+        null,
+      ]) {
+        await ctx.upstream((_signal, attemptProp) => {
+          const attempt: { answeredWith(result: unknown): void } = attemptProp;
+
+          attempt.answeredWith(report);
+
+          return Promise.resolve();
+        });
+      }
+
+      expect(lines.map(({ fields }) => fields)).toEqual(
+        Array.from({ length: 6 }, () =>
+          upstreamCalledFields({
+            durationMs: expect.any(Number) as unknown,
+            replayed: false,
+          }),
+        ),
+      );
+    });
+
+    it("logs a timeout as UPSTREAM_TIMEOUT, with the time it waited", async () => {
+      const { lines, sink } = recordingSink();
+
+      const totals = { callCount: 0, durationMs: 0 };
+
+      const ctx = createDriverContext(
+        testPolicy,
+        noDeadline,
+        CALLER,
+        new Map(),
+        sink,
+        totals,
+      );
+
+      const result = ctx.upstream(() => new Promise(() => {})).catch(() => {});
+
+      await vi.advanceTimersByTimeAsync(testPolicy.timeoutMs);
+
+      await result;
+
+      expect(lines).toEqual([
+        {
+          level: "warn",
+          fields: upstreamCalledFields({
+            durationMs: testPolicy.timeoutMs,
+            replayed: false,
+            code: "UPSTREAM_TIMEOUT",
+          }),
+          message: "upstream: call failed",
+        },
+      ]);
+      expect(totals).toEqual({
+        callCount: 1,
+        durationMs: testPolicy.timeoutMs,
+      });
+    });
+
+    it("logs a failure as the code the error declares, and any other as INTERNAL", async () => {
+      const { lines, sink } = recordingSink();
+
+      const ctx = createDriverContext(
+        testPolicy,
+        noDeadline,
+        CALLER,
+        new Map(),
+        sink,
+      );
+
+      for (const error of [
+        new GatewayError("UPSTREAM_ERROR", "upstream said 500"),
+        new Error("SYNTHETIC"),
+      ]) {
+        await ctx
+          .upstream((_signal, attempt) => {
+            attempt.answeredWith({ outcome: "ok" });
+            return Promise.reject(error);
+          })
+          .catch(() => {});
+      }
+
+      expect(lines.map(({ fields }) => fields)).toEqual([
+        upstreamCalledFields({
+          durationMs: expect.any(Number) as unknown,
+          replayed: false,
+          code: "UPSTREAM_ERROR",
+        }),
+        upstreamCalledFields({
+          durationMs: expect.any(Number) as unknown,
+          replayed: false,
+          code: "INTERNAL",
+        }),
+      ]);
+      expect(JSON.stringify(lines)).not.toContain("SYNTHETIC");
+    });
+
+    it("keeps a replay on the line of a call that then fails", async () => {
+      const { lines, sink } = recordingSink();
+
+      const ctx = createDriverContext(
+        testPolicy,
+        noDeadline,
+        CALLER,
+        new Map(),
+        sink,
+      );
+
+      await ctx
+        .upstream((_signal, attempt) => {
+          attempt.replayed();
+          return Promise.reject(
+            new GatewayError("UPSTREAM_ERROR", "the replay failed"),
+          );
+        })
+        .catch(() => {});
+
+      expect(lines.map(({ fields }) => fields)).toEqual([
+        upstreamCalledFields({
+          durationMs: expect.any(Number) as unknown,
+          replayed: true,
+          code: "UPSTREAM_ERROR",
+        }),
+      ]);
+    });
+
+    it("writes no line, and counts nothing, for a call refused before it is sent", async () => {
+      const { lines, sink } = recordingSink();
+
+      const totals = { callCount: 0, durationMs: 0 };
+
+      const ctx = createDriverContext(
+        testPolicy,
+        { remainingMs: () => 0 },
+        CALLER,
+        new Map(),
+        sink,
+        totals,
+      );
+
+      await ctx.upstream(() => Promise.resolve()).catch(() => {});
+
+      expect(lines).toEqual([]);
+      expect(totals).toEqual({ callCount: 0, durationMs: 0 });
+    });
+
+    it("returns the attempt's result whatever becomes of its line", async () => {
+      const ctx = createDriverContext(
+        testPolicy,
+        noDeadline,
+        CALLER,
+        new Map(),
+        {
+          info: () => {
+            throw new Error("stdout is closed");
+          },
+          warn: () => {
+            throw new Error("stdout is closed");
+          },
+        },
+      );
+
+      await expect(ctx.upstream(() => Promise.resolve("ran"))).resolves.toBe(
+        "ran",
+      );
+    });
   });
 });

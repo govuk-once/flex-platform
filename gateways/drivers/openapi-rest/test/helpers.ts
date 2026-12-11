@@ -3,6 +3,8 @@ import type {
   DriverLogFields,
   SecretObject,
   SecretProvider,
+  UpstreamAttempt,
+  UpstreamResult,
 } from "@repo/gateway-core";
 import { assert } from "vitest";
 
@@ -42,10 +44,19 @@ export function json(status: number, body: unknown): Response {
   });
 }
 
+export const UNREAD_UPSTREAM_ATTEMPT: UpstreamAttempt = {
+  answeredWith: () => undefined,
+  replayed: () => undefined,
+  credentialsRefused: () => undefined,
+};
+
 // A context that runs the attempt once with a live signal and applies no timeout, and keeps
-// what the driver reported beside its result for a test to read.
+// what the driver reported beside its result, and of each attempt, for a test to read.
 export function passthroughContext(): DriverContext & {
   attempts: number;
+  answers: UpstreamResult[];
+  replays: number;
+  refusals: number;
   reported: Map<string, unknown>;
   logged: { level: string; message: string; fields?: DriverLogFields }[];
 } {
@@ -67,12 +78,27 @@ export function passthroughContext(): DriverContext & {
       pushId: "mock-push-id",
     },
     attempts: 0,
+    answers: [] as UpstreamResult[],
+    replays: 0,
+    refusals: 0,
     reported: new Map<string, unknown>(),
     logged,
     log: { info: line("info"), warn: line("warn") },
-    upstream<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    upstream<T>(
+      fn: (signal: AbortSignal, attempt: UpstreamAttempt) => Promise<T>,
+    ): Promise<T> {
       ctx.attempts += 1;
-      return fn(new AbortController().signal);
+      return fn(new AbortController().signal, {
+        answeredWith: (result) => {
+          ctx.answers.push(result);
+        },
+        replayed: () => {
+          ctx.replays += 1;
+        },
+        credentialsRefused: () => {
+          ctx.refusals += 1;
+        },
+      });
     },
     meta(name: string, value: unknown): void {
       ctx.reported.set(name, value);

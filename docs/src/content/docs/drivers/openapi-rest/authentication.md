@@ -108,7 +108,9 @@ transport. Each call to STS has these limits:
 | Request | 5 s |
 | Retries | The SDK's own, left on |
 
-The SDK's retries stay on because assuming a role sends nothing to the upstream.
+The SDK's retries stay on because assuming a role sends nothing to the upstream. The gateway
+[logs](/flex-platform/gateways/logging/#a-cache-loads-line) each assumption, with its duration,
+and never the role or its credentials.
 
 The gateway calls STS in its own region, whatever region the upstream signs in. Credentials from a
 regional STS endpoint are valid in every region, and the gateway's
@@ -230,3 +232,7 @@ on the method.
 
 A gateway whose `auth` is `[]` does none of this, because a refusal there is not about a
 credential. The driver logs each refusal, with its status and whether the request was sent again.
+The [upstream call's line](/flex-platform/gateways/logging/#an-upstream-calls-line) says
+`credentialsRefused` for every refusal, and `replayed` for a GET that was sent again. A failed read
+after the refusal of any other method is logged with its `reason`: for a secret that was read but
+holds an invalid field, the field and the rule it broke, never the value.

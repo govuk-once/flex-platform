@@ -48,6 +48,9 @@ for an integration does not mean that integration is implemented.
    - Each attempt passes a fresh abort signal, which the driver should wire into its transport.
      The runtime bounds the whole of `fn` either way, so a driver that ignores the signal still
      behaves correctly, but it leaks the connection.
+   - Each attempt also passes `attempt`. Through it, the driver reports what the answer was,
+     whether it sent the request again, and whether the upstream refused the gateway's
+     credentials.
    - Separate calls are separate `upstream` invocations and share no attempt state, so parallel
      calls cannot use up each other's allowance.
    - Convert transport errors to `GatewayError` with controlled diagnostic messages. Library
@@ -146,6 +149,9 @@ for an integration does not mean that integration is implemented.
      under `driver`, next to the matched operation. Review driver code like the runtime's. Its log
      lines follow the same rule: never a credential, a payload value, or text a caller or an
      upstream wrote.
+   - What a driver reports through `attempt` reaches the upstream call's line only as an outcome
+     the matched operation declares or an error code. The runtime drops anything else, so the line
+     never holds text the driver wrote.
    - A schedule's script logs the same way, through its `ctx.log`, with its fields kept under
      `script`. Review it as a driver, under the same rule.
 
@@ -249,8 +255,9 @@ for an integration does not mean that integration is implemented.
       reaches authentication code, and ignores the rest. An invalid secret is never returned, and
       the affected operation fails.
     - Diagnostics about a secret name the field and the rule it broke. They never include a value,
-      or a field the configuration did not name. A failed read is reported as a fixed message with
-      nothing from the library's error. An optional field the secret does not hold is logged by
+      or a field the configuration did not name. A failed read is reported as a fixed message. Its
+      line holds the error's name, checked against the form of a name, and nothing else of the
+      library's error. An optional field the secret does not hold is logged by
       name as the gateway starts.
     - A gateway's authentication is a list of parts. Each part is shown the headers the parts
       before it set. A part declares the headers it owns and the fields it reads. The driver

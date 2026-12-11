@@ -33,14 +33,14 @@ describe("emitted entry point", () => {
 
   it("wires the configuration, the validators, the driver's executor and the caller token's verifier", () => {
     expect(entry).toMatch(
-      /import \{\s*createHandler,\s*createStartupLog,\s*readCallerTokenVerifier,\s*readEnvironment,\s*readUpstreamOptions,\s*verifyingMockChoice,\s*\} from "@repo\/gateway-runtime";/,
+      /import \{\s*createHandler,\s*createStartupLog,\s*createStartupLogger,\s*logCacheLoadsTo,\s*readCallerTokenVerifier,\s*readEnvironment,\s*readUpstreamOptions,\s*verifyingMockChoice,\s*\} from "@repo\/gateway-runtime";/,
     );
     expect(entry).toContain('import config from "../../gateway.config.ts";');
     expect(entry).toContain(
       `import { meta, validators } from "./${VALIDATORS_DIR}/index.js";`,
     );
     expect(entry).toMatch(
-      /config\.driver\.createExecutor\(config, \{\s*\.\.\.readUpstreamOptions\(\),\s*log: createStartupLog\(config\.id, environment\),\s*\}\)/,
+      /logCacheLoadsTo\(startup, \(\) =>\s*config\.driver\.createExecutor\(config, \{\s*\.\.\.readUpstreamOptions\(\),\s*log: createStartupLog\(startup\),\s*\}\),?\s*\)/,
     );
     expect(entry).toMatch(
       /createHandler\(config, \{\s*validators,\s*meta,\s*execute,(?:\s*\/\/[^\n]*)*\s*verifyCallerToken: verifyingMockChoice\(\s*readCallerTokenVerifier\(\),\s*config\.id,\s*"gateway",?\s*\),\s*environment,\s*\}\)/,
@@ -55,10 +55,13 @@ describe("emitted entry point", () => {
   it("builds the handler as the module loads, not per invocation", () => {
     // The environment is read and the secret retrieved during initialisation; an invocation
     // supplies its deadline, what the caller sent beside the event, and Lambda's IDs.
-    expect(entry).toContain("const environment = readEnvironment();");
     expect(entry).toContain(
-      "const execute = await config.driver.createExecutor",
+      "const { environment, functionVersion } = readEnvironment();",
     );
+    expect(entry).toMatch(
+      /const startup = createStartupLogger\(config\.id, \{\s*environment,\s*functionVersion,?\s*\}\);/,
+    );
+    expect(entry).toContain("const execute = await logCacheLoadsTo(startup");
     expect(entry).toContain("context.getRemainingTimeInMillis()");
     expect(entry).toMatch(/export const handler = \(event, context\) =>/);
     expect(entry).toContain("clientContext: context.clientContext,");

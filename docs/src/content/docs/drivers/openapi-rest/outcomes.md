@@ -33,7 +33,9 @@ different one of these outcomes or codes. It cannot report an outcome of its own
 
 Each request is one `ctx.upstream` attempt, and the driver does not follow redirects. The
 attempt covers authentication, the request and reading the body, so the policy timeout covers the
-whole exchange. The runtime reports an aborted attempt as `UPSTREAM_TIMEOUT`.
+whole exchange. The runtime reports an aborted attempt as `UPSTREAM_TIMEOUT`. The gateway
+[logs each attempt](/flex-platform/gateways/logging/#an-upstream-calls-line) with the outcome or
+error code its answer maps to.
 
 Nothing retries, except the one replay of a GET after a refused credential. See
 [Authentication](/flex-platform/drivers/openapi-rest/authentication/#when-the-upstream-refuses-a-credential).

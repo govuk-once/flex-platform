@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compilePaths } from "./field-path.ts";
-import { createStartupLog, pickFields } from "./logging.ts";
+import {
+  createStartupLog,
+  createStartupLogger,
+  pickFields,
+} from "./logging.ts";
 
 const compile = (paths: string[]) => compilePaths(paths);
 
@@ -159,7 +163,12 @@ describe("createStartupLog", () => {
       return true;
     });
 
-    createStartupLog("udp", "development").info("Starting without something", {
+    const startup = createStartupLogger("udp", {
+      environment: "development",
+      functionVersion: "7",
+    });
+
+    createStartupLog(startup).info("Starting without something", {
       field: "externalId",
       msg: "not the message",
     });
@@ -170,6 +179,7 @@ describe("createStartupLog", () => {
       name: "udp",
       gateway: "udp",
       environment: "development",
+      functionVersion: "7",
       msg: "Starting without something",
       driver: { field: "externalId", msg: "not the message" },
     });

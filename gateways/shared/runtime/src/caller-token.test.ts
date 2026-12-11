@@ -596,8 +596,20 @@ describe("createCallerTokenKeys", () => {
     expect((await refusal(keys.get(OTHER_KID))).code).toBe("INTERNAL");
   });
 
-  describe("logging a read that fails", () => {
+  describe("logging a read", () => {
     const MESSAGE = "The caller token's keys could not be read";
+
+    const line = (refresh: boolean, reason?: string) => ({
+      telemetry: {
+        event: "gateway_cache_loaded",
+        details: {
+          cache: "caller_token_keys",
+          refresh,
+          durationMs: expect.any(Number) as number,
+          ...(reason !== undefined && { reason }),
+        },
+      },
+    });
 
     function awsError(name: string): Error {
       const error = new Error("SYNTHETIC store error");
@@ -608,7 +620,9 @@ describe("createCallerTokenKeys", () => {
     // What one failed read logs.
     async function logged(read: () => Promise<readonly KeyItem[]>) {
       const warn = vi.fn();
-      await refusal(createCallerTokenKeys({ read }).get(KID, { warn }));
+      await refusal(
+        createCallerTokenKeys({ read }).get(KID, { info: vi.fn(), warn }),
+      );
       return warn.mock.calls;
     }
 
@@ -621,7 +635,7 @@ describe("createCallerTokenKeys", () => {
         });
         const lines = await logged(() => Promise.reject(error));
 
-        expect(lines).toEqual([[{ reason: name }, MESSAGE]]);
+        expect(lines).toEqual([[line(false, name), MESSAGE]]);
         expect(JSON.stringify(lines)).not.toContain("SYNTHETIC");
       },
     );
@@ -632,7 +646,7 @@ describe("createCallerTokenKeys", () => {
       ["no name", awsError("")],
     ])("says only that the error has no name for %s", async (_, error) => {
       const lines = await logged(() => Promise.reject(error));
-      expect(lines).toEqual([[{ reason: "unnamed_error" }, MESSAGE]]);
+      expect(lines).toEqual([[line(false, "unnamed_error"), MESSAGE]]);
     });
 
     it("says only that the error has no name for something thrown that isn't an error", async () => {
@@ -640,7 +654,7 @@ describe("createCallerTokenKeys", () => {
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a library may reject with anything
         Promise.reject("SYNTHETIC text"),
       );
-      expect(lines).toEqual([[{ reason: "unnamed_error" }, MESSAGE]]);
+      expect(lines).toEqual([[line(false, "unnamed_error"), MESSAGE]]);
     });
 
     it.each([
@@ -658,7 +672,7 @@ describe("createCallerTokenKeys", () => {
       async (reason, items) => {
         const lines = await logged(() => Promise.resolve(items));
 
-        expect(lines).toEqual([[{ reason }, MESSAGE]]);
+        expect(lines).toEqual([[line(false, reason), MESSAGE]]);
         expect(JSON.stringify(lines)).not.toContain(KID);
         expect(JSON.stringify(lines)).not.toContain(
           Buffer.from(der(SIGNING.publicKey)).toString("base64"),
@@ -675,32 +689,40 @@ describe("createCallerTokenKeys", () => {
           }),
       };
       expect(await logged(scanKeyTable(dynamodb, "keys"))).toEqual([
-        [{ reason: "more_than_one_page" }, MESSAGE],
+        [line(false, "more_than_one_page"), MESSAGE],
       ]);
     });
 
-    it("logs each read that fails, while the call goes on with the keys it has, and none that works", async () => {
+    it("logs each read, the first apart from the refreshes, while a call goes on with the keys it has", async () => {
       const store = failingAfterFirstRead();
+      const info = vi.fn();
       const warn = vi.fn();
-      await store.keys.get(KID, { warn });
+      await store.keys.get(KID, { info, warn });
       await store.start();
+      expect(info.mock.calls).toEqual([
+        [line(false), "The caller token's keys were read"],
+      ]);
       expect(warn).not.toHaveBeenCalled();
 
       store.clock.now = KEYS_MAX_AGE_MS;
-      expect(await store.keys.get(KID, { warn })).toBeDefined();
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(await store.keys.get(KID, { info, warn })).toBeDefined();
+      expect(warn.mock.calls).toEqual([[line(true, "Error"), MESSAGE]]);
       // No read, so no line.
       store.clock.now += KEYS_MIN_INTERVAL_MS - 1;
-      await store.keys.get(KID, { warn });
+      await store.keys.get(KID, { info, warn });
       expect(warn).toHaveBeenCalledTimes(1);
       store.clock.now += 1;
-      await store.keys.get(KID, { warn });
+      await store.keys.get(KID, { info, warn });
       expect(warn).toHaveBeenCalledTimes(2);
 
       store.recover();
       store.clock.now += KEYS_MIN_INTERVAL_MS;
-      await store.keys.get(KID, { warn });
+      await store.keys.get(KID, { info, warn });
       expect(warn).toHaveBeenCalledTimes(2);
+      expect(info.mock.calls).toEqual([
+        [line(false), "The caller token's keys were read"],
+        [line(true), "The caller token's keys were read"],
+      ]);
     });
 
     it("answers the call whatever becomes of the log line", async () => {
@@ -711,7 +733,7 @@ describe("createCallerTokenKeys", () => {
       const warn = vi.fn(() => {
         throw new Error("stdout is closed");
       });
-      expect(await store.keys.get(KID, { warn })).toBeDefined();
+      expect(await store.keys.get(KID, { info: vi.fn(), warn })).toBeDefined();
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
@@ -723,9 +745,11 @@ describe("createCallerTokenKeys", () => {
           read: () => Promise.reject(awsError("AccessDeniedException")),
         }),
       });
-      expect((await refusal(verify(token(), { warn }))).code).toBe("INTERNAL");
+      expect(
+        (await refusal(verify(token(), { info: vi.fn(), warn }))).code,
+      ).toBe("INTERNAL");
       expect(warn.mock.calls).toEqual([
-        [{ reason: "AccessDeniedException" }, MESSAGE],
+        [line(false, "AccessDeniedException"), MESSAGE],
       ]);
     });
   });

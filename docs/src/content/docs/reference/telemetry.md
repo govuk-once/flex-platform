@@ -74,7 +74,7 @@ Each ID has one name on every line in this layout that holds it. No line holds a
 | `domain` | The domain the work is for. A gateway logs the domain that called it |
 | `gateway` | The gateway's `id`, on a gateway's lines |
 | `operation` | The gateway operation a gateway's line is for, once the call names a configured one |
-| `functionVersion` | The writing function's own Lambda version, `$LATEST` included. It comes from Lambda's context, or for the domain SDK from `AWS_LAMBDA_FUNCTION_VERSION`. A CloudFront Function writes none |
+| `functionVersion` | The writing function's own Lambda version, `$LATEST` included. It comes from Lambda's context, or from `AWS_LAMBDA_FUNCTION_VERSION` for the domain SDK and for the lines a gateway writes as it starts. A CloudFront Function writes none |
 | `sdkVersion` | The version of the domain SDK, on a domain's lines only |
 
 `invocationFields(context)`, in `@repo/lambda-function`, gives a platform function's
@@ -91,7 +91,7 @@ Lambda passes it, so no handler reads either from the environment.
 | [Release worker](/flex-platform/domains/release-pipeline/#what-a-release-does), [dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker) | `lambdaRequestId`, `functionVersion`, and `environment` and `domain` once the table holds the release | `durationMs` |
 | [Key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), [JWKS](/flex-platform/frontdoor/sealing-keys/#when-it-has-no-key-to-give), [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) | `lambdaRequestId`, `functionVersion` | None |
 | [Domain SDK](/flex-platform/domains/logging/#the-sdks-line) | `traceId`, `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId`, `environment`, `domain`, `functionVersion`, `sdkVersion`, `route`, and `callId` on a [gateway call's line](/flex-platform/domains/logging/#a-gateway-calls-line) | `durationMs`, and `startMs` on a gateway call's line |
-| [Gateway](/flex-platform/gateways/logging/) | `traceId` and `callId` when the domain sent them, `lambdaRequestId`, `functionVersion`, `environment`, `gateway`, `operation`, and `frontdoorRequestId` and `domain` once the caller token is verified | `durationMs` |
+| [Gateway](/flex-platform/gateways/logging/) | `traceId` and `callId` when the domain sent them, `lambdaRequestId`, `functionVersion`, `environment`, `gateway`, `operation`, and `frontdoorRequestId` and `domain` once the caller token is verified | `durationMs`, and `upstreamMs` on a call's line |
 | CloudFront's access log, for the Frontdoor and the pipeline API | `frontdoorRequestId` as `x-edge-request-id`, and `traceId` as `viewer-request-log-data` | Its own `time-taken` |
 | The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | `apiRequestId`, `xrayTraceId`, and `environment` and `domain` as fixed text | Its own latency fields |
 
@@ -109,19 +109,29 @@ release worker logs that version in its `details`, and the release table holds i
 
 ## Timing
 
-`durationMs` is the writer's own time on the work so far, in milliseconds, from when its handler
-started. Lambda@Edge and the pipeline API write it on every line of a request. Each release worker
-writes it on every line of a message, from when the worker took the message.
+Every time a line holds, `startMs` included, is in whole milliseconds, rounded to the nearest.
 
-`keysFetchMs` is the time this request spent fetching the token issuer's keys, in milliseconds,
-when it fetched them. The JWT verifier, in `@repo/lambda-function`, times each fetch it makes, one
-that failed included, and tells only the call that made it. The two functions add up a request's
+`durationMs` is the writer's own time on the work so far, from when its handler started.
+Lambda@Edge and the pipeline API write it on every line of a request. Each release worker writes it
+on every line of a message, from when the worker took the message.
+
+`keysFetchMs` is the time this request spent fetching the token issuer's keys, when it fetched
+them. The JWT verifier, in `@repo/lambda-function`, times each fetch it makes, one that failed
+included, and tells only the call that made it. The two functions add up a request's
 fetches. A request that used the keys the verifier held has no `keysFetchMs`.
 
 A domain's [gateway call line](/flex-platform/domains/logging/#a-gateway-calls-line) has the call's
-own `durationMs`, and `startMs`, when the call started, in milliseconds after the domain received
-the request. The [gateway's line](/flex-platform/gateways/logging/#a-calls-line) for the same call
-has its own `durationMs`, from when its handler started.
+own `durationMs`, and `startMs`, when the call started, after the domain received the request.
+The [gateway's line](/flex-platform/gateways/logging/#a-calls-line) for the same call has its own
+`durationMs`, from when its handler started, and `upstreamMs`, the total time of the upstream calls
+it made. The gateway also writes a line for each
+[upstream call](/flex-platform/gateways/logging/#an-upstream-calls-line) and each
+[load into its caches](/flex-platform/gateways/logging/#a-cache-loads-line), whose `durationMs` is
+that call's or that load's alone.
+
+A gateway's `durationMs` leaves out the time its function took to start. For a cold call, Lambda's
+`REPORT` line for the invocation gives it as `Init Duration`: search the log group for the call's
+`lambdaRequestId` as text.
 
 ## Following a request
 

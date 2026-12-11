@@ -14,15 +14,18 @@ import type {
 import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isScalar } from "@repo/utils/is-scalar";
+import { startTimer } from "@repo/utils/start-timer";
 
+import { logCacheLoadsTo } from "./cache-timing.ts";
 import type { VerifyCallerToken } from "./caller-token.ts";
 import {
   createDriverContext,
   type DeadlineProvider,
   type ReportedMeta,
+  type UpstreamTotals,
 } from "./context.ts";
 import { parseEnvelope } from "./envelope.ts";
-import { GatewayError } from "./errors.ts";
+import { GatewayError, isDeclaredError } from "./errors.ts";
 import { type CompiledPath, compilePaths } from "./field-path.ts";
 import type { Invocation } from "./invocation.ts";
 import { readCallIds } from "./invocation.ts";
@@ -260,7 +263,7 @@ export function createHandler<const TOps extends AnyOperations>(
   let invoked = false;
 
   return async (event, invocation): Promise<EnvelopeResponse> => {
-    const started = performance.now();
+    const elapsedMs = startTimer();
 
     const coldStart = !invoked;
 
@@ -276,12 +279,16 @@ export function createHandler<const TOps extends AnyOperations>(
       functionVersion,
     });
 
+    const upstreamTotals: UpstreamTotals = { callCount: 0, durationMs: 0 };
+
     const finishedCall = (
       health: Pick<FinishedCallDetails, "signal">,
     ): FinishedCallDetails => ({
-      durationMs: performance.now() - started,
+      durationMs: elapsedMs(),
       coldStart,
       ...health,
+      upstreamMs: upstreamTotals.durationMs,
+      upstreamCallCount: upstreamTotals.callCount,
     });
 
     // The runtime's own record of how far a request got, logged beside the source locations
@@ -292,10 +299,16 @@ export function createHandler<const TOps extends AnyOperations>(
     // Never throws: what was reported is left out before it fails a call.
     const metaOf = (): { meta?: EnvelopeMeta } => {
       try {
-        const meta = acceptedMeta(declaredMeta, reported, (name, where) => {
+        const meta = acceptedMeta(declaredMeta, reported, (name, reason) => {
           callLogger.warn(
-            { operation: loggedOperation(event, operations), metadata: name },
-            `Reported metadata left out: ${where}`,
+            {
+              operation: loggedOperation(event, operations),
+              telemetry: {
+                event: "gateway_meta_left_out",
+                details: { name, reason },
+              } satisfies GatewayEvent,
+            },
+            "Reported metadata left out",
           );
         });
         return meta === undefined ? {} : { meta };
@@ -361,15 +374,25 @@ export function createHandler<const TOps extends AnyOperations>(
 
       // Step 7: Run pipeline
       step = "execute";
+
       // The operation has matched a configured one, so it is the configuration's to log.
+      const operationLogger = callLogger.child({
+        operation: envelope.operation,
+      });
+
       const ctx = createDriverContext(
         policy,
         requestDeadline,
         caller.claims,
         reported,
-        callLogger.child({ operation: envelope.operation }),
+        operationLogger,
+        upstreamTotals,
+        op.outcomes,
       );
-      const result = await deps.execute(ctx, envelope.operation, input);
+
+      const result = await logCacheLoadsTo(operationLogger, () =>
+        deps.execute(ctx, envelope.operation, input),
+      );
 
       // Step 8: Validate outcome
       step = "outcome";
@@ -416,10 +439,7 @@ export function createHandler<const TOps extends AnyOperations>(
     } catch (err: unknown) {
       const operation = loggedOperation(event, operations);
 
-      // A declared error names one of the gateway's codes. One that names anything else, which
-      // only untyped code can raise, has its own code wrong, so its message is trusted no more
-      // than any other error's. An own key, so a name such as "toString" is not a code.
-      if (err instanceof GatewayError && Object.hasOwn(ERROR_CODES, err.code)) {
+      if (isDeclaredError(err)) {
         // Step 9: Record health (error path)
         const health = recordHealthSignal(
           operation,

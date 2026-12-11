@@ -3,10 +3,10 @@ title: Environment
 description: The environment variables a deployed gateway reads, the secret it expects, and the variables in a domain's function.
 ---
 
-A deployed gateway reads six environment variables of its own, plus `AWS_REGION`, which Lambda
-sets. Only the generated entry point reads them, through `readEnvironment`, `readUpstreamOptions`
-and `readCallerTokenVerifier`. Gateway code never names a deployed address, a credential or an
-environment: those belong to the deployment.
+A deployed gateway reads six environment variables of its own, plus `AWS_REGION` and
+`AWS_LAMBDA_FUNCTION_VERSION`, which Lambda sets. Only the generated entry point reads them,
+through `readEnvironment`, `readUpstreamOptions` and `readCallerTokenVerifier`. Gateway code never
+names a deployed address, a credential or an environment: those belong to the deployment.
 
 | Variable | Required | Purpose |
 |---|---|---|
@@ -16,6 +16,7 @@ environment: those belong to the deployment.
 | `FLEX_CALLER_TOKEN_KEYS_ENDPOINT` | Yes | The hostname of the network's `dynamodb` endpoint, with nothing else. The gateway reads the keys table through it, over HTTPS. The endpoint has no private DNS, so DynamoDB's usual name doesn't reach it |
 | `FLEX_CALLER_TOKEN_AUDIENCE` | Yes | The `aud` the token must name: `flex:<environment>:gateways` |
 | `FLEX_UPSTREAM_TARGET` | Yes, unless the driver takes the target from a field of the secret | Where the upstream is. The driver decides what it means. |
+| `AWS_LAMBDA_FUNCTION_VERSION` | Yes | The function's version, which the gateway [logs](/flex-platform/gateways/logging/) as `functionVersion` on the lines it writes as it starts |
 
 If a driver's configuration names a secret field for the target and both are set, the driver uses
 the secret's field.
@@ -30,7 +31,9 @@ the gateway's. A secret in another region stops the gateway as it starts.
 The runtime retrieves the secret as a JSON object through Powertools Parameters. It caches the
 secret for five minutes, then reads it again on the first call after that. If several calls arrive
 while the cache is cold or expired, each may read the secret, because nothing coordinates them.
-The runtime doesn't know what fields the secret has.
+The runtime doesn't know what fields the secret has. It
+[logs](/flex-platform/gateways/logging/#a-cache-loads-line) each read from the store, and none the
+cache serves.
 
 The driver reads only the fields its configuration names, checks each of them on every read, and
 ignores the rest. So the secret can be the gateway's own, or one that an upstream provides in its

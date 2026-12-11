@@ -165,14 +165,25 @@ not declare that outcome, the runtime answers with `UPSTREAM_CONTRACT_VIOLATION`
 interface DriverContext {
   readonly caller: SecureClaims;
   readonly log: DriverLogger;
-  upstream<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  upstream<T>(fn: (signal: AbortSignal, attempt: UpstreamAttempt) => Promise<T>): Promise<T>;
   meta(name: string, value: unknown): void;
 }
+
+interface UpstreamAttempt {
+  answeredWith(result: UpstreamResult): void;
+  replayed(): void;
+  credentialsRefused(): void;
+}
+
+type UpstreamResult = { readonly outcome: string } | { readonly code: ErrorCode };
 ```
 
 | Member | Use |
 |---|---|
 | `upstream(fn)` | Make each upstream call through this, once per call. The runtime limits the attempt by the policy timeout and the request's remaining time budget. It passes a fresh abort signal, and reports an attempt that runs out of time or is aborted as `UPSTREAM_TIMEOUT`. |
+| `attempt.answeredWith(result)` | Say what the upstream's answer was: the outcome it maps to, or the error code it is reported as. The runtime logs it on the [upstream call's line](/flex-platform/gateways/logging/#an-upstream-calls-line), and ignores anything else: an outcome the matched operation doesn't declare, a code that isn't one of the gateway's error codes, and any value that is neither. So the line never holds text the driver wrote. |
+| `attempt.replayed()` | Say that the request was sent once more inside the attempt, after the upstream refused the gateway's credentials. |
+| `attempt.credentialsRefused()` | Say that the upstream refused the gateway's credentials, whether or not the request was sent again. |
 | `meta(name, value)` | Report something about the exchange beside its result, such as an upstream request id. The runtime keeps it only if the gateway's schemas declare the name, and validates it. Nothing reported can fail a call. Report it as soon as it is known. Then, if the driver fails, the value is still returned. |
 | `caller` | The claims of the [caller token](/flex-platform/frontdoor/caller-token/) the runtime verified for the call: `pairwiseId`, `service` and `pushId`. The secure bindings already hold the input to them, so a driver that sends the input needs none of them. The [mock](/flex-platform/gateways/fixtures/#answering-as-the-caller) answers with them. They identify the caller, so a driver never logs them. |
 | `log.info`, `log.warn` | A message and scalar fields of the driver's own, written under `driver` on the call's [lines](/flex-platform/gateways/logging/#every-line), beside the matched operation. |

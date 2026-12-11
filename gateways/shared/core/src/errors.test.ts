@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { type ErrorRuling } from "./errors.ts";
-import { ERROR_CODES } from "./index.ts";
+import { ERROR_CODES, isErrorCode } from "./index.ts";
 
 const signalOf = (code: keyof typeof ERROR_CODES) => ERROR_CODES[code].signal;
 
@@ -25,4 +25,17 @@ describe("ERROR_CODES", () => {
     expect(signalOf("RATE_LIMITED")).toBe("none");
     expect(signalOf("UPSTREAM_UNAVAILABLE")).toBe("none");
   });
+});
+
+describe("isErrorCode", () => {
+  it("takes a code", () => {
+    expect(isErrorCode("NOT_FOUND")).toBe(true);
+  });
+
+  it.each(["toString", "constructor", "not_found", 404, undefined])(
+    "refuses %j, which no code is",
+    (value) => {
+      expect(isErrorCode(value)).toBe(false);
+    },
+  );
 });

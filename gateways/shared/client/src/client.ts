@@ -12,6 +12,7 @@ import {
   gatewayMockFunctionName,
 } from "@repo/gateway-core";
 import { isTraceId } from "@repo/utils/is-trace-id";
+import { startTimer } from "@repo/utils/start-timer";
 
 import type {
   CallerContext,
@@ -147,14 +148,14 @@ export function connect<TOperations extends ContractOperations<TOperations>>(
     const callId = crypto.randomUUID();
 
     const startedAt = Date.now();
-    const started = performance.now();
+    const elapsedMs = startTimer();
 
     const settleCall = (result: CallResult) => {
       notifyCallSettled(caller, {
         ...invocation,
         callId,
         startedAt,
-        durationMs: performance.now() - started,
+        durationMs: elapsedMs(),
         result,
       });
     };
