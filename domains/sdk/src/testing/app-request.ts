@@ -1,6 +1,6 @@
-// A `Request` as the app takes it, for a test to write one in full where it is used.
+// A `Request` as the app takes it: what the harness sends, and what a test writes in full.
 
-import type { AppRequest } from "../../src/runtime/app.ts";
+import type { AppRequest } from "../runtime/app.ts";
 
 export async function toAppRequest(request: Request): Promise<AppRequest> {
   const { pathname, searchParams } = new URL(request.url);

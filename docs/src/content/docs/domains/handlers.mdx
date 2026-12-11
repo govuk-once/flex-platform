@@ -53,6 +53,15 @@ schema outputs it. It also passes:
 |---|---|
 | `signal` | An `AbortSignal` that aborts when the [deadline](/flex-platform/domains/lambda-handler/#the-deadline) passes |
 | `log` | A logger for the handler's own [log lines](/flex-platform/domains/logging/#a-handlers-own-lines) |
+| `gateways` | The client of each gateway the configuration [declares](/flex-platform/domains/configuration/#gateways), under the name it gives it, typed by the gateway's contract |
+
+```ts
+export const getMe: Handler<"GET /v1/me"> = async ({ gateways }) => {
+  const response = await gateways.udp.getIdentity();
+  if (!response.ok) return badGateway();
+  return { status: 200, body: { id: response.data.serviceId } };
+};
+```
 
 The SDK exports the type `RequestContext`, for code a handler passes these to.
 

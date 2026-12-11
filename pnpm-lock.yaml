@@ -307,6 +307,9 @@ importers:
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@repo/gateway-runtime':
+        specifier: workspace:*
+        version: link:../../gateways/shared/runtime
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig

@@ -47,11 +47,35 @@ export interface RouteConfig {
 
 export type DomainRoutes = Readonly<Record<string, RouteConfig>>;
 
-export interface DomainConfig<Routes extends DomainRoutes = DomainRoutes> {
+/**
+ * A function a gateway's client package exports, such as `createUdpClient`, which creates the
+ * gateway's client and carries the gateway's id. Typed by its shape alone, so the SDK holds no
+ * gateway's contract.
+ */
+export interface GatewayFactory {
+  (): object;
+  readonly gatewayId: string;
+}
+
+/** The gateways a domain calls, each by the name its handlers use for it. */
+export type DomainGateways = Readonly<Record<string, GatewayFactory>>;
+
+export interface DomainConfig<
+  Routes extends DomainRoutes = DomainRoutes,
+  Gateways extends DomainGateways = DomainGateways,
+> {
   readonly name: string;
   readonly description?: string;
+  readonly gateways?: Gateways;
   readonly routes: Routes;
 }
+
+/** Each gateway's client, as a handler is given it, by the name the configuration gives it. */
+export type GatewayClientsOf<Gateways> = {
+  readonly [Name in keyof Gateways]: Gateways[Name] extends () => infer Client
+    ? Client
+    : never;
+};
 
 export type ResponsesOf<Route> = Route extends {
   readonly responses: infer Responses;

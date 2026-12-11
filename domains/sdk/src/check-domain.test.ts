@@ -67,7 +67,9 @@ describe("checkDomain", () => {
     [
       "a domain field it does not have",
       { ...domainWith({ "GET /v1/todos": LIST_ROUTE }), function: {} },
-      ["function: unknown field, must be one of: name, description, routes"],
+      [
+        "function: unknown field, must be one of: name, description, gateways, routes",
+      ],
     ],
     [
       "a name that is not a string",
@@ -85,6 +87,41 @@ describe("checkDomain", () => {
       "no routes",
       domainWith({}),
       ["routes: empty, declare at least one route"],
+    ],
+    [
+      "gateways that are not an object",
+      { ...domainWith({ "GET /v1/todos": LIST_ROUTE }), gateways: [] },
+      [
+        "gateways: invalid type, must be an object of gateway client functions, such as { udp: createUdpClient }",
+      ],
+    ],
+    [
+      "a gateway that is not a client package's function",
+      {
+        ...domainWith({ "GET /v1/todos": LIST_ROUTE }),
+        gateways: {
+          plain: () => ({}),
+          named: { gatewayId: "udp" },
+          empty: Object.assign(() => ({}), { gatewayId: "" }),
+        },
+      },
+      ["plain", "named", "empty"].map(
+        (name) =>
+          `gateways["${name}"]: invalid type, must be the function a gateway's client package exports, such as createUdpClient`,
+      ),
+    ],
+    [
+      "two names for one gateway",
+      {
+        ...domainWith({ "GET /v1/todos": LIST_ROUTE }),
+        gateways: {
+          udp: Object.assign(() => ({}), { gatewayId: "udp" }),
+          identity: Object.assign(() => ({}), { gatewayId: "udp" }),
+        },
+      },
+      [
+        'gateways["identity"]: names the gateway "udp", as gateways["udp"] does',
+      ],
     ],
     [
       "every problem with the name and a key at once",

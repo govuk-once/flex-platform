@@ -15,14 +15,23 @@ named for the gateway, that creates a client typed by that contract. A domain in
 
 pnpm installs `@aws-sdk/client-lambda`, the gateway client's one peer dependency, with it.
 
+A domain [declares](/flex-platform/domains/configuration/#gateways) each gateway it calls by the
+function its package exports. The SDK makes the client, and gives it to each handler:
+
 ```ts
-import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
 import { createUdpClient } from "@govuk-once/flex-gateway-udp-client";
 
-const udp = createUdpClient();
+defineDomain({
+  name: "linked-services",
+  gateways: { udp: createUdpClient },
+  routes: { ... },
+});
 
-const response = await udp.getIdentity({ serviceName, identifier });
+// In a handler:
+const response = await gateways.udp.getIdentityExchange({ requiredService });
 ```
+
+The function carries the gateway's id, as `createUdpClient.gatewayId`.
 
 The client takes no settings, so a domain is never given a function name or an ARN. The client
 invokes the function `gateway-<environment>-<id>` through its one alias, `live`, in the domain's
@@ -41,9 +50,8 @@ function [refuses to start](/flex-platform/domains/lambda-handler/#as-the-functi
 it, so there the call never fails for that reason. The Lambda client
 takes the region and credentials from the function it runs in.
 
-To test code that calls a gateway, use the client package's `./mock`, whose client the gateway's
-mock answers in the test's own process. See
-[in a domain's unit tests](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests). To test the
+To test a domain that calls a gateway, use the SDK's [test harness](/flex-platform/domains/testing/),
+which gives each handler the gateway's mock in place of its client. To test the
 client itself against a stand-in for Lambda's API, set `FLEX_ENVIRONMENT`, and point the client at
 the stand-in with the AWS SDK's own `AWS_ENDPOINT_URL_LAMBDA` variable.
 

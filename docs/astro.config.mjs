@@ -57,6 +57,7 @@ export default defineConfig({
                 "domains/requests",
                 "domains/logging",
                 "domains/calling-gateways",
+                "domains/testing",
                 "domains/openapi-document",
               ],
             },

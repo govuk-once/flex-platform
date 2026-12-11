@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -29,6 +30,7 @@
     "@govuk-once/flex-gateway-client": "workspace:*",
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/eslint-config": "workspace:*",
+    "@repo/gateway-runtime": "workspace:*",
     "@repo/tsconfig": "workspace:*",
     "@repo/utils": "workspace:*",
     "@repo/vitest-config": "workspace:*",
