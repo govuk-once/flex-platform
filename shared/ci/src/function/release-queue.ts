@@ -18,17 +18,19 @@ import type { ScanStatus } from "@repo/shared-common";
 import { isScanStatus, SCAN_STATUS_TAG } from "@repo/shared-common";
 import type {
   ReleaseKey,
-  ReleaseRecord,
   ReleaseRequest,
-  ReleaseTable,
-} from "@repo/shared-release";
+} from "@repo/shared-common/release-request";
 import {
-  createReleaseTable,
   encodeReleaseMessage,
   parseReleaseRequest,
   releaseGroup,
   releaseMessageAttributes,
-} from "@repo/shared-release";
+} from "@repo/shared-common/release-request";
+import type {
+  ReleaseRecord,
+  ReleaseTable,
+} from "@repo/shared-common/release-table";
+import { createReleaseTable } from "@repo/shared-common/release-table";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 
 import type { CiReleases, CiUploads } from "./types.ts";

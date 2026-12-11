@@ -21,7 +21,6 @@
     "@repo/jwt-verifier": "workspace:*",
     "@repo/lambda-function": "workspace:*",
     "@repo/shared-common": "workspace:*",
-    "@repo/shared-release": "workspace:*",
     "@repo/utils": "workspace:*",
     "@smithy/hash-node": "4.5.2",
     "@smithy/signature-v4": "5.7.5",

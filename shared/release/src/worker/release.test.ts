@@ -1,21 +1,23 @@
+import {
+  COMMIT,
+  RELEASE_ID,
+  releaseIdAt,
+  REQUEST,
+  SHA256,
+  VERSION,
+  VERSION_ID,
+} from "@repo/shared-common/testing";
 import { assert, describe, expect, it } from "vitest";
 
 import {
   awsError,
   BUCKET,
   CODE_SHA256,
-  COMMIT,
   fakeAws,
   FakeLambda,
   NETWORK,
-  RELEASE_ID,
-  releaseIdAt,
-  REQUEST,
-  SHA256,
   TARGET,
   TIME_LEFT,
-  VERSION,
-  VERSION_ID,
 } from "../../test/helpers.ts";
 import {
   FUNCTION_SETTINGS,

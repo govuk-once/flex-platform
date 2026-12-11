@@ -1,15 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-
+import type { ReleaseRecord } from "@repo/shared-common/release-table";
 import {
-  awsError,
-  FakeTable,
   messageFor,
   queuedRecord,
   RELEASE_ID,
   REQUESTED_AT,
   VERSION,
-} from "../../test/helpers.ts";
-import type { ReleaseRecord } from "../table.ts";
+} from "@repo/shared-common/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { awsError, FakeTable } from "../../test/helpers.ts";
 import type { SqsEvent, SqsRecord } from "../worker/types.ts";
 import { createDeadLetterHandler } from "./handler.ts";
 

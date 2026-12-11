@@ -270,9 +270,9 @@ importers:
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/config/eslint-config
-      '@repo/shared-release':
+      '@repo/shared-common':
         specifier: workspace:*
-        version: link:../../shared/release
+        version: link:../../shared/common
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/config/tsconfig
@@ -1330,9 +1330,6 @@ importers:
       '@repo/shared-common':
         specifier: workspace:*
         version: link:../common
-      '@repo/shared-release':
-        specifier: workspace:*
-        version: link:../release
       '@repo/utils':
         specifier: workspace:*
         version: link:../../packages/lib/utils
@@ -1366,6 +1363,16 @@ importers:
         version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   shared/common:
+    dependencies:
+      '@aws-sdk/client-dynamodb':
+        specifier: 3.1184.0
+        version: 3.1184.0
+      '@repo/cloudfront-js-utils':
+        specifier: workspace:*
+        version: link:../../packages/lib/cloudfront-js-utils
+      '@repo/utils':
+        specifier: workspace:*
+        version: link:../../packages/lib/utils
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*

@@ -1,12 +1,12 @@
-import { uuidV7 } from "@repo/utils/uuid-v7";
-
-import { encodeReleaseMessage, type ReleaseKey } from "../src/request.ts";
+import type { ReleaseKey } from "@repo/shared-common/release-request";
 import type {
   ReleaseOutcome,
   ReleaseRecord,
   ReleaseStatus,
   ReleaseTable,
-} from "../src/table.ts";
+} from "@repo/shared-common/release-table";
+import { queuedRecord, SHA256 } from "@repo/shared-common/testing";
+
 import type {
   AliasState,
   DeployAccess,
@@ -20,18 +20,8 @@ import type { ReleaseConfig, ReleaseTarget } from "../src/worker/types.ts";
 
 export const BUCKET = "shared-domain-code-000000000000";
 
-export const SHA256 =
-  "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
-
 /** The same hash as Lambda gives it. */
 export const CODE_SHA256 = Buffer.from(SHA256, "hex").toString("base64");
-
-export const VERSION_ID = "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY";
-
-export const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-
-/** The version of the domain's code the release in these tests is for. */
-export const VERSION = "1.4.2";
 
 export const TARGET: ReleaseTarget = {
   environment: "development",
@@ -53,29 +43,9 @@ export const CONFIG: ReleaseConfig = {
   targets: [TARGET],
 };
 
-/** When the release in these tests was asked for, in milliseconds. */
-export const REQUESTED_AT = 1_800_000_000_000;
-
-/** A release ID made `offsetMs` after the release in these tests was asked for. */
-export function releaseIdAt(offsetMs = 0, fill = 1): string {
-  return uuidV7(REQUESTED_AT + offsetMs, new Uint8Array(10).fill(fill));
-}
-
-export const RELEASE_ID = releaseIdAt();
-
 export const NETWORK: Network = {
   subnetIds: ["subnet-0a", "subnet-0b"],
   securityGroupId: "sg-0c",
-};
-
-export const REQUEST = {
-  environment: "development",
-  domain: "example",
-  version: VERSION,
-  sha256: SHA256,
-  versionId: VERSION_ID,
-  runId: "12345678901",
-  commit: COMMIT,
 };
 
 /** A domain account's Lambda, in memory, recording each call. */
@@ -276,26 +246,6 @@ export function awsError(name: string, message = "SYNTHETIC message"): Error {
   error.name = name;
   Object.assign(error, { $metadata: { httpStatusCode: 400 } });
   return error;
-}
-
-/** The record the API makes of the release in these tests, as the table holds it. */
-export function queuedRecord(
-  changes: Partial<ReleaseRecord> = {},
-): ReleaseRecord {
-  return {
-    ...REQUEST,
-    id: RELEASE_ID,
-    status: "queued",
-    requestedAt: REQUESTED_AT,
-    updatedAt: REQUESTED_AT,
-    attempts: 0,
-    ...changes,
-  };
-}
-
-/** The queue's message for a release. */
-export function messageFor(record: ReleaseKey = queuedRecord()): string {
-  return encodeReleaseMessage(record);
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };

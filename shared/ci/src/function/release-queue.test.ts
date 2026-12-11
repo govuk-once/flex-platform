@@ -3,8 +3,8 @@ import { SQSClient } from "@aws-sdk/client-sqs";
 import {
   parseReleaseMessage,
   type ReleaseRequest,
-  type ReleaseTable,
-} from "@repo/shared-release";
+} from "@repo/shared-common/release-request";
+import { type ReleaseTable } from "@repo/shared-common/release-table";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 import { assert, describe, expect, it } from "vitest";
 

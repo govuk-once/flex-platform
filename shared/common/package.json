@@ -5,12 +5,20 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./ci-token": "./src/ci-token.ts"
+    "./ci-token": "./src/ci-token.ts",
+    "./release-request": "./src/release-request.ts",
+    "./release-table": "./src/release-table.ts",
+    "./testing": "./test/index.ts"
   },
   "scripts": {
-    "lint": "eslint src/",
+    "lint": "eslint src/ test/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1184.0",
+    "@repo/cloudfront-js-utils": "workspace:*",
+    "@repo/utils": "workspace:*"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

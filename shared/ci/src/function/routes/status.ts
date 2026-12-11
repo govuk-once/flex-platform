@@ -1,5 +1,5 @@
 import { bundleKey } from "@repo/shared-common";
-import { isReleaseId } from "@repo/shared-release";
+import { isReleaseId } from "@repo/shared-common";
 import { heldValue } from "@repo/utils/held-value";
 
 import { notFound, releaseStatus } from "../responses.ts";

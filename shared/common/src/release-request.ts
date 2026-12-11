@@ -9,11 +9,11 @@
 
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
-import { isCommit, isGithubId } from "@repo/shared-common";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 import { isTraceId } from "@repo/utils/is-trace-id";
 import { ownValue } from "@repo/utils/own-value";
 
+import { isCommit, isGithubId } from "./forms.ts";
 import { isReleaseId } from "./release-id.ts";
 
 export interface ReleaseRequest {

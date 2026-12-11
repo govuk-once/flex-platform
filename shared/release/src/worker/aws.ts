@@ -28,9 +28,9 @@ import {
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
 import { SCAN_STATUS_TAG } from "@repo/shared-common";
+import { isReleaseId } from "@repo/shared-common";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
-import { isReleaseId } from "../release-id.ts";
 import { polled } from "./polled.ts";
 import {
   type AliasState,

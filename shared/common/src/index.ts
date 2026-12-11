@@ -3,7 +3,9 @@
 // another's, so what two of them rely on is here.
 //
 // The token's header is `./ci-token`, an entry of its own, because the CloudFront Function bundles
-// it.
+// it. A release's request and message are `./release-request` and the release table is
+// `./release-table`, so only what reads the table brings DynamoDB's client with it. What the
+// section's tests share is `./testing`.
 export { bundleKey } from "./bundle-key.ts";
 export {
   isBucketName,
@@ -12,6 +14,7 @@ export {
   isRegion,
   isTableName,
 } from "./forms.ts";
+export { isReleaseId, releaseRequestedAt } from "./release-id.ts";
 export {
   isScanStatus,
   SCAN_CLEAN,

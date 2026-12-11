@@ -1,6 +1,7 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { ScanStatus } from "@repo/shared-common";
-import type { ReleaseRecord, ReleaseRequest } from "@repo/shared-release";
+import type { ReleaseRequest } from "@repo/shared-common/release-request";
+import type { ReleaseRecord } from "@repo/shared-common/release-table";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {

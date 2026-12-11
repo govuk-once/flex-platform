@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 
-import { RELEASE_ID, REQUEST } from "../test/helpers.ts";
+import { RELEASE_ID, REQUEST } from "../test/release-fixtures.ts";
 import {
   encodeReleaseMessage,
   parseReleaseMessage,
@@ -8,7 +8,7 @@ import {
   releaseGroup,
   releaseMessageAttributes,
   releaseMessageTraceId,
-} from "./request.ts";
+} from "./release-request.ts";
 
 const MESSAGE = {
   environment: "development",
