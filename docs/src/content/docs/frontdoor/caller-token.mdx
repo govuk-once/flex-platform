@@ -5,11 +5,11 @@ description: The token that says who a request is for. How the edge signs it and
 
 import CallerTokenKeysDiagram from "../../../components/CallerTokenKeysDiagram.astro";
 
-The caller token is the platform's statement of who a request is for. Lambda@Edge signs it and
-sends it as `x-flex-secure`. A domain passes it on to the gateways it calls, and each gateway
-verifies it before it acts. Any domain may call any gateway, so the token is what keeps a domain
-to its own caller's records. A gateway sets the fields an operation
-[binds](/flex-platform/gateways/configuration/#secure-bindings) from the token's claims.
+The caller token is the platform's statement of who a request is for, and which domain it was
+routed to. Lambda@Edge signs it and sends it as `x-flex-secure`. A domain passes it on to the
+gateways it calls, and each gateway verifies it before it acts. Any domain may call any gateway, so
+the token is what keeps a domain to its own caller's records. A gateway sets the fields an
+operation [binds](/flex-platform/gateways/configuration/#secure-bindings) from the token's claims.
 
 ## The token
 
@@ -21,14 +21,15 @@ The token is a compact JWS, signed with EdDSA over Ed25519:
 | `pairwiseId` | The verified access token's `username` |
 | `service` | The service the caller uses, whose namespace `pairwiseId` is in. One Login gives each service its own pairwise IDs. `"app"`, the one service the Frontdoor serves |
 | `pushId` | The ID the caller's notifications are pushed to, [derived](#the-push-id) from `pairwiseId` |
+| `domain` | The domain the request was [routed](/flex-platform/frontdoor/lambda-edge/#routing) to, a name from the Frontdoor's config. The edge signs it, so no domain can change it or claim another's |
 | `aud` | `flex:<environment>:gateways`, the environment's gateways |
 | `iat`, `exp` | When it was signed, and a minute later |
 | `jti` | CloudFront's ID for the request, so the domain's lines and each gateway call trace to the request that made them |
 | `mockGateways` | Only for a test user who [chose mock gateways](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways): the gateways' ids. Absent for anyone else |
 
-The token holds nothing of the request itself: not its method, path or host. The gateway never
-sees the request, only what the domain sends it. Within its minute, a domain can use the token for
-any number of gateway calls, but only for that user.
+Apart from the domain it was routed to, the token holds nothing of the request itself: not its
+method, path or host. The gateway never sees the request, only what the domain sends it. Within its
+minute, a domain can use the token for any number of gateway calls, but only for that user.
 
 ## Signing
 

@@ -72,8 +72,8 @@ const UNAUTHORIZED = {
 };
 
 // Stands in for the caller token's signer, which its own tests cover: the claims, as a token.
-const signCallerToken = vi.fn<SignCallerToken>(({ pairwiseId, jti }) =>
-  Promise.resolve(`caller-token.${pairwiseId}.${jti}`),
+const signCallerToken = vi.fn<SignCallerToken>(({ pairwiseId, domain, jti }) =>
+  Promise.resolve(`caller-token.${pairwiseId}.${domain}.${jti}`),
 );
 
 // A request with no sealed value never asks for one to be unsealed.
@@ -214,11 +214,12 @@ describe("createOriginRequestHandler", () => {
     expect(forwarded.headers["x-amz-security-token"]).toEqual([
       { key: "X-Amz-Security-Token", value: "session-token" },
     ]);
-    // The caller token, for the verified token's user and this request, which the signature covers.
+    // The caller token, for the verified token's user, the route's domain and this request, which
+    // the signature covers.
     expect(forwarded.headers["x-flex-secure"]).toEqual([
       {
         key: "X-Flex-Secure",
-        value: `caller-token.pairwise-id.${REQUEST_ID}`,
+        value: `caller-token.pairwise-id.udp.${REQUEST_ID}`,
       },
     ]);
     // What CloudFront gave it stays, unsigned.
@@ -288,6 +289,7 @@ describe("createOriginRequestHandler", () => {
 
       expect(signCallerToken).toHaveBeenLastCalledWith({
         pairwiseId: "pairwise-id",
+        domain: "udp",
         jti: REQUEST_ID,
         mockGateways: ["udp", "dvla"],
       });
@@ -299,6 +301,7 @@ describe("createOriginRequestHandler", () => {
 
       expect(signCallerToken).toHaveBeenLastCalledWith({
         pairwiseId: "pairwise-id",
+        domain: "udp",
         jti: REQUEST_ID,
         mockGateways: [],
       });

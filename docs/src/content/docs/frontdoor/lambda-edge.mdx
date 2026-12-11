@@ -307,9 +307,11 @@ Lambda@Edge. A domain passes it on to the gateways it calls. It says who the req
 - `pushId`, the ID their notifications are pushed to;
 - `mockGateways`, the [mocks a test user chose](#choosing-mock-gateways), if they chose any.
 
-Its `jti` is CloudFront's ID for the request, so the domain's lines and each gateway call trace to
-the request that made them. Lambda@Edge sets the header before it signs the request, so the
-signature covers it. The CloudFront Function has already removed any copy a caller sent.
+Its `domain` is the domain Lambda@Edge [routed](#routing) the request to, a name from the
+Frontdoor's config. Its `jti` is CloudFront's ID for the request, so the domain's lines and each
+gateway call trace to the request that made them. Lambda@Edge sets the header before it signs the
+request, so the signature covers it. The CloudFront Function has already removed any copy a
+caller sent.
 
 If Lambda@Edge has no key to sign with, or no secret to derive the push ID with, it answers with
 the 500. Nothing is forwarded without the token.

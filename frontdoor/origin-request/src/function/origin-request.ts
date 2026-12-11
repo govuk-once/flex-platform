@@ -148,6 +148,7 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
       const [callerToken, unsealed] = await Promise.all([
         options.signCallerToken({
           pairwiseId: verified.pairwiseId,
+          domain: route.domain,
           jti: config.requestId,
           mockGateways: mocks.gatewayIds,
         }),

@@ -149,6 +149,8 @@ async function decrypt(
 
 export interface CallerTokenClaims {
   readonly pairwiseId: string;
+  /** The domain the request was routed to, a name from the config. */
+  readonly domain: string;
   /** The request's ID, CloudFront's, so a gateway call traces to the request that made it. */
   readonly jti: string;
   /** The gateways whose mocks a test user chose. Signed only with one in it. */
@@ -180,7 +182,7 @@ export function createCallerTokenSigner(
   options: CallerTokenSignerOptions,
 ): SignCallerToken {
   const now = options.now ?? Date.now;
-  return async ({ pairwiseId, jti, mockGateways = [] }) => {
+  return async ({ pairwiseId, domain, jti, mockGateways = [] }) => {
     // Together, so a cold start waits for the slower of the two reads, not for both.
     const [{ kid, key }, pushId] = await Promise.all([
       options.loadKey(),
@@ -191,6 +193,7 @@ export function createCallerTokenSigner(
       pairwiseId,
       service: CALLER_SERVICE,
       pushId,
+      domain,
       aud: options.audience,
       iat,
       exp: iat + CALLER_TOKEN_TTL_SECONDS,

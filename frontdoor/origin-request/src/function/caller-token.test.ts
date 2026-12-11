@@ -319,7 +319,11 @@ describe("createCallerTokenSigner", () => {
       audience: "flex:sandbox:gateways",
       now: () => NOW,
     });
-    const token = await sign({ pairwiseId: "pairwise-id", jti: "request-id" });
+    const token = await sign({
+      pairwiseId: "pairwise-id",
+      domain: "domain-a",
+      jti: "request-id",
+    });
     const [header = "", payload = "", signature = ""] = token.split(".");
 
     expect(decode(header)).toEqual({ alg: "EdDSA", typ: "JWT", kid: KEY.kid });
@@ -327,6 +331,7 @@ describe("createCallerTokenSigner", () => {
       pairwiseId: "pairwise-id",
       service: "app",
       pushId: "push-id-of-pairwise-id",
+      domain: "domain-a",
       aud: "flex:sandbox:gateways",
       iat: NOW / 1000,
       exp: NOW / 1000 + 60,
@@ -352,6 +357,7 @@ describe("createCallerTokenSigner", () => {
     const payload = async (mockGateways: readonly string[]) => {
       const token = await sign({
         pairwiseId: "pairwise-id",
+        domain: "domain-a",
         jti: "request-id",
         mockGateways,
       });
@@ -372,7 +378,11 @@ describe("createCallerTokenSigner", () => {
       now: () => NOW,
     });
     await expect(
-      sign({ pairwiseId: "pairwise-id", jti: "request-id" }),
+      sign({
+        pairwiseId: "pairwise-id",
+        domain: "domain-a",
+        jti: "request-id",
+      }),
     ).rejects.toThrow("no push ID secret");
   });
 
@@ -384,7 +394,11 @@ describe("createCallerTokenSigner", () => {
       now: () => NOW,
     });
     await expect(
-      sign({ pairwiseId: "pairwise-id", jti: "request-id" }),
+      sign({
+        pairwiseId: "pairwise-id",
+        domain: "domain-a",
+        jti: "request-id",
+      }),
     ).rejects.toThrow("no signing key");
   });
 });
