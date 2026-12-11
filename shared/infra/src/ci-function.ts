@@ -5,7 +5,7 @@ import {
 } from "@repo/infra-constructs";
 import type { CiDomain, CiEnvironment } from "@repo/shared-ci";
 import { buildCiFunction } from "@repo/shared-ci/build";
-import { bundleKey } from "@repo/shared-release";
+import { bundleKey } from "@repo/shared-common";
 import { Duration, Stack } from "aws-cdk-lib";
 import type { Role } from "aws-cdk-lib/aws-iam";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";

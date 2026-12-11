@@ -1,6 +1,6 @@
+import type { ScanStatus } from "@repo/shared-common";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
-import type { ScanStatus } from "../scan-status.ts";
 import {
   type ReleaseOutcome,
   type ReleaseTable,

@@ -1,5 +1,5 @@
 import { logGroupArn, PlatformLogGroup } from "@repo/infra-constructs";
-import { SCAN_CLEAN } from "@repo/shared-release";
+import { SCAN_CLEAN } from "@repo/shared-common";
 import { Stack, Validations } from "aws-cdk-lib";
 import type { Alarm } from "aws-cdk-lib/aws-cloudwatch";
 import { Match, Rule } from "aws-cdk-lib/aws-events";

@@ -14,6 +14,7 @@
   "dependencies": {
     "@repo/infra-constructs": "workspace:*",
     "@repo/shared-ci": "workspace:*",
+    "@repo/shared-common": "workspace:*",
     "@repo/shared-release": "workspace:*",
     "@repo/shared-viewer-request": "workspace:*",
     "aws-cdk-lib": "2.278.0",

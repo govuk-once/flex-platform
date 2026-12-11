@@ -1,4 +1,4 @@
-import { bundleKey } from "@repo/shared-release";
+import { bundleKey } from "@repo/shared-common";
 
 import { uploadOf } from "../bundle.ts";
 import {

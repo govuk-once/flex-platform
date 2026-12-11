@@ -10,6 +10,7 @@ import {
   type JwtRejectionReason,
   type OnKeysFetched,
 } from "@repo/jwt-verifier";
+import { isCommit, isGithubId } from "@repo/shared-common";
 import type { Fetcher } from "aws-jwt-verify/https";
 import type { JwtPayload } from "aws-jwt-verify/jwt-model";
 
@@ -42,11 +43,6 @@ export type VerifyToken = (
 
 // A job's token is a few kilobytes at most, and the CloudFront Function lets no longer one through.
 const MAX_TOKEN_LENGTH = 8192;
-
-const ID = /^\d{1,20}$/;
-
-// A commit's SHA-1 or SHA-256, in hex.
-const COMMIT = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
 
 // `fetcher` replaces the network in tests.
 export function createTokenVerifier(
@@ -92,10 +88,10 @@ function pipelineOf(payload: JwtPayload): Pipeline | TokenRejection {
     ownerId: repository_owner_id,
     environment: typeof environment === "string" ? environment : undefined,
     runId: isId(run_id) ? run_id : undefined,
-    commit: typeof sha === "string" && COMMIT.test(sha) ? sha : undefined,
+    commit: typeof sha === "string" && isCommit(sha) ? sha : undefined,
   };
 }
 
 function isId(value: unknown): value is string {
-  return typeof value === "string" && ID.test(value);
+  return typeof value === "string" && isGithubId(value);
 }

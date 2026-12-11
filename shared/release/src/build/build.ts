@@ -1,5 +1,6 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { buildLambdaFunction } from "@repo/lambda-function/build";
+import { isBucketName, isRegion, isTableName } from "@repo/shared-common";
 
 import type { DeadLetterConfig } from "../dead-letter/types.ts";
 import type { ReleaseConfig, ReleaseTarget } from "../worker/types.ts";
@@ -22,7 +23,7 @@ export function buildReleaseWorker(config: ReleaseConfig): string {
 }
 
 export function buildDeadLetterWorker(config: DeadLetterConfig): string {
-  if (!REGION.test(config.region) || !TABLE_NAME.test(config.table)) {
+  if (!isRegion(config.region) || !isTableName(config.table)) {
     throw new Error(
       `The dead-letter worker's table, ${JSON.stringify(config.table)} in ${JSON.stringify(config.region)}, is not a table's name and a region`,
     );
@@ -33,14 +34,7 @@ export function buildDeadLetterWorker(config: DeadLetterConfig): string {
   });
 }
 
-const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
-
-const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
-
 const ROLE_ARN = /^arn:aws:iam::\d{12}:role\/[A-Za-z0-9+=,.@_-]{1,64}$/;
-
-// What DynamoDB takes as a table's name.
-const TABLE_NAME = /^[A-Za-z0-9_.-]{3,255}$/;
 
 // What Lambda takes as a function's name: its own, not an ARN.
 const FUNCTION_NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -50,12 +44,12 @@ const PATH = /^(?:\/[A-Za-z0-9._-]+)+$/;
 
 // What a release names comes from config, so a bad entry fails the build rather than a release.
 function checkConfig(config: ReleaseConfig): void {
-  if (!BUCKET.test(config.bucket) || !REGION.test(config.region)) {
+  if (!isBucketName(config.bucket) || !isRegion(config.region)) {
     throw new Error(
       `The release worker's bucket, ${JSON.stringify(config.bucket)} in ${JSON.stringify(config.region)}, is not a bucket's name and a region`,
     );
   }
-  if (!TABLE_NAME.test(config.table)) {
+  if (!isTableName(config.table)) {
     throw new Error(
       `The release worker's table, ${JSON.stringify(config.table)}, is not a table's name`,
     );
