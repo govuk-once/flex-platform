@@ -21,6 +21,7 @@
     "@repo/gateway-config": "workspace:*",
     "@repo/gateway-core": "workspace:*",
     "@repo/gateway-mock": "workspace:*",
+    "@repo/gateway-schema": "workspace:*",
     "@repo/utils": "workspace:*",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",

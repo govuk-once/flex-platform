@@ -1,12 +1,9 @@
 import type { JSONSchema } from "@repo/gateway-core";
-import ajvModule from "ajv/dist/2020.js";
-import addFormatsModule from "ajv-formats";
 
-const Ajv2020 = ajvModule.default;
-const addFormats = addFormatsModule.default;
+import { type SchemaAjv, schemaAjv } from "./schema-ajv.ts";
 
-// Whether a schema admits a value, worked out by the library, dialect and formats the generated
-// validators are worked out by. A second reading of what a schema means is a second answer, and
+// Whether a schema admits a value, worked out by the Ajv the generated validators are worked out
+// by, which `schemaAjv` builds for both. A second reading of what a schema means is a second answer, and
 // the one that decides what an upstream takes is not this repository's: `{ "type": "integer",
 // "allOf": [{ "minimum": 10 }] }`, a `$ref` with keywords beside it, `false`, a list of types,
 // `const` and `enum` together, and the length of a string counted in code points are each a rule
@@ -23,21 +20,16 @@ const addFormats = addFormatsModule.default;
 // terminal by default, and what it would say carries an upstream's own words: a format named in
 // the document reaches the line as it was written. Those are collected and answered with, so
 // they leave through the one boundary that makes text safe to print.
-function reader(said: string[]): InstanceType<typeof Ajv2020> {
+function reader(said: string[]): SchemaAjv {
   const record = (...parts: unknown[]): void => {
     said.push(parts.map(String).join(" "));
   };
-  const ajv = new Ajv2020({
+  return schemaAjv({
     strict: false,
     strictNumbers: true,
     allErrors: true,
-    // What the generated validators read, so this reads the same object they would: a field is
-    // one the value holds, never one it inherits from `Object.prototype`.
-    ownProperties: true,
     logger: { log: record, warn: record, error: record },
   });
-  addFormats(ajv, { mode: "full" });
-  return ajv;
 }
 
 // What a schema makes of a value. Refused and unchecked are kept apart because the two questions
