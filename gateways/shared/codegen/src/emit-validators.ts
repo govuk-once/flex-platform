@@ -1,16 +1,14 @@
 import type { GatewaySchemas, JSONSchema } from "@repo/gateway-core";
+import { schemaAjv } from "@repo/gateway-schema";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 import type { ValidateFunction } from "ajv";
 import ajvModule from "ajv/dist/2020.js";
 import standaloneModule from "ajv/dist/standalone/index.js";
-import addFormatsModule from "ajv-formats";
 import esbuild from "esbuild";
 
 import { VALIDATORS_MODULE } from "./layout.ts";
 import { assertIdentifier, formatSource, writeGenerated } from "./output.ts";
 
-const Ajv2020 = ajvModule.default;
-const addFormats = addFormatsModule.default;
 const standaloneCode = standaloneModule.default;
 
 // Resolved during bundling, never left in the emitted output.
@@ -57,7 +55,9 @@ const outcomeId = (operation: string, outcome: string): string =>
 const metaId = (name: string): string => `meta_${name}`;
 
 export function compileValidators(schemas: GatewaySchemas): CompiledValidators {
-  const ajv = new Ajv2020({
+  // The dialect, the formats and reading own properties alone are `schemaAjv`'s, which every
+  // reader of a schema shares.
+  const ajv = schemaAjv({
     code: {
       source: true,
       esm: true,
@@ -70,18 +70,8 @@ export function compileValidators(schemas: GatewaySchemas): CompiledValidators {
     // requiring the elements it names, would fail generation. Both describe an array the
     // validators and the call contract handle, so only this check is off.
     strictTuples: false,
-    // A field is a field the object has, not one it inherits. Every object a validator sees came
-    // from `JSON.parse`, which builds objects on `Object.prototype`, so left off this reads
-    // `constructor`, `toString` and the rest off the prototype: `{}` satisfies a required
-    // `constructor`, and `{}` fails an optional one typed as a string, since the inherited
-    // function is what gets validated. Refusing `__proto__` in a version does not reach this:
-    // the names are the prototype's own and no schema has to mention them for a caller to be
-    // held to what they hold.
-    ownProperties: true,
     allErrors: false,
   });
-
-  addFormats(ajv, { mode: "full" });
 
   const registered: { $id: string; context: string }[] = [];
 

@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { checkValue } from "@repo/gateway-codegen";
 import type { DeriveSchemas } from "@repo/gateway-config";
 import type { JSONSchema, OperationSchemas } from "@repo/gateway-core";
+import { checkValue, subschemasIn } from "@repo/gateway-schema";
 import { asStringList } from "@repo/utils/as-string-list";
 import { isRecord } from "@repo/utils/is-record";
 import { sortedNames } from "@repo/utils/sorted-names";
@@ -16,12 +16,7 @@ import { PAYLOAD_FIELD } from "../types.ts";
 import type { ParsedUpstream } from "../upstream.ts";
 import { parseUpstream } from "../upstream.ts";
 import type { Conversion, Side } from "./convert.ts";
-import {
-  convertSchema,
-  eachSubschema,
-  mapSubschemas,
-  setKey,
-} from "./convert.ts";
+import { convertSchema, mapSubschemas, setKey } from "./convert.ts";
 import type { OpenApiDocument } from "./document.ts";
 import { loadDocument, OpenApiDeriveError, resolved } from "./document.ts";
 import type { Fit } from "./match.ts";
@@ -1147,9 +1142,9 @@ function definitionsFor(
 function refsIn(schema: unknown, found = new Set<string>()): Set<string> {
   if (!isRecord(schema)) return found;
   if (typeof schema.$ref === "string") found.add(schema.$ref);
-  eachSubschema(schema, (held) => {
-    refsIn(held, found);
-  });
+  for (const [key, held] of Object.entries(schema)) {
+    for (const inner of subschemasIn(key, held)) refsIn(inner, found);
+  }
   return found;
 }
 

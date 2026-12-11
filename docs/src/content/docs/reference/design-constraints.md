@@ -78,7 +78,8 @@ for an integration does not mean that integration is implemented.
    - A validator reads only the fields an object holds itself, never inherited ones, for the same
      reason. Every value it sees came from `JSON.parse`, so `Object.prototype` is behind it.
      Otherwise the prototype would answer for a schema that names `constructor`, `toString` or any
-     other prototype member. Ask Ajv for own properties explicitly wherever a schema is read.
+     other prototype member. Build every Ajv that reads a schema with `schemaAjv`, in
+     `@repo/gateway-schema`, which asks for own properties and leaves no reader to forget it.
    - Refusing `__proto__` doesn't cover this. These names belong to the prototype itself, so a
      caller could be held to the values they hold without any schema mentioning them.
 

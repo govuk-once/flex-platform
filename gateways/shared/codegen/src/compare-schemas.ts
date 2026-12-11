@@ -1,21 +1,22 @@
 import { isDeepStrictEqual } from "node:util";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
-import { asStringList } from "@repo/utils/as-string-list";
-import { isRecord } from "@repo/utils/is-record";
-import { ownValue } from "@repo/utils/own-value";
-import { sortedEntries } from "@repo/utils/sorted-entries";
-import { sortedNames } from "@repo/utils/sorted-names";
-import { stringsIn } from "@repo/utils/strings-in";
-
-import { ProblemsError } from "./problems-error.ts";
 import {
   COMPOSITION,
   CONTAINS_BOUNDS,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
-} from "./schema-keywords.ts";
+  subschemasIn,
+} from "@repo/gateway-schema";
+import { asStringList } from "@repo/utils/as-string-list";
+import { isRecord } from "@repo/utils/is-record";
+import { ownValue } from "@repo/utils/own-value";
+import { ProblemsError } from "@repo/utils/problems-error";
+import { sortedEntries } from "@repo/utils/sorted-entries";
+import { sortedNames } from "@repo/utils/sorted-names";
+import { stringsIn } from "@repo/utils/strings-in";
+
 import type { SchemaVersion } from "./schema-store.ts";
 
 // Whether one version of a gateway's schemas can follow another without breaking a caller written
@@ -1004,13 +1005,6 @@ function eachReference(
       eachReference(schema, at, visit);
     }
   }
-}
-
-// The schemas one keyword holds, however it holds them.
-function subschemasIn(key: string, held: unknown): readonly unknown[] {
-  if (SUBSCHEMA_MAPS.has(key) && isRecord(held)) return Object.values(held);
-  if (SUBSCHEMA_LISTS.has(key) && Array.isArray(held)) return held;
-  return SUBSCHEMAS.has(key) ? [held] : [];
 }
 
 // Which side of a call each definition of one version is used on. A definition reached only

@@ -13,6 +13,7 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { isCamelCase } from "@repo/utils/is-camel-case";
 import { isRecord } from "@repo/utils/is-record";
+import { ProblemsError } from "@repo/utils/problems-error";
 import { ZodObject, ZodType } from "zod";
 
 import { NULL_BODY_STATUS_CODES, RESPONSE_STATUS_CODES } from "./http.ts";
@@ -363,18 +364,12 @@ function keyList(keys: readonly string[]): string {
   return keys.map((key) => JSON.stringify(key)).join(", ");
 }
 
-export class DomainConfigError extends Error {
-  readonly problems: readonly string[];
-
+export class DomainConfigError extends ProblemsError {
   constructor(problems: readonly string[]) {
-    super(
-      [
-        "The domain's configuration is not valid:",
-        ...problems.map((problem) => `  - ${problem}`),
-      ].join("\n"),
-    );
+    super("The domain's configuration is not valid:", problems);
+    // Named here, not from the class, which a bundler may rename: `flex build` knows the error by
+    // this name.
     this.name = "DomainConfigError";
-    this.problems = problems;
   }
 }
 

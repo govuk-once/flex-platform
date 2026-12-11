@@ -3,7 +3,6 @@ import { assert, describe, expect, it } from "vitest";
 import {
   type Conversion,
   convertSchema,
-  eachSubschema,
   mapSubschemas,
   type Side,
 } from "./convert.ts";
@@ -562,8 +561,9 @@ describe("convertSchema, for an outcome", () => {
 describe("the positions a schema holds a schema in", () => {
   const held = (schema: Record<string, unknown>): Record<string, string> => {
     const found: Record<string, string> = {};
-    eachSubschema(schema, (inner, at) => {
+    mapSubschemas(schema, (inner, at) => {
       found[at] = JSON.stringify(inner);
+      return inner;
     });
     return found;
   };

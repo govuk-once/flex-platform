@@ -142,3 +142,8 @@ The validators read only the fields an object holds, never fields it inherits. E
 validator sees was parsed from JSON, so it inherits from `Object.prototype`. Without this rule, the
 prototype would answer a schema naming `constructor` or `toString`. An empty object would then
 satisfy a requirement for such a field.
+
+Codegen builds its Ajv with `schemaAjv`, from `@repo/gateway-schema`. A driver's deriving asks what
+an upstream's schema makes of a value with `checkValue`, from the same package, which builds its
+Ajv the same way. So both read a schema with one dialect, the same formats and an object's own
+fields. A test holds codegen's `ajv` and `ajv-formats` to the versions that package uses.
