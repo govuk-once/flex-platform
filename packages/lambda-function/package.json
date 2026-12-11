@@ -22,7 +22,7 @@
     "@repo/eslint-config": "workspace:*",
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "vitest": "5.1.2"
   }
 }

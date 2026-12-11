@@ -13,12 +13,12 @@
   },
   "dependencies": {
     "@eslint/js": "10.0.1",
-    "eslint-config-prettier": "10.1.8",
+    "eslint-config-prettier": "10.1.9",
     "eslint-plugin-prettier": "5.5.7",
     "eslint-plugin-simple-import-sort": "14.0.0",
     "eslint-plugin-sonarjs": "4.2.3",
     "eslint-plugin-unicorn": "80.0.0",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript-eslint": "8.74.0"
   },
   "peerDependencies": {
@@ -27,7 +27,7 @@
   "devDependencies": {
     "@repo/tsconfig": "workspace:*",
     "@types/node": "26.6.6",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "vitest": "5.1.2"
   }
 }

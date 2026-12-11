@@ -14,15 +14,15 @@
     "@astrojs/starlight": "0.43.2",
     "@dagrejs/dagre": "3.1.4",
     "@repo/utils": "workspace:*",
-    "astro": "7.4.13",
-    "sharp": "0.35.5",
+    "astro": "7.4.14",
+    "sharp": "0.35.6",
     "starlight-links-validator": "0.27.1"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@repo/eslint-config": "workspace:*",
-    "eslint": "10.15.0",
-    "eslint-plugin-astro": "3.2.2",
+    "eslint": "10.16.0",
+    "eslint-plugin-astro": "3.2.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0"
   }
