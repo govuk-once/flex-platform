@@ -127,6 +127,32 @@ Lambda sets. Its gateway's stack sets them from config. See
 | `FLEX_SCHEDULE_TARGET` | Yes | The schedule's own address, handed to its script as `target`. It may be the same address as the gateway's upstream. The handler never reads `FLEX_UPSTREAM_TARGET` |
 | `FLEX_UPSTREAM_SECRET_ARN` | Only where the entry grants access to the secret | The gateway's secret, the same one the gateway reads. It must be in the function's region. Without access, the handler doesn't read it |
 
+## The mock
+
+In an environment whose config has `testing`, which has test users, each gateway's stack also
+holds the gateway's [mock](/flex-platform/gateways/fixtures/): the gateway's own runtime, answering
+from its fixtures. Anywhere else, the stack holds no part of the mock.
+
+| Setting | Value |
+|---|---|
+| Name | `gateway-<environment>-<id>-mock`, invoked through its alias, `live` |
+| Code | `.gen/mock/bundle.mjs`, alone |
+| Logs | `/flex/gateway/<environment>/<id>/mock`, a `PlatformLogGroup` in the stack |
+| Subnets and security group | The `isolated` placement's, whatever the gateway's own |
+| Variables | `FLEX_CALLER_TOKEN_KEYS_TABLE`, `FLEX_CALLER_TOKEN_KEYS_ENDPOINT`, `FLEX_CALLER_TOKEN_AUDIENCE` |
+
+Everything else is as for [the gateway's function](#the-lambda-function). The mock reads no secret
+and reaches no upstream, so it is given neither a secret nor a target, and it runs isolated. It
+verifies the caller token as the gateway does.
+
+Its role, `gateway-<environment>-<id>-mock-execution`, may write to its own log group, create and
+remove the function's network interfaces as the gateway's role does, and scan the edge's public
+keys. Nothing else. The role's name has the pattern the public keys table's policy names, so the
+table lets it read.
+
+Its name has the prefix every domain in the environment may invoke, through a `live` alias, so a
+domain invokes it with no grant of its own.
+
 ## A domain's function
 
 The platform sets one variable on a domain's function. Lambda sets the others that the platform's

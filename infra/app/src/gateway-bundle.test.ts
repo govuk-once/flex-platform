@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readScheduleBundles } from "./gateway-bundle.ts";
+import { gatewayBundles, readScheduleBundles } from "./gateway-bundle.ts";
 
 let dir: string;
 
@@ -28,6 +28,17 @@ const ROTATE = {
 async function manifest(value: unknown): Promise<void> {
   await writeFile(path.join(dir, "manifest.json"), JSON.stringify(value));
 }
+
+describe("gatewayBundles", () => {
+  it("gives the gateway's bundle and its mock's, each from its own directory of the package's output", () => {
+    const { gateway, mock } = gatewayBundles("udp");
+    const generated = path.dirname(path.dirname(gateway));
+
+    expect(path.basename(generated)).toBe(".gen");
+    expect(gateway).toBe(path.join(generated, "runtime", "bundle.mjs"));
+    expect(mock).toBe(path.join(generated, "mock", "bundle.mjs"));
+  });
+});
 
 describe("readScheduleBundles", () => {
   it("gives each schedule in the manifest, with its bundle beside it", async () => {

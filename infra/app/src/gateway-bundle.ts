@@ -22,9 +22,19 @@ function gatewayPackage(gatewayId: string): string {
   }
 }
 
-/** The bundle codegen writes for a gateway, in its package. */
-export function gatewayBundle(gatewayId: string): string {
-  return join(gatewayPackage(gatewayId), ".gen", "runtime", "bundle.mjs");
+/** The bundles codegen writes for a gateway: its own, and its mock's. */
+export interface GatewayBundles {
+  readonly gateway: string;
+  readonly mock: string;
+}
+
+/** The bundles codegen writes for a gateway, in its package. */
+export function gatewayBundles(gatewayId: string): GatewayBundles {
+  const generated = join(gatewayPackage(gatewayId), ".gen");
+  return {
+    gateway: join(generated, "runtime", "bundle.mjs"),
+    mock: join(generated, "mock", "bundle.mjs"),
+  };
 }
 
 /** One of a gateway's schedules, as codegen wrote it in the manifest, and its bundle. */

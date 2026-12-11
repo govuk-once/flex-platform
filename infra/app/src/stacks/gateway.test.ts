@@ -1,6 +1,6 @@
 import { cdkApp } from "@repo/infra-constructs";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FIXTURE_STAGES,
@@ -8,24 +8,28 @@ import {
   synthesizedStage,
   UDP,
 } from "../../test/helpers.ts";
-import type { GatewayConfig } from "../config/types.ts";
-import { gatewayBundle, type ScheduleBundle } from "../gateway-bundle.ts";
+import type { EnvironmentConfig, GatewayConfig } from "../config/types.ts";
+import { gatewayBundles, type ScheduleBundle } from "../gateway-bundle.ts";
 import { GatewayStack, gatewayStackName } from "./gateway.ts";
 import { networkStackName } from "./network.ts";
 
 const PROD = FIXTURE_STAGES[2];
-const [DEV] = PROD.environments;
+// dev has test users and mock gateways; staging has neither.
+const [DEV, STAGING] = PROD.environments;
 const [MAIN] = DEV.domainAccounts;
 
 function build(
   gateway: GatewayConfig = UDP,
   schedules: readonly ScheduleBundle[] = [],
+  environment: EnvironmentConfig = DEV,
 ) {
+  const [domainAccount] = environment.domainAccounts;
+  assert(domainAccount);
   const stack = new GatewayStack(cdkApp(), {
-    environment: DEV,
-    domainAccount: MAIN,
+    environment,
+    domainAccount,
     gateway,
-    bundle: gatewayBundle("udp"),
+    bundles: gatewayBundles("udp"),
     schedules,
   });
   return { stack };
@@ -41,7 +45,7 @@ function schedule(fields: Partial<ScheduleBundle> = {}): ScheduleBundle {
     timeoutSeconds: 60,
     secret: "read-write",
     daily: true,
-    bundle: gatewayBundle("udp"),
+    bundle: gatewayBundles("udp").gateway,
     ...fields,
   };
 }
@@ -50,6 +54,24 @@ const SCHEDULED: GatewayConfig = {
   ...OWN_SECRET_GATEWAY,
   schedules: { rotate: { target: "https://api.udp.example/thirdparty" } },
 };
+
+type FunctionResource = {
+  Properties: {
+    Code: { S3Key: unknown };
+    Environment: { Variables: Record<string, unknown> };
+  };
+};
+
+// A function in the stack, by its name.
+function namedFunction(template: Template, name: string): FunctionResource {
+  const [fn] = Object.values(
+    template.findResources("AWS::Lambda::Function", {
+      Properties: { FunctionName: name },
+    }),
+  ) as FunctionResource[];
+  assert(fn, `No function named ${name}`);
+  return fn;
+}
 
 // The value of the SSM parameter a CloudFormation parameter reads, by the parameter's name.
 function ssmParameter(template: Template, name: string): string {
@@ -256,14 +278,8 @@ describe("GatewayStack", () => {
 
   it("sets no target where the driver takes it from the secret", () => {
     const template = Template.fromStack(build().stack);
-    const [fn] = Object.values(
-      template.findResources("AWS::Lambda::Function"),
-    ) as {
-      Properties: { Environment: { Variables: Record<string, unknown> } };
-    }[];
-    expect(
-      Object.keys(fn?.Properties.Environment.Variables ?? {}).sort(),
-    ).toEqual([
+    const fn = namedFunction(template, "gateway-dev-udp");
+    expect(Object.keys(fn.Properties.Environment.Variables).sort()).toEqual([
       "FLEX_CALLER_TOKEN_AUDIENCE",
       "FLEX_CALLER_TOKEN_KEYS_ENDPOINT",
       "FLEX_CALLER_TOKEN_KEYS_TABLE",
@@ -447,6 +463,129 @@ describe("GatewayStack", () => {
       expect(() =>
         build(upstream, [schedule({ secret: "read" })]),
       ).not.toThrow();
+    });
+  });
+
+  describe("its mock", () => {
+    it("runs the mock's bundle beside the gateway, invoked through its own live alias", () => {
+      const template = Template.fromStack(build().stack);
+
+      template.hasResourceProperties("AWS::Lambda::Function", {
+        FunctionName: "gateway-dev-udp-mock",
+        Handler: "bundle.handler",
+        Role: {
+          "Fn::GetAtt": [Match.stringLikeRegexp("^MockRole"), "Arn"],
+        },
+        LoggingConfig: {
+          LogGroup: { Ref: Match.stringLikeRegexp("^MockLogsLogGroup") },
+        },
+      });
+      template.hasResourceProperties("AWS::Logs::LogGroup", {
+        LogGroupName: "/flex/gateway/dev/udp/mock",
+      });
+      template.hasResourceProperties("AWS::IAM::Role", {
+        RoleName: "gateway-dev-udp-mock-execution",
+      });
+      template.hasResourceProperties("AWS::Lambda::Alias", {
+        Name: "live",
+        FunctionName: { Ref: Match.stringLikeRegexp("^MockFunction") },
+      });
+    });
+
+    it("deploys code of its own, not the gateway's", () => {
+      const template = Template.fromStack(build().stack);
+      const gateway = namedFunction(template, "gateway-dev-udp");
+      const mock = namedFunction(template, "gateway-dev-udp-mock");
+
+      expect(mock.Properties.Code.S3Key).toEqual(expect.any(String));
+      expect(mock.Properties.Code.S3Key).not.toEqual(
+        gateway.Properties.Code.S3Key,
+      );
+    });
+
+    it("runs isolated, whatever the gateway's placement", () => {
+      // UDP's own placement is private.
+      const template = Template.fromStack(build().stack);
+      template.hasResourceProperties("AWS::Lambda::Function", {
+        FunctionName: "gateway-dev-udp-mock",
+        VpcConfig: {
+          SubnetIds: {
+            Ref: ssmParameter(
+              template,
+              "/flex/network/dev/isolated-subnet-ids",
+            ),
+          },
+          SecurityGroupIds: [
+            {
+              Ref: ssmParameter(
+                template,
+                "/flex/network/dev/security-group/isolated-gateway",
+              ),
+            },
+          ],
+        },
+      });
+    });
+
+    it("is given what verifies the caller token, and no secret or upstream", () => {
+      const template = Template.fromStack(build().stack);
+      const mock = namedFunction(template, "gateway-dev-udp-mock");
+      expect(Object.keys(mock.Properties.Environment.Variables).sort()).toEqual(
+        [
+          "FLEX_CALLER_TOKEN_AUDIENCE",
+          "FLEX_CALLER_TOKEN_KEYS_ENDPOINT",
+          "FLEX_CALLER_TOKEN_KEYS_TABLE",
+        ],
+      );
+
+      const [role] = Object.values(
+        template.findResources("AWS::IAM::Role", {
+          Properties: { RoleName: "gateway-dev-udp-mock-execution" },
+        }),
+      ) as {
+        Properties: {
+          Policies: { PolicyDocument: { Statement: { Action: unknown }[] } }[];
+        };
+      }[];
+      assert(role);
+      const actions = role.Properties.Policies.flatMap(
+        ({ PolicyDocument }) => PolicyDocument.Statement,
+      ).flatMap(({ Action }) => Action);
+      expect(actions).toContain("dynamodb:Scan");
+      expect(
+        actions.filter(
+          (action) =>
+            typeof action === "string" &&
+            /^(secretsmanager|sts|kms:Decrypt|execute-api)/.test(action),
+        ),
+      ).toEqual([]);
+    });
+
+    it("isn't in the stack where the environment has no mock gateways", () => {
+      expect(STAGING.testing).toBeNull();
+      const template = Template.fromStack(build(UDP, [], STAGING).stack);
+
+      template.hasResourceProperties("AWS::Lambda::Function", {
+        FunctionName: "gateway-staging-udp",
+      });
+      expect(
+        Object.keys(template.findResources("AWS::Lambda::Function")),
+      ).toHaveLength(1);
+      expect(
+        Object.keys(
+          template.findResources("AWS::Logs::LogGroup", {
+            Properties: { LogGroupName: "/flex/gateway/staging/udp/mock" },
+          }),
+        ),
+      ).toEqual([]);
+      expect(
+        Object.keys(
+          template.findResources("AWS::IAM::Role", {
+            Properties: { RoleName: "gateway-staging-udp-mock-execution" },
+          }),
+        ),
+      ).toEqual([]);
+      template.resourceCountIs("AWS::Lambda::Alias", 1);
     });
   });
 });

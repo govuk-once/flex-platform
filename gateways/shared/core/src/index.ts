@@ -28,6 +28,7 @@ export {
   GATEWAY_FUNCTION_ALIAS,
   gatewayFunctionName,
   gatewayFunctionPrefix,
+  gatewayMockFunctionName,
   SCHEDULE_NAME,
   SCHEDULE_NAME_LENGTH,
 } from "./names.ts";

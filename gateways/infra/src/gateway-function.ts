@@ -61,10 +61,10 @@ export interface GatewayFunctionProps {
 }
 
 /**
- * A gateway's function, the role it runs as, and its log group. The stack owns the function's code,
- * its version and the alias every client invokes, so a gateway is only ever released by deploying
- * its stack. The alias moves to a version only once the version exists, so no call meets new code
- * with old configuration.
+ * A gateway's function, the role it runs as, and its log group, or a gateway's mock's. The stack
+ * owns the function's code, its version and the alias every client invokes, so a gateway is only
+ * ever released by deploying its stack. The alias moves to a version only once the version exists,
+ * so no call meets new code with old configuration.
  *
  * The role may write only to its own log group, and the function runs in its placement's subnets
  * and security group, which the network writes to SSM.

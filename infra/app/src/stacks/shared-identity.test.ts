@@ -69,11 +69,11 @@ describe("SharedIdentityStack", () => {
 
     expect(template.toJSON().Outputs).toEqual({
       TestUsersIssuer: {
-        Description: "The issuer a Frontdoor's testUserIssuer takes",
+        Description: "The issuer an environment's testing.userIssuer takes",
         Value: { "Fn::GetAtt": [pool, "ProviderURL"] },
       },
       TestUsersClientId: {
-        Description: "The client ID a Frontdoor's testUserIssuer takes",
+        Description: "The client ID an environment's testing.userIssuer takes",
         Value: { Ref: client },
       },
     });

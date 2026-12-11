@@ -150,14 +150,30 @@ export interface FrontdoorConfig {
   readonly account: string;
   /** The edge answers at this zone's apex. */
   readonly zone: ZoneConfig;
-  /** The user pools and app clients whose tokens the edge lets through. Never a test user pool. */
-  readonly issuers: readonly TrustedIssuer[];
   /**
-   * The stage's test user pool and its client, whose users the edge lets through too, or `null`.
-   * The pool is in the stage's shared account, and Cognito generates both IDs, so it can be named
-   * only once it exists. Never set where real users reach the environment.
+   * The user pools and app clients whose tokens the edge lets through. Never a test user pool: an
+   * environment trusts one only through its `testing`.
    */
-  readonly testUserIssuer: TrustedIssuer | null;
+  readonly issuers: readonly TrustedIssuer[];
+}
+
+/**
+ * What an environment has for testing it from outside the platform. Test users and mock gateways
+ * come as a set: the mocks are there for test users.
+ */
+export interface TestingConfig {
+  /**
+   * The stage's test user pool and its client, whose users the edge lets through too. The pool is
+   * in the stage's shared account, and Cognito generates both IDs, so it can be named only once it
+   * exists.
+   */
+  readonly userIssuer: TrustedIssuer;
+  /**
+   * Every gateway in the environment gets a mock beside it. Always `true`: an environment with
+   * test users has mock gateways, and one without has neither. It is written out so that config
+   * says the mocks are deployed, rather than leaving it to be inferred from `testing`.
+   */
+  readonly mockGateways: true;
 }
 
 export interface EnvironmentConfig {
@@ -165,6 +181,8 @@ export interface EnvironmentConfig {
   readonly release: ReleaseConfig;
   readonly domainAccounts: readonly DomainAccountConfig[];
   readonly frontdoor: FrontdoorConfig;
+  /** Test users and mock gateways, or `null`. Never set where real users reach the environment. */
+  readonly testing: TestingConfig | null;
 }
 
 export interface StageConfig {

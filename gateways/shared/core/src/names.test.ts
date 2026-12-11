@@ -5,6 +5,7 @@ import {
   assertScheduleName,
   gatewayFunctionName,
   gatewayFunctionPrefix,
+  gatewayMockFunctionName,
 } from "./names.ts";
 
 const INVALID_NAMES = [
@@ -28,14 +29,15 @@ describe("gatewayFunctionName", () => {
     );
   });
 
-  it("accepts a name up to Lambda's limit", () => {
-    const name = gatewayFunctionName("e".repeat(23), "g".repeat(32));
-    expect(name).toHaveLength(64);
+  it("accepts a name whose mock's is up to Lambda's limit", () => {
+    const name = gatewayFunctionName("e".repeat(18), "g".repeat(32));
+    expect(name).toHaveLength(59);
   });
 
-  it("refuses a name beyond Lambda's limit", () => {
-    expect(() => gatewayFunctionName("e".repeat(24), "g".repeat(32))).toThrow(
-      /longer than Lambda's 64 characters/,
+  // The mock's name is five characters longer, so the gateway's own may not use them.
+  it("refuses a name whose mock's is beyond Lambda's limit", () => {
+    expect(() => gatewayFunctionName("e".repeat(19), "g".repeat(32))).toThrow(
+      /mock's, is longer than Lambda's 64 characters/,
     );
   });
 
@@ -49,6 +51,20 @@ describe("gatewayFunctionName", () => {
     expect(() => gatewayFunctionName(environment, "udp")).toThrow(
       /The environment .* must be/,
     );
+  });
+});
+
+describe("gatewayMockFunctionName", () => {
+  it("names the mock beside the gateway, under the same prefix", () => {
+    expect(gatewayMockFunctionName("production", "udp")).toBe(
+      "gateway-production-udp-mock",
+    );
+  });
+
+  it("is up to Lambda's limit wherever the gateway's name is valid", () => {
+    expect(
+      gatewayMockFunctionName("e".repeat(18), "g".repeat(32)),
+    ).toHaveLength(64);
   });
 });
 
@@ -77,6 +93,14 @@ describe("assertGatewayId", () => {
 
   it.each(INVALID_NAMES)("refuses %j", (id) => {
     expect(() => assertGatewayId(id)).toThrow(/The gateway id .* must be/);
+  });
+
+  it("refuses an id that would name another gateway's mock", () => {
+    expect(() => assertGatewayId("udp-mock")).toThrow(
+      'The gateway id "udp-mock" ends in "-mock", which would name another gateway\'s mock.',
+    );
+    expect(() => assertGatewayId("mock")).not.toThrow();
+    expect(() => assertGatewayId("udp-mocks")).not.toThrow();
   });
 });
 
