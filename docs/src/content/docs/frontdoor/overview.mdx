@@ -145,7 +145,8 @@ its stack is deleted.
 
 The Frontdoor's functions write their lines in the platform's
 [telemetry layout](/flex-platform/reference/telemetry/). A request's lines are found by its
-`traceId` in the CloudFront Function's group and Lambda@Edge's.
+`traceId` in the CloudFront Function's group and Lambda@Edge's, and in the access logs as
+`viewer-request-log-data`.
 
 Each copy of Lambda@Edge writes in the region it ran in, to the group the function names. That
 group exists only in eu-west-2, in a stack of its own,

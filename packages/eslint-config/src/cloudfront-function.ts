@@ -38,12 +38,14 @@ const MISSING_PROPERTIES = [
 ];
 
 // The rules for code that runs in the CloudFront Functions runtime. It may import its own modules,
-// the runtime's crypto, and the packages named in `allowedImports`, which are bundled into it.
+// the runtime's `cloudfront` and `crypto`, and the packages named in `allowedImports`, which are
+// bundled into it.
 export function cloudfrontFunction(
   allowedImports: readonly string[],
 ): Linter.Config {
   const allowed = [
     String.raw`\.{1,2}/`,
+    "cloudfront$",
     "crypto$",
     // A package by its name, or any module of it.
     ...allowedImports.map((name) => `${escapeRegExp(name)}(/|$)`),
@@ -78,14 +80,15 @@ export function cloudfrontFunction(
           message: "The runtime's console.log takes one argument. Concatenate.",
         },
       ],
-      // The runtime provides crypto and nothing else. Anything bundled counts against 10 KB.
+      // The runtime provides cloudfront and crypto, and nothing else. Anything bundled counts
+      // against 10 KB.
       "no-restricted-imports": [
         "error",
         {
           patterns: [
             {
               regex: `^(?!${allowed.join("|")})`,
-              message: `Code for the CloudFront Functions runtime may import only its own modules, the runtime's crypto and ${allowedImports.length === 0 ? "nothing else" : allowedImports.join(", ")}.`,
+              message: `Code for the CloudFront Functions runtime may import only its own modules, the runtime's cloudfront and crypto, and ${allowedImports.length === 0 ? "nothing else" : allowedImports.join(", ")}.`,
             },
           ],
         },

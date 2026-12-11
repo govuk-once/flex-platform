@@ -88,6 +88,7 @@ Lambda passes it, so no handler reads either from the environment.
 | [Key rotation](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), [JWKS](/flex-platform/frontdoor/sealing-keys/#when-it-has-no-key-to-give), [JWKS invalidation](/flex-platform/frontdoor/sealing-keys/#when-the-keys-change) | `lambdaRequestId`, `functionVersion` | None |
 | [Domain SDK](/flex-platform/domains/logging/#the-sdks-line) | `traceId`, `frontdoorRequestId`, `apiRequestId`, `lambdaRequestId`, `xrayTraceId`, `environment`, `domain`, `functionVersion`, `sdkVersion`, `route` | `durationMs` |
 | A [gateway](/flex-platform/frontdoor/caller-token/#verifying), for a call it verified | `frontdoorRequestId` | None |
+| CloudFront's access log, for the Frontdoor and the pipeline API | `frontdoorRequestId` as `x-edge-request-id`, and `traceId` as `viewer-request-log-data` | Its own `time-taken` |
 | The domain API's [access log](/flex-platform/domains/hosting/#what-a-domain-provides) | `apiRequestId`, `xrayTraceId`, and `environment` and `domain` as fixed text | Its own latency fields |
 
 The release workers, key rotation, JWKS and JWKS invalidation write no `traceId`: they don't run for
@@ -95,8 +96,7 @@ one request.
 
 A gateway logs `frontdoorRequestId` for each call made with the request's caller token, so it joins
 a domain's request to every gateway call the request made. `apiRequestId` joins a domain's request
-to its line in the access log, whether or not the API traces it with X-Ray. CloudFront's own access
-log holds `frontdoorRequestId` as `x-edge-request-id`.
+to its line in the access log, whether or not the API traces it with X-Ray.
 
 `functionVersion` joins a domain's line to the
 [release](/flex-platform/domains/release-pipeline/#what-a-release-does) that deployed it: the
@@ -125,9 +125,12 @@ aws logs filter-log-events --region <region> --log-group-name <log group> \
   --query 'events[].message' --output text
 ```
 
+CloudFront's access log isn't in this layout, so search it for the trace ID as text, with
+`--filter-pattern '"<trace ID>"'`.
+
 A gateway's lines and the domain API's access log hold no `traceId`. Take the domain's
 `frontdoorRequestId` or `apiRequestId` from its line, and filter on that name instead.
 
 Lambda@Edge's lines from copies that ran outside eu-west-2 are
-[dropped](/flex-platform/frontdoor/overview/#logs). The CloudFront Function's line covers each of
-those requests.
+[dropped](/flex-platform/frontdoor/overview/#logs). The CloudFront Function's line and the access
+log cover each of those requests.

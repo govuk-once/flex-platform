@@ -2,6 +2,7 @@ import type {
   CloudFrontRequest,
   CloudFrontResponse,
   ViewerRequestEvent,
+  ViewerRequestOptions,
 } from "@repo/cloudfront-function";
 import {
   badRequest,
@@ -31,14 +32,17 @@ const ALLOWED_METHODS = ["GET", "POST"];
 // path, and learns nothing about which paths exist.
 export function viewerRequest(
   event: ViewerRequestEvent,
-  config: ViewerRequestConfig,
-  nowSeconds: number,
+  options: ViewerRequestOptions<ViewerRequestConfig>,
 ): CloudFrontRequest | CloudFrontResponse {
   const request = event.request;
   const headers = request.headers;
 
   const frontdoorRequestId = event.context.requestId;
-  const traceId = traceIdFor(frontdoorRequestId, nowSeconds);
+  const traceId = traceIdFor(frontdoorRequestId, options.nowSeconds);
+
+  // Before any check, so the access log's record of every request holds its trace ID, refused or
+  // not.
+  options.writeAccessLog(traceId);
   // The token's header is the one x-flex- header a caller sends. It is checked below.
   removePlatformHeaders(headers, [CI_TOKEN_HEADER]);
   // The edge's ID for the request, which the caller reads and every later hop logs.
@@ -53,7 +57,7 @@ export function viewerRequest(
   const token = headers[CI_TOKEN_HEADER];
   const rejection = isRepeated(token)
     ? ({ event: "viewer_request_token_invalid", reason: "repeated" } as const)
-    : checkToken(token?.value, config, nowSeconds);
+    : checkToken(token?.value, options.config, options.nowSeconds);
   if (rejection) {
     logEvent(rejection.event, requestIds, rejection.reason);
     return unauthorized(traceId);

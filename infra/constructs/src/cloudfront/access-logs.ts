@@ -12,6 +12,47 @@ import type { Construct } from "constructs";
 
 import { PlatformLogGroup } from "../log-group.ts";
 
+// The fields a delivery that names none is given, in CloudFront's order. Naming any field replaces
+// them, so they are named in full.
+const ACCESS_LOGS_DEFAULT_FIELDS = [
+  "date",
+  "time",
+  "x-edge-location",
+  "sc-bytes",
+  "c-ip",
+  "cs-method",
+  "cs(Host)",
+  "cs-uri-stem",
+  "sc-status",
+  "cs(Referer)",
+  "cs(User-Agent)",
+  "cs-uri-query",
+  "cs(Cookie)",
+  "x-edge-result-type",
+  "x-edge-request-id",
+  "x-host-header",
+  "cs-protocol",
+  "cs-bytes",
+  "time-taken",
+  "x-forwarded-for",
+  "ssl-protocol",
+  "ssl-cipher",
+  "x-edge-response-result-type",
+  "cs-protocol-version",
+  "fle-status",
+  "fle-encrypted-fields",
+  "c-port",
+  "time-to-first-byte",
+  "x-edge-detailed-result-type",
+  "sc-content-type",
+  "sc-content-len",
+  "sc-range-start",
+  "sc-range-end",
+];
+
+// What a viewer request function writes with `cf.logCustomData()`: the trace ID.
+const ACCESS_LOGS_CUSTOM_FIELDS = ["viewer-request-log-data"];
+
 export interface AccessLogsProps {
   /**
    * The delivery's names: its source, its destination and the account's resource policy that
@@ -84,6 +125,7 @@ export function deliverAccessLogs(
   const delivery = new CfnDelivery(scope, "AccessLogDelivery", {
     deliverySourceName: source.name,
     deliveryDestinationArn: destination.attrArn,
+    recordFields: [...ACCESS_LOGS_DEFAULT_FIELDS, ...ACCESS_LOGS_CUSTOM_FIELDS],
   });
   delivery.addResourceDependency(source);
   delivery.addResourceDependency(policy);

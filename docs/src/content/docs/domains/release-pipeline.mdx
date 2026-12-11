@@ -50,8 +50,9 @@ code for each check they have in common, with the same ID,
 [log line](/flex-platform/frontdoor/cloudfront-function/#logs). It verifies no signature:
 [the API does that](#what-the-api-checks). In order, the function:
 
-1. **Gives the request its ID,** as `x-correlation-id`. It removes any trace context, and every
-   `x-flex-` header the caller sent except the token's.
+1. **Gives the request its ID,** as `x-correlation-id`, and writes it to the request's access log
+   record. It removes any trace context, and every `x-flex-` header the caller sent
+   except the token's.
 2. **Checks the method.** Only `GET` and `POST` pass. It answers anything else with a 405 and an
    `Allow` header.
 3. **Checks the token's shape,** before it looks at the path. It answers a failure with a 401. The
