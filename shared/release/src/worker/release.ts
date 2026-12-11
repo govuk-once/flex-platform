@@ -23,10 +23,10 @@
 
 import { bundleKey } from "@repo/shared-common";
 import { isScanStatus, SCAN_CLEAN, type ScanStatus } from "@repo/shared-common";
+import { releaseRequestedAt } from "@repo/shared-common";
+import type { ReleaseRequest } from "@repo/shared-common/release-request";
 import { compareBundleVersions } from "@repo/utils/compare-bundle-versions";
 
-import { releaseRequestedAt } from "../release-id.ts";
-import type { ReleaseRequest } from "../request.ts";
 import type { ReleaseTarget } from "./types.ts";
 
 /** The alias the domain's API invokes. */

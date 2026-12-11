@@ -1,8 +1,8 @@
 // What Lambda runs. Only the build bundles this module: it replaces RELEASE_CONFIG with a stage's
 // config.
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { createReleaseTable } from "@repo/shared-common/release-table";
 
-import { createReleaseTable } from "../table.ts";
 import { createReleaseAws, releaseClients } from "./aws.ts";
 import { createReleaseHandler } from "./handler.ts";
 import type { ReleaseConfig } from "./types.ts";

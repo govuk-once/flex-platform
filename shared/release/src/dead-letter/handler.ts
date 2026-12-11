@@ -1,6 +1,6 @@
 import type { InvocationContext } from "@repo/lambda-function";
+import type { ReleaseTable } from "@repo/shared-common/release-table";
 
-import type { ReleaseTable } from "../table.ts";
 import type { MessageLog } from "../worker/message.ts";
 import {
   askedFor,

@@ -21,7 +21,7 @@ import {
   type ReleaseKey,
   type ReleaseRequest,
   REQUEST_FIELDS,
-} from "./request.ts";
+} from "./release-request.ts";
 
 /**
  * Where a release is. `failed` will be tried again by the queue. `refused` never will be: nothing

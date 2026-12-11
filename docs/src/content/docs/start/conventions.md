@@ -19,6 +19,7 @@ change you are making.
   | `packages/release` | `@repo/release`, which releases the published packages |
   | `gateways/` | Gateway code. What gateways share is in `gateways/shared/` |
   | `frontdoor/` | Frontdoor code. What its functions share is in `frontdoor/shared/` |
+  | `shared/` | The shared account's code: the pipeline API, the release workers and the CloudFront Function in front of the API. What they share is in `shared/common/` |
   | `domains/` | The domain SDK, in `domains/sdk`, the GitHub action a domain's pipeline releases with, in `domains/release-action`, and the one it tests the deployed domain with, in `domains/test-action`. A domain's own code is in its team's repository |
   | A section's own `infra/`, such as `frontdoor/infra` | That section's CDK constructs. The shared account's are in `shared/infra` |
   | `infra/constructs` | Constructs every section uses |
@@ -38,8 +39,10 @@ change you are making.
   [what that runtime has](/flex-platform/frontdoor/cloudfront-function/#building-the-function).
   A function nothing in that runtime uses lives in `@repo/utils`.
 - A package that builds a function exports its build as `./build`, and what the function shares
-  with other packages, such as a header's name or its config's type, as `.`. Nothing in `.`
-  imports the build, so another function can import it without bundling esbuild.
+  with the infrastructure that deploys it, such as its config's type, as `.`. No function's package
+  depends on another's. What two functions share, such as a header's name, the form of a message
+  or a table they both use, lives in their section's shared package: `frontdoor/shared` or
+  `shared/common`.
 - Sort with `sortedNames` and `sortedEntries` from `@repo/utils`. They order by code unit, which
   gives the same result on every machine. `localeCompare`, which linters suggest for sorting
   "alphabetically", depends on the runtime's locale and ICU data. Generated files, the digests

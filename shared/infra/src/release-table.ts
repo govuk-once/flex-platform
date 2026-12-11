@@ -1,5 +1,5 @@
 import { tableArn, tablePolicy } from "@repo/infra-constructs";
-import { FIXED_ATTRIBUTES } from "@repo/shared-release";
+import { FIXED_ATTRIBUTES } from "@repo/shared-common/release-table";
 import { RemovalPolicy } from "aws-cdk-lib";
 import { AttributeType, BillingMode, Table } from "aws-cdk-lib/aws-dynamodb";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";

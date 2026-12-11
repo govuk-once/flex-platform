@@ -4,11 +4,17 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields } from "@repo/lambda-function";
+import type { ReleaseKey } from "@repo/shared-common/release-request";
+import {
+  parseReleaseMessage,
+  releaseMessageTraceId,
+} from "@repo/shared-common/release-request";
+import type {
+  ReleaseRecord,
+  ReleaseTable,
+} from "@repo/shared-common/release-table";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
-import type { ReleaseKey } from "../request.ts";
-import { parseReleaseMessage, releaseMessageTraceId } from "../request.ts";
-import type { ReleaseRecord, ReleaseTable } from "../table.ts";
 import { reasonOf } from "./release.ts";
 import type { ReleaseDetails, ReleaseEventName } from "./telemetry.ts";
 import { logRelease } from "./telemetry.ts";
