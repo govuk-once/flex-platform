@@ -1,5 +1,6 @@
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
 import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
+import type { SettledCall } from "@govuk-once/flex-gateway-client/caller";
 import * as callerModule from "@govuk-once/flex-gateway-client/caller";
 import { sortedNames } from "@repo/utils/sorted-names";
 import type { Logger } from "pino";
@@ -24,6 +25,7 @@ import {
 import type { DomainConfig, RouteConfig } from "../types.ts";
 import type { AppRequest } from "./app.ts";
 import { createApp } from "./app.ts";
+import type { LogLevel } from "./logging.ts";
 import { REDACTED } from "./logging.ts";
 import type {
   DomainEvent,
@@ -44,6 +46,12 @@ const SECRET = "SYNTHETIC_SECRET";
 const TRACE_ID = "1-5759e988-bd862e3fe1be46a994272793";
 
 const TEST_ROUTE = "GET /v1/test";
+
+const LOG_LEVELS: Readonly<Record<LogLevel, number>> = {
+  info: 30,
+  warn: 40,
+  error: 50,
+};
 
 const TODO = { id: "1", title: "Renew", done: false };
 
@@ -1422,6 +1430,147 @@ describe("createApp", () => {
           ...ids,
           msg: "request: answered by its route",
         }),
+      ]);
+    });
+  });
+
+  describe("a gateway call", () => {
+    function settleGatewayCalls(
+      ...calls: readonly Omit<SettledCall, "startedAt">[]
+    ) {
+      const [[caller] = []] = vi.mocked(callerModule.withCallerContext).mock
+        .calls;
+
+      assert.isDefined(caller);
+
+      const { onCallSettled } = caller;
+
+      assert.isDefined(onCallSettled);
+
+      for (const call of calls) {
+        onCallSettled({ ...call, startedAt: Date.now() });
+      }
+    }
+
+    const GATEWAY_CALL = {
+      gateway: "gateway-a",
+      operation: "getThing",
+      durationMs: 5,
+    };
+
+    it("sends the request's trace ID with each call", async () => {
+      const client = createTestClient(
+        domainWithHandler(() => ({ status: 204 }), { 204: null }),
+      );
+
+      await client.fetch(
+        new Request("https://domain.example/v1/test", {
+          headers: { [CORRELATION_ID_HEADER]: TRACE_ID },
+        }),
+      );
+      await client.get("/v1/test");
+
+      const [[traced] = [], [untraced] = []] = vi.mocked(
+        callerModule.withCallerContext,
+      ).mock.calls;
+
+      assert.isDefined(traced);
+      expect(traced.traceId).toBe(TRACE_ID);
+
+      assert.isDefined(untraced);
+      expect(untraced).not.toHaveProperty("traceId");
+    });
+
+    it("is logged once for each call, with the request's IDs, its route and the call's ID, by what became of it", async () => {
+      const client = createTestClient(
+        domainWithHandler(
+          () => {
+            settleGatewayCalls(
+              { ...GATEWAY_CALL, callId: "call-a", result: { outcome: "ok" } },
+              {
+                ...GATEWAY_CALL,
+                callId: "call-b",
+                result: { code: "NOT_FOUND" },
+              },
+              {
+                ...GATEWAY_CALL,
+                callId: "call-c",
+                result: { reason: "timed_out" },
+              },
+            );
+
+            return { status: 204 };
+          },
+          { 204: null },
+        ),
+      );
+
+      await client.fetch(
+        new Request("https://domain.example/v1/test", {
+          headers: { [CORRELATION_ID_HEADER]: TRACE_ID },
+        }),
+      );
+
+      const called = (
+        level: LogLevel,
+        msg: string,
+        callId: string,
+        details: object,
+      ): unknown =>
+        expect.objectContaining({
+          level: LOG_LEVELS[level],
+          msg,
+          domain: "domain-a",
+          traceId: TRACE_ID,
+          route: TEST_ROUTE,
+          callId,
+          telemetry: {
+            event: "domain_gateway_called",
+            details: {
+              ...GATEWAY_CALL,
+              startMs: expect.any(Number) as number,
+              ...details,
+            },
+          },
+        });
+
+      expect(client.lines).toEqual([
+        called("info", "gateway: call answered", "call-a", { outcome: "ok" }),
+        called("warn", "gateway: call answered with an error", "call-b", {
+          code: "NOT_FOUND",
+        }),
+        called("warn", "gateway: call failed", "call-c", {
+          reason: "timed_out",
+        }),
+        expect.objectContaining({ msg: "request: answered by its route" }),
+      ]);
+    });
+
+    it("starts at the time since the request was received", async () => {
+      vi.useFakeTimers({ now: 0 });
+
+      const client = createTestClient(
+        domainWithHandler(
+          async () => {
+            await wait(30);
+
+            settleGatewayCalls({
+              ...GATEWAY_CALL,
+              callId: "call-a",
+              result: { outcome: "ok" },
+            });
+
+            return { status: 204 };
+          },
+          { 204: null },
+        ),
+      );
+
+      await settled(client.get("/v1/test"));
+
+      expect(client.lines).toMatchObject([
+        { telemetry: { details: { startMs: 30 } } },
+        { msg: "request: answered by its route" },
       ]);
     });
   });

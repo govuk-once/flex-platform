@@ -3,6 +3,7 @@
 // problem the SDK wrote, never a value from a request, a response or an error's message.
 
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
+import type { CallResult } from "@govuk-once/flex-gateway-client/caller";
 
 import type { JsonRefusal } from "./request-input.ts";
 
@@ -39,6 +40,12 @@ interface EventDetails {
     readonly reason: InputRefusal;
   };
   readonly domain_deadline_passed: { readonly step: DeadlineStep };
+  readonly domain_gateway_called: CallResult & {
+    readonly gateway: string;
+    readonly operation: string;
+    readonly startMs: number;
+    readonly durationMs: number;
+  };
   readonly domain_gateway_call_uncaught: {
     readonly reason: InvocationFailure;
     readonly gateway: string | undefined;

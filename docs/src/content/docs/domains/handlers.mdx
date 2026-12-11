@@ -119,3 +119,5 @@ If the handler lets it through, the SDK answers according to its `reason`:
 
 A domain's gateway client can be newer than the SDK. The SDK answers a `reason` it does not know as
 it answers any other error the handler throws, with a 500.
+
+Every call, caught or not, also has its own [line](/flex-platform/domains/logging/#a-gateway-calls-line).

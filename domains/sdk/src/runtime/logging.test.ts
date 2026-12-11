@@ -184,6 +184,7 @@ describe("createRequestLogger", () => {
       apiRequestId: "other",
       lambdaRequestId: "other",
       xrayTraceId: "other",
+      callId: "other",
       telemetry: { event: "domain_request_answered", details: {} },
     };
 

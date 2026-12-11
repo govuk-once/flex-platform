@@ -144,4 +144,5 @@ Each part of the platform that can answer a request names itself in `x-rejected-
 A request may send an `x-correlation-id` that is a trace ID in the format the
 [Frontdoor sets](/flex-platform/frontdoor/cloudfront-function/#the-checks), such as
 `1-67a1b2c3-0123456789abcdef01234567`. If it does, the SDK sends it back on the response, whatever
-the status, and logs it as `traceId`. The SDK ignores any other value.
+the status, logs it as `traceId`, and [sends it](/flex-platform/domains/calling-gateways/#a-calls-ids)
+with each gateway call the handler makes. The SDK ignores any other value.

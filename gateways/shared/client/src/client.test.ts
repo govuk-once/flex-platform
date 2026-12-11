@@ -1,10 +1,9 @@
+import { isRecord } from "@repo/utils/is-record";
 import { assert, describe, expect, expectTypeOf, it } from "vitest";
 
-import {
-  connect,
-  GatewayInvocationError,
-  type LambdaSettings,
-} from "./client.ts";
+import type { LambdaSettings } from "./client.ts";
+import { connect, GatewayInvocationError } from "./client.ts";
+import type { SettledCall } from "./context.ts";
 import { withCallerContext } from "./context.ts";
 
 // The shape a generated contract's `Operations` has.
@@ -133,6 +132,44 @@ const answered = (envelope: unknown, headers = {}): Answer => ({
 // A call as a handler makes it, inside its caller's context.
 const called = <T>(fn: () => T): T =>
   withCallerContext({ deadline: Date.now() + 60_000 }, fn);
+
+const TRACE_ID = "1-5759e988-bd862e3fe1be46a994272793";
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function sentCustomContext({ headers }: Sent): Record<string, unknown> {
+  const encoded = headers["x-amz-client-context"];
+
+  assert.isDefined(encoded);
+
+  const context: unknown = JSON.parse(
+    Buffer.from(encoded, "base64").toString("utf-8"),
+  );
+
+  assert(isRecord(context));
+
+  const { custom } = context;
+
+  assert(isRecord(custom));
+
+  return custom;
+}
+
+function withSettledCalls(fn: () => Promise<unknown>) {
+  const settledCalls: SettledCall[] = [];
+
+  const done = withCallerContext(
+    {
+      deadline: Date.now() + 60_000,
+      traceId: TRACE_ID,
+      onCallSettled: (call) => settledCalls.push(call),
+    },
+    fn,
+  ).catch(() => undefined);
+
+  return { settledCalls, done };
+}
 
 async function failure(promise: Promise<unknown>) {
   const error: unknown = await promise.then(
@@ -551,5 +588,323 @@ describe("connect", () => {
     expect(filled).toBeTypeOf("function");
     expectTypeOf(client.createUser).toBeCallableWith();
     expectTypeOf(client.createUser).toBeCallableWith({});
+  });
+
+  describe("the call's context", () => {
+    it("sends its caller's trace ID and a call ID beside the envelope", async () => {
+      const { client, sent } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+
+      await withSettledCalls(() => client.getUser({ id: "u1" })).done;
+
+      const [request] = sent;
+
+      assert.isDefined(request);
+
+      expect(sentCustomContext(request)).toEqual({
+        traceId: TRACE_ID,
+        callId: expect.stringMatching(UUID) as string,
+      });
+      expect(request.body).toEqual({
+        operation: "getUser",
+        input: { id: "u1" },
+      });
+    });
+
+    it("sends a call ID alone for a caller without a trace ID", async () => {
+      const { client, sent } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+
+      await called(() => client.getUser({ id: "u1" }));
+
+      const [request] = sent;
+
+      assert.isDefined(request);
+
+      expect(sentCustomContext(request)).toEqual({
+        callId: expect.stringMatching(UUID) as string,
+      });
+    });
+
+    it("leaves out a trace ID that isn't one, and still sends the call", async () => {
+      const { client, sent } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+
+      await expect(
+        withCallerContext(
+          { deadline: Date.now() + 60_000, traceId: "x".repeat(4_000) },
+          () => client.getUser({ id: "u1" }),
+        ),
+      ).resolves.toMatchObject({ ok: true });
+
+      const [request] = sent;
+
+      assert.isDefined(request);
+
+      expect(sentCustomContext(request)).toEqual({
+        callId: expect.stringMatching(UUID) as string,
+      });
+    });
+
+    it("gives each call its own ID, in parallel and in turn", async () => {
+      const { client, sent } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+
+      await called(async () => {
+        await Promise.all([
+          client.getUser({ id: "u1" }),
+          client.getUser({ id: "u2" }),
+        ]);
+        await client.getUser({ id: "u3" });
+      });
+
+      const ids = sent.map((request) => sentCustomContext(request).callId);
+
+      expect(new Set(ids).size).toBe(3);
+    });
+  });
+
+  describe("a call that settles", () => {
+    it("is timed from when it began, overlapping a call made beside it", async () => {
+      const { client } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+
+      const { settledCalls, done } = withSettledCalls(() =>
+        Promise.all([
+          client.getUser({ id: "u1" }),
+          client.getUser({ id: "u2" }),
+        ]),
+      );
+
+      await done;
+
+      const [first, second] = settledCalls;
+
+      assert.isDefined(first);
+      assert.isDefined(second);
+
+      expect(first.callId).not.toBe(second.callId);
+      expect(second.startedAt).toBeLessThanOrEqual(
+        first.startedAt + first.durationMs,
+      );
+      expect(first.startedAt).toBeLessThanOrEqual(
+        second.startedAt + second.durationMs,
+      );
+    });
+
+    it("is passed on once, with its outcome, ID and timing", async () => {
+      const { client, sent } = stubbed(
+        answered({
+          ok: true,
+          outcome: "ok",
+          data: { name: "Ada" },
+          meta: { requestId: "r1" },
+        }),
+      );
+      const before = Date.now();
+
+      const { settledCalls, done } = withSettledCalls(() =>
+        client.getUser({ id: "u1" }),
+      );
+
+      await done;
+
+      const [request] = sent;
+
+      assert.isDefined(request);
+
+      const { callId } = sentCustomContext(request);
+
+      expect(settledCalls).toEqual([
+        {
+          gateway: "fixture",
+          operation: "getUser",
+          callId,
+          startedAt: expect.any(Number) as number,
+          durationMs: expect.any(Number) as number,
+          result: { outcome: "ok" },
+        },
+      ]);
+      const [settled] = settledCalls;
+
+      assert.isDefined(settled);
+
+      expect(settled.startedAt).toBeGreaterThanOrEqual(before);
+      expect(settled.durationMs).toBeGreaterThanOrEqual(0);
+    });
+
+    it("is passed on with an error envelope's code", async () => {
+      const { client } = stubbed(
+        answered({ ok: false, error: { code: "NOT_FOUND" } }),
+      );
+
+      const { settledCalls, done } = withSettledCalls(() =>
+        client.getUser({ id: "u1" }),
+      );
+
+      await done;
+
+      expect(settledCalls).toMatchObject([{ result: { code: "NOT_FOUND" } }]);
+    });
+
+    it.each<[string, Answer, string]>([
+      [
+        "the function failed",
+        answered({}, { "x-amz-function-error": "Unhandled" }),
+        "function_error",
+      ],
+      [
+        "the answer is not an envelope",
+        { statusCode: 200, body: "[]" },
+        "invalid_response",
+      ],
+      [
+        "Lambda refused it",
+        {
+          statusCode: 429,
+          headers: { "x-amzn-errortype": "TooManyRequestsException" },
+          body: "{}",
+        },
+        "invoke_failed",
+      ],
+    ])("is passed on with its reason when %s", async (_, answer, reason) => {
+      const { client } = stubbed(answer);
+
+      const { settledCalls, done } = withSettledCalls(() =>
+        client.getUser({ id: "u1" }),
+      );
+
+      await done;
+
+      expect(settledCalls).toMatchObject([{ result: { reason } }]);
+    });
+
+    it("is passed on when its caller's deadline passed before it was sent", async () => {
+      const { client, sent } = stubbed();
+      const settledCalls: SettledCall[] = [];
+
+      await failure(
+        withCallerContext(
+          {
+            deadline: Date.now() - 1,
+            onCallSettled: (call) => settledCalls.push(call),
+          },
+          () => client.getUser({ id: "u1" }),
+        ),
+      );
+
+      expect(sent).toHaveLength(0);
+      expect(settledCalls).toMatchObject([{ result: { reason: "timed_out" } }]);
+    });
+
+    it("returns the gateway's answer when onCallSettled throws", async () => {
+      const { client } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+        answered({ ok: false, error: { code: "NOT_FOUND" } }),
+      );
+      const caller = {
+        deadline: Date.now() + 60_000,
+        onCallSettled: () => {
+          throw new Error("onCallSettled failed");
+        },
+      };
+
+      await expect(
+        withCallerContext(caller, () => client.getUser({ id: "u1" })),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        withCallerContext(caller, () => client.getUser({ id: "u1" })),
+      ).resolves.toMatchObject({ ok: false });
+    });
+
+    it("returns the gateway's answer when an async onCallSettled rejects", async () => {
+      const { client } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+      const unhandled: unknown[] = [];
+      const record = (reason: unknown) => unhandled.push(reason);
+
+      process.on("unhandledRejection", record);
+
+      try {
+        await expect(
+          withCallerContext(
+            {
+              deadline: Date.now() + 60_000,
+              // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the case under test
+              onCallSettled: async () => {
+                await Promise.resolve();
+
+                throw new Error("onCallSettled failed");
+              },
+            },
+            () => client.getUser({ id: "u1" }),
+          ),
+        ).resolves.toMatchObject({ ok: true });
+
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off("unhandledRejection", record);
+      }
+
+      expect(unhandled).toEqual([]);
+    });
+
+    it("throws the call's own failure when onCallSettled throws", async () => {
+      const { client } = stubbed({ statusCode: 200, body: "[]" });
+
+      const error = await failure(
+        withCallerContext(
+          {
+            deadline: Date.now() + 60_000,
+            onCallSettled: () => {
+              throw new Error("onCallSettled failed");
+            },
+          },
+          () => client.getUser({ id: "u1" }),
+        ),
+      );
+
+      expect(error.reason).toBe("invalid_response");
+    });
+
+    it("is not started for an input that can't be serialised, which throws its own error", async () => {
+      const { client, sent } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+      const settledCalls: SettledCall[] = [];
+
+      await expect(
+        withCallerContext(
+          {
+            deadline: Date.now() + 60_000,
+            onCallSettled: (call) => settledCalls.push(call),
+          },
+          // @ts-expect-error JSON can't hold a BigInt
+          () => client.getUser({ id: 1n }),
+        ),
+      ).rejects.toThrow(TypeError);
+      expect(sent).toHaveLength(0);
+      expect(settledCalls).toEqual([]);
+    });
+
+    it("is not passed on when the client can't name the gateway", async () => {
+      const client = connect<Operations>(() => "Sandbox", "fixture", [
+        "getUser",
+      ]);
+
+      const { settledCalls, done } = withSettledCalls(() =>
+        client.getUser({ id: "u1" }),
+      );
+
+      await done;
+
+      expect(settledCalls).toEqual([]);
+    });
   });
 });

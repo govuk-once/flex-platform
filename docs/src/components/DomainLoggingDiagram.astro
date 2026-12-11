@@ -14,7 +14,8 @@ import Diagram from "./Diagram.astro";
     <title id="domain-logging-title">How a line reaches a domain's log</title>
     <desc id="domain-logging-desc">
       In the domain's function, three things write lines through the SDK's Pino logger: the SDK's own
-      line for each request, with its telemetry, a handler's log, and console. A handler's log adds
+      lines for each request and each gateway call, with their telemetry, a handler's log, and
+      console. A handler's log adds
       the request's traceId, frontdoorRequestId, apiRequestId, lambdaRequestId, xrayTraceId and
       route to each line. The SDK's logger adds domain, environment, functionVersion and sdkVersion
       to every line. Inside a request, console writes through the handler's log. Outside one, it
@@ -43,8 +44,8 @@ import Diagram from "./Diagram.astro";
     <text class="section-title" x="36" y="48">The domain's function</text>
 
     <rect class="box" x="40" y="66" width="220" height="56" rx="6"></rect>
-    <text class="label" x="150" y="90">The SDK's own line</text>
-    <text class="sub" x="150" y="110">one for each request, with telemetry</text>
+    <text class="label" x="150" y="90">The SDK's own lines</text>
+    <text class="sub" x="150" y="110">each request and gateway call</text>
 
     <rect class="box" x="300" y="66" width="220" height="56" rx="6"></rect>
     <text class="label" x="410" y="90">A handler's <tspan class="mono">log</tspan></text>

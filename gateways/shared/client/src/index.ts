@@ -10,10 +10,10 @@ export type {
   ContractOperation,
   ContractOperations,
   GatewayClient,
-  InvocationFailure,
   OperationName,
 } from "./client.ts";
 export { GatewayInvocationError } from "./client.ts";
+export type { InvocationFailure } from "./context.ts";
 
 /**
  * A client for the gateway with this id, in the environment `FLEX_ENVIRONMENT` names, with a

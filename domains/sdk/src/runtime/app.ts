@@ -14,6 +14,10 @@
 
 import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
 import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
+import type {
+  CallResult,
+  SettledCall,
+} from "@govuk-once/flex-gateway-client/caller";
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
 import { isPlainPath } from "@repo/cloudfront-js-utils/is-plain-path";
@@ -102,6 +106,14 @@ interface Outcome {
   readonly message: string;
   readonly response: Response;
   readonly telemetry: DomainEvent;
+}
+
+interface RequestContext {
+  readonly callerToken: CallerToken | undefined;
+  readonly traceId: string | undefined;
+  readonly receivedAt: number;
+  readonly deadline: number;
+  readonly fields: LineFields;
 }
 
 // What answered the request, and the route that took it, once one did.
@@ -339,8 +351,10 @@ async function readInput(
 interface HandlerContext {
   readonly token: string;
   readonly mockGateways: readonly string[];
+  readonly traceId: string | undefined;
   readonly deadline: number;
   readonly log: Logger;
+  readonly onCallSettled: (call: SettledCall) => void;
 }
 
 // The handler's own failures are caught around it alone, so a response schema that throws is
@@ -348,15 +362,28 @@ interface HandlerContext {
 async function runHandler(
   route: CompiledRoute,
   input: HandlerInput,
-  { token, mockGateways, deadline, log }: HandlerContext,
+  {
+    token,
+    mockGateways,
+    traceId,
+    deadline,
+    log,
+    onCallSettled,
+  }: HandlerContext,
 ): Promise<Outcome> {
+  const caller = {
+    deadline,
+    secure: { token },
+    mockGateways,
+    ...(traceId !== undefined && { traceId }),
+    onCallSettled,
+  };
+
   let settled: DeadlineOutcome<unknown>;
 
   try {
     settled = await runBeforeDeadline(deadline, (signal) =>
-      withCallerContext({ deadline, secure: { token }, mockGateways }, () =>
-        route.handler({ ...input, signal, log }),
-      ),
+      withCallerContext(caller, () => route.handler({ ...input, signal, log })),
     );
   } catch (error: unknown) {
     if (error instanceof GatewayInvocationError) {
@@ -462,6 +489,39 @@ function logOutcome(
   }
 }
 
+function callMessage(result: CallResult): string {
+  if ("outcome" in result) return "gateway: call answered";
+  if ("code" in result) return "gateway: call answered with an error";
+  return "gateway: call failed";
+}
+
+// Written through `logger`, since a handler's `log` drops `telemetry`.
+function gatewayCallLogger(
+  logger: Logger,
+  lineFields: LineFields,
+  receivedAt: number,
+): (call: SettledCall) => void {
+  return ({ gateway, operation, callId, startedAt, durationMs, result }) => {
+    logger["outcome" in result ? "info" : "warn"](
+      {
+        ...lineFields,
+        callId,
+        telemetry: {
+          event: "domain_gateway_called",
+          details: {
+            gateway,
+            operation,
+            startMs: startedAt - receivedAt,
+            durationMs,
+            ...result,
+          },
+        } satisfies DomainEvent,
+      },
+      callMessage(result),
+    );
+  };
+}
+
 // The answer to a gateway call that did not answer, which a handler let through. The client's
 // deadline is the request's, so a call that ran out of time is the request's timeout. A function
 // that failed, or answered with something other than a response, is the gateway's fault. A call
@@ -529,9 +589,7 @@ export function createApp(
 
   async function respond(
     request: AppRequest,
-    callerToken: CallerToken | undefined,
-    deadline: number,
-    fields: LineFields,
+    { callerToken, traceId, receivedAt, deadline, fields }: RequestContext,
   ): Promise<RoutedOutcome> {
     if (!Number.isFinite(deadline)) throw new TypeError("no finite deadline");
 
@@ -585,7 +643,11 @@ export function createApp(
 
     const routeKey = route.key;
 
-    const log = createRequestLogger(logger, { ...fields, route: routeKey });
+    const lineFields = { ...fields, route: routeKey };
+
+    const log = createRequestLogger(logger, lineFields);
+
+    const onCallSettled = gatewayCallLogger(logger, lineFields, receivedAt);
 
     async function answer(): Promise<Outcome> {
       const reading = await runBeforeDeadline(deadline, () =>
@@ -604,8 +666,10 @@ export function createApp(
       return runHandler(route, read.input, {
         token,
         mockGateways,
+        traceId,
         deadline,
         log,
+        onCallSettled,
       });
     }
 
@@ -637,11 +701,11 @@ export function createApp(
         xrayTraceId,
       },
     ) {
-      const arrived = Date.now();
+      const receivedAt = Date.now();
 
       // Taken as the request arrives, as `remainingTimeMs` was measured, so the time spent reading
       // the request counts against it once.
-      const deadline = arrived + remainingTimeMs - ANSWER_MARGIN_MS;
+      const deadline = receivedAt + remainingTimeMs - ANSWER_MARGIN_MS;
 
       const received = receive(readRequest);
 
@@ -661,7 +725,13 @@ export function createApp(
 
       try {
         routed = received.ok
-          ? await respond(received.request, callerToken, deadline, fields)
+          ? await respond(received.request, {
+              callerToken,
+              traceId,
+              receivedAt,
+              deadline,
+              fields,
+            })
           : { outcome: received.outcome };
       } catch (error: unknown) {
         routed = { outcome: sdkFailure(error) };
@@ -684,7 +754,7 @@ export function createApp(
         },
         {
           status: response.status,
-          durationMs: Date.now() - arrived,
+          durationMs: Date.now() - receivedAt,
           coldStart,
         },
       );
