@@ -7,10 +7,8 @@ import {
   createJwtVerifier,
   type JwtRejectionReason,
   type OnKeysFetched,
-} from "@repo/lambda-function";
+} from "@repo/jwt-verifier";
 import type { Fetcher } from "aws-jwt-verify/https";
-
-export { KEYS_BACKOFF_MS, KEYS_MAX_AGE_MS } from "@repo/lambda-function";
 
 // Why a token was refused, as a fixed code. Never text from the token or from the library's
 // errors, which can hold a claim's value.

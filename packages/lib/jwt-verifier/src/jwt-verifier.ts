@@ -5,7 +5,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { backingOff } from "@repo/utils/backing-off";
-import { keptFresh } from "@repo/utils/kept-fresh";
 import { startTimer } from "@repo/utils/start-timer";
 import {
   JwtExpiredError,
@@ -24,6 +23,8 @@ import { SimpleJwksCache } from "aws-jwt-verify/jwk";
 import { decomposeUnverifiedJwt } from "aws-jwt-verify/jwt";
 import type { JwtPayload } from "aws-jwt-verify/jwt-model";
 import { JwtVerifier } from "aws-jwt-verify/jwt-verifier";
+
+import { keptFresh } from "./kept-fresh.ts";
 
 /**
  * Why a token was refused, as a fixed code. Never text from the token or from the library's

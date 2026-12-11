@@ -526,6 +526,9 @@ importers:
       '@repo/frontdoor-shared':
         specifier: workspace:*
         version: link:../shared
+      '@repo/jwt-verifier':
+        specifier: workspace:*
+        version: link:../../packages/lib/jwt-verifier
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
@@ -1149,12 +1152,6 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../lib/cloudfront-js-utils
-      '@repo/utils':
-        specifier: workspace:*
-        version: link:../../lib/utils
-      aws-jwt-verify:
-        specifier: 5.2.1
-        version: 5.2.1
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -1176,6 +1173,34 @@ importers:
         version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/lib/cloudfront-js-utils:
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../config/eslint-config
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../../config/tsconfig
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../../config/vitest-config
+      eslint:
+        specifier: 10.16.0
+        version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/lib/jwt-verifier:
+    dependencies:
+      '@repo/cloudfront-js-utils':
+        specifier: workspace:*
+        version: link:../cloudfront-js-utils
+      '@repo/utils':
+        specifier: workspace:*
+        version: link:../utils
+      aws-jwt-verify:
+        specifier: 5.2.1
+        version: 5.2.1
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
@@ -1259,6 +1284,9 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../packages/lib/cloudfront-js-utils
+      '@repo/jwt-verifier':
+        specifier: workspace:*
+        version: link:../../packages/lib/jwt-verifier
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
