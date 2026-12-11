@@ -24,7 +24,10 @@ The function runs these steps in order:
 2. **Removes every `x-flex-` header** the caller sent but `x-flex-sealed`. Only the platform sets
    the others. `x-flex-sealed` holds a
    [sealed value](/flex-platform/frontdoor/sealing-keys/#sealing-a-value), which the app sends on
-   and step 7 checks.
+   and step 8 checks. Where the environment has mock gateways, it also keeps
+   `x-flex-mock-gateways`, a test user's
+   [choice of mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways), for
+   Lambda@Edge to judge.
 3. **Checks the method.** `GET`, `POST`, `PUT`, `PATCH` and `DELETE` pass. The function answers
    anything else, `HEAD` and `OPTIONS` included, with a 405 and an `Allow` header. This check
    comes first because its answer says nothing about the caller or the paths.
@@ -41,7 +44,10 @@ The function runs these steps in order:
 
    If any check fails, the function answers with a 401 before it looks at the path. So a request
    without a valid token learns nothing about which paths exist.
-5. **Checks the path.** The path must be `/app/<domain>/...`, with no empty or dot segment and no
+5. **Refuses a choice of mocks where there are none.** Where the environment has no mock
+   gateways, the function answers a request that sends `x-flex-mock-gateways`, however it is
+   written, with a 400.
+6. **Checks the path.** The path must be `/app/<domain>/...`, with no empty or dot segment and no
    encoded `/`, `\` or `.`. `<domain>` follows the rule for domain names in config: 1 to 32
    lowercase letters, digits and hyphens, checked by the same `isPlatformName` the config uses.
    The function answers anything else with a 404. It also answers `/app/<domain>/ping` and
@@ -49,12 +55,12 @@ The function runs these steps in order:
    [no domain is ever asked for them](/flex-platform/domains/hosting/#routing-a-request).
    Lambda@Edge holds the list of domains, so it decides whether the domain exists. The name
    becomes part of an origin hostname, so it can never carry a dot or a port.
-6. **Checks the content type.** A request must say `application/json` if it is a `POST`, `PUT`
+7. **Checks the content type.** A request must say `application/json` if it is a `POST`, `PUT`
    or `PATCH`, or if it announces a body by `content-length` or `transfer-encoding`. The method
    counts on its own because HTTP/2 and HTTP/3 can send a body without either header. The
    function answers anything else with a 415. It also answers with a 415 if any of those three
    headers appears more than once.
-7. **Checks a sealed value's form,** if the request has an `x-flex-sealed` header. The header
+8. **Checks a sealed value's form,** if the request has an `x-flex-sealed` header. The header
    must appear once, and hold at most 4,096 characters in five base64url parts with dots between,
    each written as an encoder writes it, with no padding. The function answers anything else with
    a 400. It checks nothing else about the value.
@@ -115,8 +121,8 @@ creates it first, and the function's name never changes. See
 
 ## Building the function
 
-`buildViewerRequestFunction` bakes the trusted issuers and their app clients into the function
-for each environment. It doesn't bake in the domain list, because a few hundred names would pass
+`buildViewerRequestFunction` bakes the trusted issuers and their app clients, and whether the
+environment has mock gateways, into the function for each environment. It doesn't bake in the domain list, because a few hundred names would pass
 CloudFront's size limit.
 
 It builds with `buildCloudFrontFunction`, from `@repo/cloudfront-function/build`, which:

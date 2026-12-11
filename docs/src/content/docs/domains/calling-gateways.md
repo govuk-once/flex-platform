@@ -76,7 +76,9 @@ one so that an editor does not offer it. Nothing exports a way to read the conte
 ```ts
 import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 
-withCallerContext({ deadline, secure: { token } }, () => handler(context));
+withCallerContext({ deadline, secure: { token }, mockGateways }, () =>
+  handler(context),
+);
 ```
 
 - `deadline` is when the caller stops waiting, in epoch milliseconds. At that time the client
@@ -90,6 +92,11 @@ withCallerContext({ deadline, secure: { token } }, () => handler(context));
   sets an operation's [bound fields](/flex-platform/gateways/configuration/#secure-bindings)
   from its claims, so the input leaves them out. If `secure` is missing, the client sends no token. The gateway then refuses
   every call with `UNAUTHENTICATED`, even for an operation with no bindings.
+- `mockGateways` is the ids of the gateways whose mocks the caller chose, from the caller token's
+  `mockGateways`. A call to one of them invokes its
+  [mock](/flex-platform/reference/environment/#the-mock), `gateway-<environment>-<id>-mock`,
+  through its `live` alias, in place of the gateway. Only a
+  [test user's token](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways) names any.
 
 If a call is made outside a caller context, the client refuses it before sending anything. It
 throws an `Error`, not a `GatewayInvocationError`, because the mistake is in the caller's code. A

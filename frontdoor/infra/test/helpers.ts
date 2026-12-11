@@ -46,7 +46,10 @@ export function edgeIn(stack: Stack, functionsStack = stack): Edge {
     "ViewerRequest",
     {
       functionName: viewerRequestFunctionName("sandbox"),
-      code: buildViewerRequestFunction({ issuers: ISSUERS }),
+      code: buildViewerRequestFunction({
+        issuers: ISSUERS,
+        mockGateways: false,
+      }),
     },
   );
   const originRequest = new OriginRequestFunction(
@@ -57,6 +60,7 @@ export function edgeIn(stack: Stack, functionsStack = stack): Edge {
       issuers: ISSUERS,
       routes: ROUTES,
       apiAccounts: API_ACCOUNTS,
+      mockGateways: null,
     },
   );
   return new Edge(stack, "Edge", {

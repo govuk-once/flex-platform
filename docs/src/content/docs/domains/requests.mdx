@@ -20,8 +20,10 @@ request.
    [caller token](/flex-platform/frontdoor/caller-token/) in `x-flex-secure`, to
    [redact](/flex-platform/domains/logging/#redaction) them from the domain's logs. It gives them
    to no handler. It can read a token that is three segments of unpadded base64url, each written
-   the one way an encoder writes it, whose payload holds both IDs. If it can't read one, it answers
-   with a 500. It also [logs](/flex-platform/domains/logging/#following-a-request) the token's `jti`
+   the one way an encoder writes it, whose payload holds both IDs, and any `mockGateways` as a list
+   of strings. If it can't read one, it answers with a 500. It gives `mockGateways` to the
+   [gateway client](/flex-platform/domains/calling-gateways/#the-caller-context), never to the
+   handler. It also [logs](/flex-platform/domains/logging/#following-a-request) the token's `jti`
    as `frontdoorRequestId`, if it has the form of CloudFront's request ID. A `jti` never decides how
    the request is answered.
 2. **The path.** The SDK refuses a path that could be read as another, with a 400. Such a path has

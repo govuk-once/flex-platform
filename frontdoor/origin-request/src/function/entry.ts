@@ -33,6 +33,7 @@ const kms = new KMSClient(SIGNING_REGION_CLIENT);
 export const handler = createOriginRequestHandler({
   verifyToken: createTokenVerifier(ORIGIN_REQUEST_CONFIG.issuers),
   routes: new Map(Object.entries(ORIGIN_REQUEST_CONFIG.routes)),
+  mockGateways: ORIGIN_REQUEST_CONFIG.mockGateways,
   sign: createRequestSigner(credentialsFromEnvironment),
   signCallerToken: createCallerTokenSigner({
     audience: ORIGIN_REQUEST_CONFIG.callerTokenAudience,

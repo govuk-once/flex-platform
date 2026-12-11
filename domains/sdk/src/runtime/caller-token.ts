@@ -7,14 +7,19 @@ import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-bas
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 
-// What the SDK keeps from the token: the token itself, to pass on to gateways, and each value a
-// log line must not hold. A handler is given none of it, since a gateway sets the caller's IDs
-// itself.
+// What the SDK keeps from the token: the token itself, to pass on to gateways, each value a log
+// line must not hold, and the mocks a test user chose, for the gateway client. A handler is given
+// none of it, since a gateway sets the caller's IDs itself.
 export interface CallerToken {
   readonly token: string;
   readonly pairwiseId: string;
   readonly pushId: string;
   readonly frontdoorRequestId?: string;
+  /**
+   * The gateways whose mocks a test user chose, which the gateway client invokes in their place.
+   * Empty for every other caller. Never a handler's: it is the client's choice, not the domain's.
+   */
+  readonly mockGateways: readonly string[];
 }
 
 function isId(value: unknown): value is string {
@@ -38,14 +43,31 @@ export function readCallerToken(
 
   const [, payload] = segments;
 
-  const { pairwiseId, pushId, jti } = jwtSegmentObject(payload) ?? {};
+  const { pairwiseId, pushId, jti, mockGateways } =
+    jwtSegmentObject(payload) ?? {};
 
   if (!isId(pairwiseId) || !isId(pushId)) return undefined;
+
+  // Absent for every caller but a test user who chose mocks, and then at least one id, as the edge
+  // signs it and the gateway reads it. A mock refuses a caller who didn't choose it, so a domain
+  // that read this wrongly would only see its calls refused.
+  if (mockGateways !== undefined && !isGatewayIds(mockGateways)) {
+    return undefined;
+  }
 
   return {
     token,
     pairwiseId,
     pushId,
     ...(isFrontdoorRequestId(jti) ? { frontdoorRequestId: jti } : {}),
+    mockGateways: mockGateways ?? [],
   };
+}
+
+function isGatewayIds(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((id) => typeof id === "string" && id !== "")
+  );
 }

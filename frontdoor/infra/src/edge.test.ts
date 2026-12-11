@@ -376,7 +376,7 @@ describe("Edge", () => {
     );
   });
 
-  it("forwards seven headers and every query string to the origin, and no cookies", () => {
+  it("forwards eight headers and every query string to the origin, and no cookies", () => {
     const { stack } = buildEdge();
     const template = Template.fromStack(stack);
 
@@ -391,6 +391,7 @@ describe("Edge", () => {
             "content-type",
             "accept",
             "x-correlation-id",
+            "x-flex-mock-gateways",
             "x-flex-secure",
             "x-flex-sealed",
             "x-flex-unsealed",

@@ -275,6 +275,28 @@ describe("createApp", () => {
     expect(callerContext.deadline).toBeLessThanOrEqual(Date.now() + 4_500);
   });
 
+  it("runs the handler in the context of the mocks its caller chose", async () => {
+    const client = createTestClient(
+      domainWithHandler(() => ({ status: 204 }), { 204: null }),
+      {
+        caller: {
+          pairwiseId: "user-a",
+          pushId: "push-a",
+          mockGateways: ["udp"],
+        },
+      },
+    );
+
+    await client.get("/v1/test");
+
+    const [callerContext] =
+      vi.mocked(callerModule.withCallerContext).mock.lastCall ?? [];
+
+    assert.isDefined(callerContext);
+
+    expect(callerContext.mockGateways).toEqual(["udp"]);
+  });
+
   it("reads query and path values by their declared types", async () => {
     const client = createTestClient(
       domainWithHandler(

@@ -232,6 +232,57 @@ describe("viewerRequest", () => {
     });
   });
 
+  describe("a choice of mock gateways", () => {
+    const choosing = {
+      authorization: AUTHORIZATION,
+      "x-flex-mock-gateways": "udp",
+    };
+
+    it("is refused where the environment has no mock gateways", () => {
+      expect(run({ headers: choosing })).toEqual(BAD_REQUEST);
+      expect(loggedEvents()).toEqual([
+        telemetry("viewer_request_mock_gateways_rejected"),
+      ]);
+    });
+
+    it("is refused there however it is written, and only once the token is valid", () => {
+      expect(
+        run({ headers: { ...choosing, "x-flex-mock-gateways": ["", "udp"] } }),
+      ).toEqual(BAD_REQUEST);
+      expect(run({ headers: { "x-flex-mock-gateways": "udp" } })).toEqual(
+        UNAUTHORIZED,
+      );
+    });
+
+    it("is passed on where the environment has them, for Lambda@Edge to judge", () => {
+      const event = viewerRequestEvent({ headers: choosing });
+      const result = viewerRequest(
+        event,
+        { ...CONFIG, mockGateways: true },
+        NOW,
+      );
+
+      expect(result).toBe(event.request);
+      expect(event.request.headers["x-flex-mock-gateways"]).toEqual({
+        value: "udp",
+      });
+      expect(event.request.headers["x-flex-secure"]).toBeUndefined();
+    });
+
+    it("leaves every other x-flex- header removed where the environment has them", () => {
+      const event = viewerRequestEvent({
+        headers: { ...choosing, "x-flex-secure": "forged" },
+      });
+      viewerRequest(event, { ...CONFIG, mockGateways: true }, NOW);
+
+      expect(Object.keys(event.request.headers).sort()).toEqual([
+        "authorization",
+        "x-correlation-id",
+        "x-flex-mock-gateways",
+      ]);
+    });
+  });
+
   // Each outcome's whole response, and one log line naming it, with nothing from the request.
   it.each<{
     case: string;

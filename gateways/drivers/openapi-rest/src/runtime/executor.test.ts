@@ -1299,6 +1299,7 @@ describe("through the runtime handler", () => {
             pushId: "push-id",
           },
           tokenId: "request-id",
+          mockGateways: [],
         }),
     });
     return (event: unknown) =>

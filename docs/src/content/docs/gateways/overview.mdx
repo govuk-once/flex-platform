@@ -97,7 +97,7 @@ them too.
 | Step | What happens | Failure |
 |---|---|---|
 | Envelope | The handler parses the envelope and checks its shape. | `INVALID_INPUT` |
-| Token | The handler verifies the [caller token](/flex-platform/frontdoor/caller-token/). It refuses a call without one, and a call whose token fails any check. | `UNAUTHENTICATED` without a token, `SECURE_SIGNATURE_INVALID` for one that fails |
+| Token | The handler verifies the [caller token](/flex-platform/frontdoor/caller-token/). It refuses a call without one, and a call whose token fails any check. | `UNAUTHENTICATED` without a token or for a [choice of mocks](/flex-platform/frontdoor/caller-token/#verifying) it doesn't fit, `SECURE_SIGNATURE_INVALID` for one that fails |
 | Routing | The handler looks up the operation name among the configured operations. | `OPERATION_NOT_FOUND` |
 | Bindings | The handler sets each input field bound to a claim of the verified token to that claim. It refuses an input that already carries one. | `INVALID_INPUT` |
 | Input | The handler checks the input, with its bound fields set, against the operation's generated validator, before any upstream call. | `INVALID_INPUT` |

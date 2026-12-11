@@ -7,6 +7,7 @@ import {
   OriginRequestFunction,
   viewerRequestFunctionName,
 } from "@repo/frontdoor-infra";
+import type { MockGatewaysConfig } from "@repo/frontdoor-origin-request";
 import { SIGNING_KEY_REGION, type TrustedIssuer } from "@repo/frontdoor-shared";
 import { buildViewerRequestFunction } from "@repo/frontdoor-viewer-request/build";
 import {
@@ -14,6 +15,7 @@ import {
   PlatformCloudFrontFunction,
 } from "@repo/infra-constructs";
 import { sortedEntries } from "@repo/utils/sorted-entries";
+import { sortedNames } from "@repo/utils/sorted-names";
 import { CfnOutput, Stack } from "aws-cdk-lib";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
@@ -58,7 +60,10 @@ export class FrontdoorStack extends Stack {
       "ViewerRequest",
       {
         functionName: viewerRequestFunctionName(environment.name),
-        code: buildViewerRequestFunction({ issuers }),
+        code: buildViewerRequestFunction({
+          issuers,
+          mockGateways: environment.testing?.mockGateways === true,
+        }),
       },
     );
 
@@ -67,6 +72,7 @@ export class FrontdoorStack extends Stack {
       issuers,
       routes: domainRoutes(environment),
       apiAccounts: environment.domainAccounts.map(({ account }) => account),
+      mockGateways: mockGateways(environment),
     });
 
     const edge = new Edge(this, "Edge", {
@@ -115,4 +121,23 @@ export function domainRoutes(
   );
 
   return Object.fromEntries(sortedEntries(hosts));
+}
+
+// Where the environment has mock gateways, its test users may choose any of its gateways' mocks.
+// Every domain account runs its own copy of a gateway, so an id is listed once, sorted, so the
+// bundle it is baked into is the same whatever order config lists them in.
+export function mockGateways(
+  environment: EnvironmentConfig,
+): MockGatewaysConfig | null {
+  const { testing } = environment;
+  if (testing?.mockGateways !== true) return null;
+  const gatewayIds = new Set(
+    environment.domainAccounts.flatMap(({ gateways }) =>
+      gateways.map(({ id }) => id),
+    ),
+  );
+  return {
+    issuer: testing.userIssuer.issuer,
+    gatewayIds: sortedNames(gatewayIds),
+  };
 }
