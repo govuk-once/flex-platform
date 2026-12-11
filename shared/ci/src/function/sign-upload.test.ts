@@ -1,6 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 
-import { bundleKey } from "@repo/shared-release";
+import { bundleKey } from "@repo/shared-common";
 import { describe, expect, it } from "vitest";
 
 import { BUNDLE, CONFIG, NOW } from "../../test/helpers.ts";

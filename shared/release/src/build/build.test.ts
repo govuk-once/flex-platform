@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { REQUEST } from "@repo/shared-common/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { CONFIG, REQUEST, TARGET } from "../../test/helpers.ts";
+import { CONFIG, TARGET } from "../../test/helpers.ts";
 import type { ReleaseConfig, ReleaseTarget } from "../worker/types.ts";
 import {
   buildDeadLetterWorker,

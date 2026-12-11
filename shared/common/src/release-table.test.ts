@@ -13,9 +13,9 @@ import {
   SHA256,
   VERSION,
   VERSION_ID,
-} from "../test/helpers.ts";
+} from "../test/release-fixtures.ts";
 import { type Answer, answering } from "../test/stub-aws.ts";
-import { createReleaseTable, recordOf } from "./table.ts";
+import { createReleaseTable, recordOf } from "./release-table.ts";
 
 const TABLE = "shared-releases";
 

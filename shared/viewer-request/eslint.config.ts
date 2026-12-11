@@ -8,5 +8,6 @@ export default defineConfig(...base, {
   ...cloudfrontFunction([
     "@repo/cloudfront-function",
     "@repo/cloudfront-js-utils",
+    "@repo/shared-common/ci-token",
   ]),
 });

@@ -1,6 +1,6 @@
 import { platformFunction, requireRegion } from "@repo/infra-constructs";
+import { bundleKey } from "@repo/shared-common";
 import {
-  bundleKey,
   RELEASE_TIMEOUT_SECONDS,
   type ReleaseConfig,
   type ReleaseTarget,

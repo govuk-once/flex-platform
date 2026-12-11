@@ -1,6 +1,6 @@
 import { functionArn, PlatformBucket } from "@repo/infra-constructs";
 import { UPLOAD_EXPIRES_SECONDS } from "@repo/shared-ci";
-import { bundleKey, SCAN_CLEAN, SCAN_STATUS_TAG } from "@repo/shared-release";
+import { bundleKey, SCAN_CLEAN, SCAN_STATUS_TAG } from "@repo/shared-common";
 import { Validations } from "aws-cdk-lib";
 import {
   AccountPrincipal,
