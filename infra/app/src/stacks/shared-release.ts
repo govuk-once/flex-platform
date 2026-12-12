@@ -1,4 +1,4 @@
-import { CrossRegionParameters } from "@repo/infra-constructs";
+import { CrossRegionParameters, roleArnOf } from "@repo/infra-constructs";
 import {
   ARTEFACT_TABLE_NAME,
   ArtefactTable,
@@ -71,8 +71,7 @@ export class SharedReleaseStack extends Stack {
     const codeBucketName = domainCodeBucketName(stage.shared.account);
     // By name, since the table's policy names the roles, and each role is granted the table. The
     // bucket's policy names GuardDuty's role the same way.
-    const roleArn = (name: string) =>
-      `arn:aws:iam::${stage.shared.account}:role/${name}`;
+    const roleArn = (name: string) => roleArnOf(stage.shared.account, name);
 
     const { table } = new ReleaseTable(this, "Releases", {
       recorderRoleArn: roleArn(CI_FUNCTION_NAME),

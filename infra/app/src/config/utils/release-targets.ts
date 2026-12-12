@@ -5,6 +5,7 @@ import {
   functionLogGroupName,
 } from "@repo/domain-infra";
 import {
+  roleArnOf,
   securityGroupIdParameterName,
   subnetIdsParameterName,
 } from "@repo/infra-constructs";
@@ -39,12 +40,12 @@ export function releaseTargets(stage: StageConfig): ReleaseTarget[] {
         .map((domain) => ({
           environment: environment.name,
           domain,
-          deployRoleArn: roleArn(
+          deployRoleArn: roleArnOf(
             account,
             deployRoleName(environment.name, domain),
           ),
           functionName: domainFunctionName(environment.name, domain),
-          executionRoleArn: roleArn(
+          executionRoleArn: roleArnOf(
             account,
             executionRoleName(environment.name, domain),
           ),
@@ -75,8 +76,4 @@ export function bundleReaders(stage: StageConfig): BundleReader[] {
       deployRoleNames: deployRoleName(environment.name, "*"),
     })),
   );
-}
-
-function roleArn(account: string, name: string): string {
-  return `arn:aws:iam::${account}:role/${name}`;
 }
