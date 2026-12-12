@@ -3,6 +3,7 @@
 // same invalidation, so the handler reads the event only for the log: which keys changed.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import type { KEY_ID_ATTRIBUTE } from "@repo/key-tables/item";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { isKeyId } from "@repo/platform-contract/key-id";
@@ -13,7 +14,10 @@ import { startTimer } from "@repo/utils/start-timer";
 export interface KeysStreamEvent {
   readonly Records: readonly {
     readonly dynamodb?: {
-      readonly Keys?: { readonly keyId?: { readonly S?: string } };
+      // The table's key: a key's ID, or the name of the item that counts the table's changes.
+      readonly Keys?: {
+        readonly [name in typeof KEY_ID_ATTRIBUTE]?: { readonly S?: string };
+      };
     };
   }[];
 }

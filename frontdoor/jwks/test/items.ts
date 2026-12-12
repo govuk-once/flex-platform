@@ -1,6 +1,11 @@
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 
-import type { KeyItem } from "../src/function/keys.ts";
+import type { KeyTableItem } from "@repo/key-tables/item";
+import {
+  publicKeyItem,
+  revokedKeyItem,
+  versionItem,
+} from "@repo/key-tables/public-keys-table";
 
 /**
  * An RSA public key. 2048 bits, which is made in a fraction of the time a sealing key's 4096
@@ -21,24 +26,19 @@ export function keyItem(
   key: KeyObject,
   activeFrom: number,
   activeUntil?: number,
-): KeyItem {
-  return {
-    keyId: { S: keyId },
-    publicKey: { B: der(key) },
-    activeFrom: { N: String(activeFrom) },
-    ...(activeUntil !== undefined && {
-      activeUntil: { N: String(activeUntil) },
-    }),
-  };
+): KeyTableItem {
+  return publicKeyItem({
+    keyId,
+    publicKey: der(key),
+    activeFrom,
+    ...(activeUntil !== undefined && { activeUntil }),
+  });
 }
 
 /** A revoked key's record, which takes its key's place for a day. */
-export function revokedItem(keyId: string, revokedAt: number): KeyItem {
-  return { keyId: { S: keyId }, revokedAt: { N: String(revokedAt) } };
+export function revokedItem(keyId: string, revokedAt: number): KeyTableItem {
+  return revokedKeyItem({ keyId, revokedAt });
 }
 
 /** How many times rotation has changed the tables. */
-export const VERSION_ITEM: KeyItem = {
-  keyId: { S: "#version" },
-  version: { N: "3" },
-};
+export const VERSION_ITEM: KeyTableItem = versionItem(3);

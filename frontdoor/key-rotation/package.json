@@ -16,7 +16,7 @@
     "@aws-sdk/client-dynamodb": "3.1184.0",
     "@aws-sdk/client-kms": "3.1184.0",
     "@repo/cloudfront-js-utils": "workspace:*",
-    "@repo/frontdoor-shared": "workspace:*",
+    "@repo/key-tables": "workspace:*",
     "@repo/lambda-function": "workspace:*",
     "@repo/platform-contract": "workspace:*",
     "@repo/utils": "workspace:*",

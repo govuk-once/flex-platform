@@ -12,6 +12,8 @@ import { type KeyObject, sign } from "node:crypto";
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import type { KMSClient } from "@aws-sdk/client-kms";
 import { SIGNING_KEY_PURPOSE } from "@repo/frontdoor-shared";
+import { activeAt, type KeyTimes } from "@repo/key-tables/key-times";
+import type { PrivateKey } from "@repo/key-tables/private-keys-table";
 import {
   CALLER_TOKEN_ALGORITHM,
   CALLER_TOKEN_TTL_SECONDS,
@@ -20,11 +22,7 @@ import {
 } from "@repo/platform-contract/caller-token";
 import { keptWhile } from "@repo/utils/kept-while";
 
-import {
-  decryptPrivateKey,
-  readPrivateKeys,
-  type StoredKey,
-} from "./private-keys.ts";
+import { decryptPrivateKey, readPrivateKeys } from "./private-keys.ts";
 import type { DerivePushId } from "./push-id.ts";
 
 /** How long the edge signs with the keys it holds before reading them again. */
@@ -47,10 +45,7 @@ export interface LoadedSigningKey {
 /** The key to sign with now. */
 export type LoadSigningKey = () => Promise<LoadedSigningKey>;
 
-interface HeldKey extends LoadedSigningKey {
-  readonly activeFrom: number;
-  readonly activeUntil?: number;
-}
+interface HeldKey extends LoadedSigningKey, KeyTimes {}
 
 export interface SigningKeyLoaderOptions {
   /** DynamoDB and KMS in the signing region, where the table and the KMS key are. */
@@ -60,12 +55,6 @@ export interface SigningKeyLoaderOptions {
   readonly tableName: string;
   readonly now?: () => number;
 }
-
-const active = (
-  { activeFrom, activeUntil }: Pick<StoredKey, "activeFrom" | "activeUntil">,
-  seconds: number,
-) =>
-  activeFrom <= seconds && (activeUntil === undefined || activeUntil > seconds);
 
 /**
  * Loads the keys to sign with, keeps them, and gives the one that signs now. A read that fails
@@ -101,7 +90,7 @@ export function createSigningKeyLoader(
   return async () => {
     const seconds = Math.floor(now() / 1000);
     const signing = (await keys()).keys
-      .filter((key) => active(key, seconds))
+      .filter((key) => activeAt(key, seconds))
       .sort((a, b) => b.activeFrom - a.activeFrom)[0];
     if (signing === undefined) throw new Error("No signing key has started");
     return { kid: signing.kid, key: signing.key };
@@ -129,19 +118,19 @@ async function read(
           (activeUntil === undefined || activeUntil > seconds),
       )
       .map(async (key) => ({
-        kid: key.kid,
+        kid: key.keyId,
         activeFrom: key.activeFrom,
         ...(key.activeUntil !== undefined && {
           activeUntil: key.activeUntil,
         }),
-        key: loaded.get(key.kid) ?? (await decrypt(kms, key)),
+        key: loaded.get(key.keyId) ?? (await decrypt(kms, key)),
       })),
   );
 }
 
 async function decrypt(
   kms: Pick<KMSClient, "send">,
-  stored: StoredKey,
+  stored: PrivateKey,
 ): Promise<KeyObject> {
   const key = await decryptPrivateKey(kms, stored, SIGNING_KEY_PURPOSE);
   if (key.asymmetricKeyType !== "ed25519") {

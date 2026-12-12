@@ -52,12 +52,12 @@ export function createSealingKeyLoader(
       true,
     );
     // A key the read didn't return never unseals again, whatever the edge holds.
-    const returned = new Set(stored.map((key) => key.kid));
+    const returned = new Set(stored.map((key) => key.keyId));
     for (const held of decrypted.keys()) {
       if (!returned.has(held)) decrypted.delete(held);
     }
 
-    const named = stored.find((key) => key.kid === kid);
+    const named = stored.find((key) => key.keyId === kid);
     if (named === undefined) return { reason: "unknown_key" };
     if (named.activeFrom > Math.floor(now() / 1000)) {
       return { reason: "key_not_started" };

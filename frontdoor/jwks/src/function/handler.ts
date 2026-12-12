@@ -4,13 +4,15 @@
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import { JWKS_MAX_AGE_SECONDS } from "@repo/frontdoor-shared/jwks";
+import type { KeyTableItem } from "@repo/key-tables/item";
+import { KeysRefused } from "@repo/key-tables/keys-refused";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { startTimer } from "@repo/utils/start-timer";
 
-import { currentKeys, type KeyItem, KeysRefused } from "./keys.ts";
+import { currentKeys } from "./keys.ts";
 import type { FunctionUrlResult } from "./types.ts";
 
 /** The function URL's event, as far as the handler reads it. */
@@ -21,7 +23,7 @@ export interface JwksRequest {
 /** What the function does to AWS, so the handler itself is plain logic. */
 export interface JwksPorts {
   /** Reads every item of the public keys table, or fails. */
-  read(): Promise<readonly KeyItem[]>;
+  read(): Promise<readonly KeyTableItem[]>;
 }
 
 // AWS's names for its errors, such as AccessDeniedException. No refusal of the function's own has

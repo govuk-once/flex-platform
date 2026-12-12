@@ -375,6 +375,9 @@ importers:
       '@repo/infra-constructs':
         specifier: workspace:*
         version: link:../../infra/constructs
+      '@repo/key-tables':
+        specifier: workspace:*
+        version: link:../../packages/lib/key-tables
       '@repo/platform-contract':
         specifier: workspace:*
         version: link:../../packages/lib/platform-contract
@@ -418,6 +421,9 @@ importers:
       '@repo/frontdoor-shared':
         specifier: workspace:*
         version: link:../shared
+      '@repo/key-tables':
+        specifier: workspace:*
+        version: link:../../packages/lib/key-tables
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
@@ -458,6 +464,9 @@ importers:
       '@repo/frontdoor-shared':
         specifier: workspace:*
         version: link:../shared
+      '@repo/key-tables':
+        specifier: workspace:*
+        version: link:../../packages/lib/key-tables
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
@@ -495,9 +504,9 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../packages/lib/cloudfront-js-utils
-      '@repo/frontdoor-shared':
+      '@repo/key-tables':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../packages/lib/key-tables
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
@@ -547,6 +556,9 @@ importers:
       '@repo/jwt-verifier':
         specifier: workspace:*
         version: link:../../packages/lib/jwt-verifier
+      '@repo/key-tables':
+        specifier: workspace:*
+        version: link:../../packages/lib/key-tables
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
@@ -961,6 +973,9 @@ importers:
       '@repo/gateway-core':
         specifier: workspace:*
         version: link:../core
+      '@repo/key-tables':
+        specifier: workspace:*
+        version: link:../../../packages/lib/key-tables
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../../packages/functions/lambda-function
@@ -1280,6 +1295,31 @@ importers:
       aws-jwt-verify:
         specifier: 5.2.1
         version: 5.2.1
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../config/eslint-config
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../../config/tsconfig
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../../config/vitest-config
+      eslint:
+        specifier: 10.16.0
+        version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/lib/key-tables:
+    dependencies:
+      '@aws-sdk/client-dynamodb':
+        specifier: 3.1184.0
+        version: 3.1184.0
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../platform-contract
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
