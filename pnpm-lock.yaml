@@ -961,6 +961,9 @@ importers:
       '@repo/gateway-core':
         specifier: workspace:*
         version: link:../core
+      '@repo/lambda-function':
+        specifier: workspace:*
+        version: link:../../../packages/functions/lambda-function
       '@repo/platform-contract':
         specifier: workspace:*
         version: link:../../../packages/lib/platform-contract
