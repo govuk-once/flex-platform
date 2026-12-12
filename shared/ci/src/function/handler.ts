@@ -1,5 +1,9 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { InvocationContext } from "@repo/lambda-function";
+import type {
+  FunctionUrlEvent,
+  FunctionUrlResult,
+} from "@repo/lambda-function";
 import { invocationFields } from "@repo/lambda-function";
 import {
   CI_TOKEN_HEADER,
@@ -26,7 +30,6 @@ import { ROUTES } from "./routes/index.ts";
 import type { RequestLine } from "./telemetry.ts";
 import { logFailure, logOutcome } from "./telemetry.ts";
 import type { Pipeline } from "./token.ts";
-import type { FunctionUrlEvent, FunctionUrlResult } from "./types.ts";
 
 export type { CiOptions } from "./options.ts";
 
