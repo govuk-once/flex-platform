@@ -1,41 +1,17 @@
-import { existsSync } from "node:fs";
-import { basename, dirname } from "node:path";
-
-import {
-  functionRoleStatements,
-  functionSchedule,
-  PlatformLogGroup,
-} from "@repo/infra-constructs";
-import { type Acknowledgment, Duration, Validations } from "aws-cdk-lib";
+import { functionSchedule } from "@repo/infra-constructs";
+import { type Acknowledgment, Duration } from "aws-cdk-lib";
 import {
   Alarm,
   ComparisonOperator,
   TreatMissingData,
 } from "aws-cdk-lib/aws-cloudwatch";
-import {
-  PolicyDocument,
-  type PolicyStatement,
-  Role,
-  ServicePrincipal,
-} from "aws-cdk-lib/aws-iam";
-import {
-  Architecture,
-  type CfnFunction,
-  Code,
-  Function,
-  Runtime,
-} from "aws-cdk-lib/aws-lambda";
-import { StringListParameter, StringParameter } from "aws-cdk-lib/aws-ssm";
+import type { PolicyStatement, Role } from "aws-cdk-lib/aws-iam";
+import type { Function } from "aws-cdk-lib/aws-lambda";
 import { Construct } from "constructs";
 
-// As a gateway's. Lambda gives a function CPU in proportion to its memory, so this also sets how
-// fast the bundle loads and a script's work is done.
-const MEMORY_MB = 1024;
+import { placedFunction } from "./placed-function.ts";
+
 const DAY = Duration.days(1);
-// Scheduler invokes the function as an event. A failed run isn't run again by Lambda or by
-// Scheduler: a script may have changed an upstream's credentials before it failed, and the next
-// run is the one that sees how things stand.
-const EVENT_AGE = Duration.seconds(60);
 
 export interface GatewayScheduleProps {
   readonly functionName: string;
@@ -83,62 +59,26 @@ export class GatewaySchedule extends Construct {
   constructor(scope: Construct, id: string, props: GatewayScheduleProps) {
     super(scope, id);
 
-    if (!existsSync(props.bundle)) {
-      throw new Error(
-        `${props.functionName} has no bundle at ${props.bundle}. Run pnpm codegen first.`,
-      );
-    }
-
-    const { logGroup, key } = new PlatformLogGroup(this, "Logs", {
+    // Scheduler invokes the function as an event. A failed run isn't run again by Lambda or by
+    // Scheduler: a script may have changed an upstream's credentials before it failed, and the next
+    // run is the one that sees how things stand.
+    const placed = placedFunction(this, {
+      functionName: props.functionName,
+      roleName: props.roleName,
       logGroupName: props.logGroupName,
-    });
-    const execution = functionRoleStatements(this, {
-      logGroupName: props.logGroupName,
-      logGroupKey: key,
+      description: props.description,
+      bundle: props.bundle,
+      timeout: props.timeout,
+      reservedConcurrentExecutions: 1,
+      environment: props.environment,
+      statements: props.statements,
+      acknowledgements: props.acknowledgements,
+      subnetIdsParameterName: props.subnetIdsParameterName,
+      securityGroupIdParameterName: props.securityGroupIdParameterName,
       functions: props.scheduleFunctions,
     });
-    this.role = new Role(this, "Role", {
-      roleName: props.roleName,
-      assumedBy: new ServicePrincipal("lambda.amazonaws.com"),
-      inlinePolicies: {
-        Execution: new PolicyDocument({
-          statements: [...execution.statements, ...props.statements],
-        }),
-      },
-    });
-
-    this.function = new Function(this, "Function", {
-      functionName: props.functionName,
-      description: props.description,
-      runtime: Runtime.NODEJS_26_X,
-      architecture: Architecture.ARM_64,
-      // The bundle alone: codegen writes what it was built from beside it.
-      code: Code.fromAsset(dirname(props.bundle), {
-        exclude: ["*", `!${basename(props.bundle)}`],
-      }),
-      handler: `${basename(props.bundle).replace(/\.m?js$/, "")}.handler`,
-      role: this.role,
-      timeout: props.timeout,
-      memorySize: MEMORY_MB,
-      reservedConcurrentExecutions: 1,
-      environment: { ...props.environment },
-      logGroup,
-      retryAttempts: 0,
-      maxEventAge: EVENT_AGE,
-    });
-    // As a gateway's: the IDs the network writes to SSM, which CloudFormation resolves at deploy.
-    (this.function.node.defaultChild as CfnFunction).vpcConfig = {
-      subnetIds: StringListParameter.valueForTypedListParameter(
-        this,
-        props.subnetIdsParameterName,
-      ),
-      securityGroupIds: [
-        StringParameter.valueForStringParameter(
-          this,
-          props.securityGroupIdParameterName,
-        ),
-      ],
-    };
+    this.function = placed.function;
+    this.role = placed.role;
 
     functionSchedule(this, {
       scheduleId: "Schedule",
@@ -180,15 +120,5 @@ export class GatewaySchedule extends Construct {
             // Lambda publishes nothing for a day with no run.
             treatMissingData: TreatMissingData.BREACHING,
           });
-
-    Validations.of(this.role).acknowledge(
-      ...execution.acknowledgements,
-      ...props.acknowledgements,
-      {
-        id: "AwsSolutions-IAM5[Resource::*]",
-        reason:
-          "Only Lambda's network interface actions, which AWS requires on *, take it. The role's statements are tested exactly, so no other * can be added unseen.",
-      },
-    );
   }
 }
