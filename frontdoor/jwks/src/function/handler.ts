@@ -14,6 +14,7 @@ import type {
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
+import { loggableErrorName } from "@repo/utils/loggable-error-name";
 import { startTimer } from "@repo/utils/start-timer";
 
 import { currentKeys } from "./keys.ts";
@@ -30,20 +31,15 @@ export interface JwksPorts {
   read(): Promise<readonly KeyTableItem[]>;
 }
 
-// AWS's names for its errors, such as AccessDeniedException. No refusal of the function's own has
-// this shape, so one is never read as the other.
-const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-
 // Why a read failed, as a log may say it: the function's own reason, or the error's name, which
-// for an answer from DynamoDB is AWS's code for it, and its source locations. Never the message,
-// which can hold what the store sent, nor an item or a key.
+// for an answer from DynamoDB is AWS's code for it, such as AccessDeniedException, and its source
+// locations. Never the message, which can hold what the store sent, nor an item or a key. The
+// function's own reasons are snake_case, which no AWS error name is, so one is never read as the
+// other.
 function readFailure(error: unknown): Record<string, unknown> {
   if (error instanceof KeysRefused) return { reason: error.reason };
   return {
-    reason:
-      error instanceof Error && ERROR_NAME.test(error.name)
-        ? error.name
-        : "unnamed_error",
+    reason: loggableErrorName(error),
     frames: describeUnexpectedError(error).frames,
   };
 }

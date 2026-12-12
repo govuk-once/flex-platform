@@ -1,8 +1,7 @@
 import {
   type EnvelopeMeta,
   type EnvelopeResponse,
-  ERROR_CODES,
-  type ErrorCode,
+  isErrorCode,
   type MetaValue,
 } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
@@ -52,9 +51,4 @@ function metaOf(meta: Record<string, unknown>): EnvelopeMeta | undefined {
     (entry): entry is [string, MetaValue] => isScalar(entry[1]),
   );
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
-}
-
-// Own keys only: a code named for something every object inherits is not one.
-function isErrorCode(code: unknown): code is ErrorCode {
-  return typeof code === "string" && Object.hasOwn(ERROR_CODES, code);
 }

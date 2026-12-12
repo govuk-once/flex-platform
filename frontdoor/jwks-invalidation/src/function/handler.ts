@@ -8,6 +8,7 @@ import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { isKeyId } from "@repo/platform-contract/key-id";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { loggableErrorName } from "@repo/utils/loggable-error-name";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { startTimer } from "@repo/utils/start-timer";
 
@@ -33,17 +34,12 @@ export interface InvalidationPorts {
   invalidate(distributionId: string, reference: string): Promise<string>;
 }
 
-// AWS's names for its errors, such as AccessDenied.
-const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-
 // Why it failed, as a log may say it: the error's name, which for an answer from AWS is its code
-// for it, and its source locations. Never the message, which can hold what AWS sent.
+// for it, such as AccessDenied, and its source locations. Never the message, which can hold what
+// AWS sent.
 function failure(error: unknown): Record<string, unknown> {
   return {
-    reason:
-      error instanceof Error && ERROR_NAME.test(error.name)
-        ? error.name
-        : "unnamed_error",
+    reason: loggableErrorName(error),
     frames: describeUnexpectedError(error).frames,
   };
 }

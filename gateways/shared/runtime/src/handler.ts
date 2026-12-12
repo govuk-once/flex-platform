@@ -65,8 +65,6 @@ export type GatewayHandler = (
   invocation: Invocation,
 ) => Promise<EnvelopeResponse>;
 
-export type AnyGatewayConfig = GatewayConfig<DriverDefinition, AnyOperations>;
-
 // What the runtime reads from a configuration: never the driver, which built the executor before
 // the handler is created. So a gateway's mock, which has no driver, is created from just this.
 export type HandlerConfig<TOps extends AnyOperations = AnyOperations> = Pick<
