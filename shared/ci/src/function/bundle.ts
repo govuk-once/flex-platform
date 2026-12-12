@@ -1,10 +1,10 @@
 // What a pipeline says of the bundle it is about to upload, or asks to release.
 
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
+import type { FunctionUrlEvent } from "@repo/lambda-function";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
 import { fieldsOf } from "./body.ts";
-import type { FunctionUrlEvent } from "./types.ts";
 
 /**
  * The most a bundle may weigh: what Lambda allows a function's code to unzip to, which no zip of

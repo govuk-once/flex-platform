@@ -1,8 +1,7 @@
 // A pipeline's request body: a short JSON object, holding only the fields its route names.
 
+import type { FunctionUrlEvent } from "@repo/lambda-function";
 import { ownFields } from "@repo/utils/own-fields";
-
-import type { FunctionUrlEvent } from "./types.ts";
 
 // Every body is at most a few short fields. Far longer is not one.
 const MAX_BODY_LENGTH = 1024;

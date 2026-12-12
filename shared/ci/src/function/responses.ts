@@ -1,3 +1,4 @@
+import type { FunctionUrlResult } from "@repo/lambda-function";
 import {
   CORRELATION_ID_HEADER,
   REJECTED_BY_HEADER,
@@ -6,7 +7,6 @@ import type { ScanStatus } from "@repo/shared-common";
 import type { ReleaseRecord } from "@repo/shared-common/release-table";
 
 import type { SignedUpload } from "./sign-upload.ts";
-import type { FunctionUrlResult } from "./types.ts";
 
 // The CloudFront Function's own 401, for a token that is missing or fails verification.
 export function unauthorized(traceId: string): FunctionUrlResult {
