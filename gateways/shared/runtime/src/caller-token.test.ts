@@ -1,18 +1,22 @@
 import type { KeyObject } from "node:crypto";
 import { generateKeyPairSync, sign } from "node:crypto";
 
-import { ScanCommand } from "@aws-sdk/client-dynamodb";
+import type { KeyTableItem } from "@repo/key-tables/item";
+import {
+  publicKeyItem,
+  revokedKeyItem,
+  versionItem,
+} from "@repo/key-tables/public-keys-table";
+import { scanKeyTable } from "@repo/key-tables/scan-key-table";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   createCallerTokenKeys,
   createCallerTokenVerifier,
-  type KeyItem,
   KEYS_MAX_AGE_MS,
   KEYS_MAX_STALE_MS,
   KEYS_MIN_INTERVAL_MS,
   readCallerTokenVerifier,
-  scanKeyTable,
 } from "./caller-token.ts";
 import { GatewayError } from "./errors.ts";
 
@@ -71,19 +75,26 @@ interface Window {
 const der = (key: KeyObject) =>
   new Uint8Array(key.export({ format: "der", type: "spki" }));
 
-// A key's item as key rotation writes it. A key signs from FROM, with no end, unless it says.
-function keyItem(kid: string, key: KeyObject, window: Window = {}): KeyItem {
+// A key's item as key rotation writes it, with its writer. A key signs from FROM, with no end,
+// unless it says. One with no start is no key, so nothing writes it: it is made here, by hand.
+function keyItem(
+  kid: string,
+  key: KeyObject,
+  window: Window = {},
+): KeyTableItem {
   const signsFrom = Object.hasOwn(window, "signsFrom")
     ? window.signsFrom
     : FROM;
-  return {
-    keyId: { S: kid },
-    publicKey: { B: der(key) },
-    ...(signsFrom !== undefined && { activeFrom: { N: String(signsFrom) } }),
-    ...(window.signsUntil !== undefined && {
-      activeUntil: { N: String(window.signsUntil) },
-    }),
-  };
+  const { signsUntil } = window;
+  if (signsFrom === undefined) {
+    return { keyId: { S: kid }, publicKey: { B: der(key) } };
+  }
+  return publicKeyItem({
+    keyId: kid,
+    publicKey: der(key),
+    activeFrom: signsFrom,
+    ...(signsUntil !== undefined && { activeUntil: signsUntil }),
+  });
 }
 
 const keyItems = (keys: Record<string, KeyObject>, window: Window = {}) =>
@@ -461,7 +472,7 @@ describe("createCallerTokenKeys", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  const item = (fields: Record<string, unknown>) => [fields as KeyItem];
+  const item = (fields: Record<string, unknown>) => [fields as KeyTableItem];
 
   it.each([
     ["can't be read", () => Promise.reject(new Error("SYNTHETIC store error"))],
@@ -572,8 +583,8 @@ describe("createCallerTokenKeys", () => {
       read: () =>
         Promise.resolve([
           ...keyItems({ [KID]: SIGNING.publicKey }),
-          { keyId: { S: OTHER_KID }, revokedAt: { N: String(FROM) } },
-          { keyId: { S: "#version" }, version: { N: "3" } },
+          revokedKeyItem({ keyId: OTHER_KID, revokedAt: FROM }),
+          versionItem(3),
         ]),
     });
     expect(await keys.get(KID)).toBeDefined();
@@ -618,7 +629,7 @@ describe("createCallerTokenKeys", () => {
     }
 
     // What one failed read logs.
-    async function logged(read: () => Promise<readonly KeyItem[]>) {
+    async function logged(read: () => Promise<readonly KeyTableItem[]>) {
       const warn = vi.fn();
       await refusal(
         createCallerTokenKeys({ read }).get(KID, { info: vi.fn(), warn }),
@@ -688,7 +699,7 @@ describe("createCallerTokenKeys", () => {
             LastEvaluatedKey: { keyId: { S: KID } },
           }),
       };
-      expect(await logged(scanKeyTable(dynamodb, "keys"))).toEqual([
+      expect(await logged(() => scanKeyTable(dynamodb, "keys"))).toEqual([
         [line(false, "more_than_one_page"), MESSAGE],
       ]);
     });
@@ -761,48 +772,6 @@ describe("createCallerTokenKeys", () => {
     const keys = createCallerTokenKeys({ read });
     await Promise.all([keys.get(KID), keys.get(KID), keys.get(KID)]);
     expect(read).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("scanKeyTable", () => {
-  const TABLE =
-    "arn:aws:dynamodb:eu-west-2:100000000002:table/frontdoor-sandbox-caller-token-public-keys";
-
-  // DynamoDB, answering a scan with one page.
-  function client(page: { Items?: KeyItem[]; LastEvaluatedKey?: KeyItem }) {
-    const sent: unknown[] = [];
-    return {
-      sent,
-      send: vi.fn((command: unknown) => {
-        assert.instanceOf(command, ScanCommand);
-        sent.push(command.input);
-        return Promise.resolve(page);
-      }),
-    };
-  }
-
-  it("reads the table whole, named by its ARN, in one call", async () => {
-    const items = keyItems({ [KID]: SIGNING.publicKey });
-    const dynamodb = client({ Items: items });
-    expect(await scanKeyTable(dynamodb, TABLE)()).toEqual(items);
-    expect(dynamodb.sent).toEqual([{ TableName: TABLE }]);
-  });
-
-  it("refuses a table that needs a second page", async () => {
-    const dynamodb = client({
-      Items: keyItems({ [KID]: SIGNING.publicKey }),
-      LastEvaluatedKey: { keyId: { S: KID } },
-    });
-    await expect(scanKeyTable(dynamodb, TABLE)()).rejects.toMatchObject({
-      reason: "more_than_one_page",
-    });
-    expect(dynamodb.send).toHaveBeenCalledTimes(1);
-  });
-
-  it("refuses an answer with no items", async () => {
-    await expect(scanKeyTable(client({}), TABLE)()).rejects.toMatchObject({
-      reason: "more_than_one_page",
-    });
   });
 });
 

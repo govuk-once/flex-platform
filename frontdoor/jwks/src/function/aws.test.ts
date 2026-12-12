@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
 import { type DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
+import { KeysRefused } from "@repo/key-tables/keys-refused";
 import {
   afterEach,
   assert,
@@ -11,12 +12,11 @@ import {
   vi,
 } from "vitest";
 
-import { awsPorts, scanKeyTable } from "./aws.ts";
-import { KeysRefused } from "./keys.ts";
+import { awsPorts, readKeyTable } from "./aws.ts";
 
 const TABLE = "frontdoor-sandbox-sealing-public-keys";
 
-describe("scanKeyTable", () => {
+describe("readKeyTable", () => {
   const scanning = (page: object) => {
     const commands: unknown[] = [];
     const dynamodb = {
@@ -25,7 +25,7 @@ describe("scanKeyTable", () => {
         return Promise.resolve(page);
       },
     } as unknown as Pick<DynamoDBClient, "send">;
-    return { read: scanKeyTable(dynamodb, TABLE), commands };
+    return { read: readKeyTable(dynamodb, TABLE), commands };
   };
 
   it("reads the whole table in one consistent scan", async () => {

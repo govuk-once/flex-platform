@@ -1,4 +1,6 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
+import type { KeyTableItem } from "@repo/key-tables/item";
+import { KeysRefused } from "@repo/key-tables/keys-refused";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -9,8 +11,6 @@ import {
 } from "../../test/items.ts";
 import type { JwksPorts, JwksRequest } from "./handler.ts";
 import { createHandler } from "./handler.ts";
-import type { KeyItem } from "./keys.ts";
-import { KeysRefused } from "./keys.ts";
 
 const NOW = new Date("2026-11-06T12:00:00Z");
 const SECONDS = NOW.getTime() / 1000;
@@ -44,7 +44,7 @@ function handlerWith(ports: JwksPorts) {
   return (event: JwksRequest = REQUEST) => handler(event, CONTEXT);
 }
 
-const reading = (items: readonly KeyItem[]) =>
+const reading = (items: readonly KeyTableItem[]) =>
   handlerWith({ read: () => Promise.resolve(items) });
 
 const failing = (error: Error) =>

@@ -1,9 +1,5 @@
-// Rotation's state, in a kind's two tables, each keyed by `keyId`:
-//
-//   private keys  { keyId, privateKey, activeFrom, activeUntil? }, one per key held
-//   public keys   { keyId, publicKey, activeFrom, activeUntil? }, one per key held
-//                 { keyId, revokedAt }, one per key revoked in the last day, in its key's place
-//                 { keyId: "#version", version }, how many times the tables have changed
+// Rotation's state, in a kind's two tables. `@repo/key-tables` holds what each item is, written
+// and read.
 //
 // Every change is one transaction across both tables, and writes the version item only if it is
 // still at the version the change was worked out from. DynamoDB allows one action on an item in a
@@ -13,23 +9,31 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  type AttributeValue,
   type DynamoDBClient,
   ScanCommand,
   TransactionCanceledException,
   type TransactWriteItem,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
-import { type PrivateKeyItem } from "@repo/frontdoor-shared";
-import { isKeyId } from "@repo/platform-contract/key-id";
+import { type KeyTableItem, keyTableKey } from "@repo/key-tables/item";
+import { KeysRefused } from "@repo/key-tables/keys-refused";
+import {
+  privateKeyItem,
+  readPrivateKeys,
+} from "@repo/key-tables/private-keys-table";
+import {
+  publicKeyItem,
+  readPublicKeys,
+  revokedKeyItem,
+  versionItem,
+  versionUnchanged,
+} from "@repo/key-tables/public-keys-table";
 
 import type { RotationPorts } from "./rotation.ts";
-import type { HeldKey, KeyState, RevokedKey } from "./state.ts";
+import type { HeldKey, KeyState } from "./state.ts";
 
-/** The version item's key: never a key ID. */
-export const VERSION_ITEM = "#version";
-
-type Item = Record<string, AttributeValue>;
+// As a write takes it, where a read gives it read-only.
+type Item = Record<string, KeyTableItem[string]>;
 
 export interface KeyTables {
   readonly privateKeys: string;
@@ -37,8 +41,8 @@ export interface KeyTables {
 }
 
 class NotAKeyState extends Error {
-  constructor(table: string) {
-    super(`The table ${table} doesn't hold a key state`);
+  constructor(table: string, options?: ErrorOptions) {
+    super(`The table ${table} doesn't hold a key state`, options);
   }
 }
 
@@ -61,6 +65,8 @@ async function* pages(
   }
 }
 
+// Every page, where a reader of the keys takes one and refuses a second: rotation's own count of
+// what it holds must be whole, whatever the table has come to hold.
 async function scan(
   dynamodb: Pick<DynamoDBClient, "send">,
   table: string,
@@ -70,108 +76,17 @@ async function scan(
   return items;
 }
 
-const time = (value: AttributeValue | undefined): number | undefined => {
-  if (value?.N === undefined) return undefined;
-  const number = Number(value.N);
-  return Number.isSafeInteger(number) ? number : undefined;
-};
-
-interface Times {
-  readonly activeFrom: number;
-  readonly activeUntil?: number;
-}
-
-function timesOf(item: Item): Times | undefined {
-  const activeFrom = time(item.activeFrom);
-  const activeUntil = time(item.activeUntil);
-  if (activeFrom === undefined) return undefined;
-  if (item.activeUntil === undefined) return { activeFrom };
-  if (activeUntil === undefined || activeUntil <= activeFrom) return undefined;
-  return { activeFrom, activeUntil };
-}
-
-const timeItem = ({ activeFrom, activeUntil }: Times) => ({
-  activeFrom: { N: String(activeFrom) },
-  ...(activeUntil !== undefined && { activeUntil: { N: String(activeUntil) } }),
-});
-
-function privateItem(key: HeldKey): PrivateKeyItem & Item {
-  return {
-    keyId: { S: key.keyId },
-    privateKey: { B: key.privateKey },
-    ...timeItem(key),
-  };
-}
-
-function publicItem(key: HeldKey): Item {
-  return {
-    keyId: { S: key.keyId },
-    publicKey: { B: key.publicKey },
-    ...timeItem(key),
-  };
-}
-
-function revokedItem({ keyId, revokedAt }: RevokedKey): Item {
-  return { keyId: { S: keyId }, revokedAt: { N: String(revokedAt) } };
-}
-
-type HeldPrivateKey = Times & { readonly privateKey: Uint8Array };
-
-// Every private key, by key ID. An item that isn't one stops the run.
-function privateKeysOf(
-  table: string,
-  items: readonly Item[],
-): Map<string, HeldPrivateKey> {
-  const keys = new Map<string, HeldPrivateKey>();
-  for (const item of items) {
-    const keyId = item.keyId?.S;
-    const privateKey = item.privateKey?.B;
-    const times = timesOf(item);
-    if (
-      keyId === undefined ||
-      !isKeyId(keyId) ||
-      privateKey === undefined ||
-      times === undefined
-    ) {
-      throw new NotAKeyState(table);
+// What a table holds, as every reader of it reads it. A table that wasn't written as rotation
+// writes it stops the run, named.
+function held<T>(table: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof KeysRefused) {
+      throw new NotAKeyState(table, { cause: error });
     }
-    keys.set(keyId, { privateKey, ...times });
+    throw error;
   }
-  return keys;
-}
-
-type PublicItem =
-  | { readonly kind: "version"; readonly version: number }
-  | { readonly kind: "revoked"; readonly revoked: RevokedKey }
-  | {
-      readonly kind: "key";
-      readonly keyId: string;
-      readonly publicKey: Uint8Array;
-      readonly times: Times;
-    };
-
-// What one item of the public keys table is. An item that is none of them stops the run.
-function publicItemOf(table: string, item: Item): PublicItem {
-  const keyId = item.keyId?.S;
-  if (keyId === VERSION_ITEM) {
-    const version = time(item.version);
-    if (version === undefined || version < 1) throw new NotAKeyState(table);
-    return { kind: "version", version };
-  }
-  if (keyId === undefined || !isKeyId(keyId)) throw new NotAKeyState(table);
-  if (item.revokedAt !== undefined) {
-    const revokedAt = time(item.revokedAt);
-    if (revokedAt === undefined || item.publicKey !== undefined) {
-      throw new NotAKeyState(table);
-    }
-    return { kind: "revoked", revoked: { keyId, revokedAt } };
-  }
-  const publicKey = item.publicKey?.B;
-  const times = timesOf(item);
-  if (publicKey === undefined || times === undefined) {
-    throw new NotAKeyState(table);
-  }
-  return { kind: "key", keyId, publicKey, times };
 }
 
 /**
@@ -180,40 +95,38 @@ function publicItemOf(table: string, item: Item): PublicItem {
  */
 export function stateOf(
   tables: KeyTables,
-  privateItems: readonly Item[],
-  publicItems: readonly Item[],
+  privateItems: readonly KeyTableItem[],
+  publicItems: readonly KeyTableItem[],
 ): KeyState {
-  const privateKeys = privateKeysOf(tables.privateKeys, privateItems);
-  let version = 0;
-  const keys: HeldKey[] = [];
-  const revoked: RevokedKey[] = [];
-  for (const item of publicItems) {
-    const read = publicItemOf(tables.publicKeys, item);
-    if (read.kind === "version") {
-      version = read.version;
-    } else if (read.kind === "revoked") {
-      revoked.push(read.revoked);
-    } else {
-      const { keyId, publicKey, times } = read;
-      const held = privateKeys.get(keyId);
-      if (
-        held?.activeFrom !== times.activeFrom ||
-        held.activeUntil !== times.activeUntil
-      ) {
-        throw new NotAKeyState(tables.privateKeys);
-      }
-      keys.push({ keyId, publicKey, privateKey: held.privateKey, ...times });
+  const privateKeys = new Map(
+    held(tables.privateKeys, () => readPrivateKeys(privateItems)).map((key) => [
+      key.keyId,
+      key,
+    ]),
+  );
+  const { version, keys, revoked } = held(tables.publicKeys, () =>
+    readPublicKeys(publicItems),
+  );
+
+  const heldKeys: HeldKey[] = keys.map((key) => {
+    const privateKey = privateKeys.get(key.keyId);
+    if (
+      privateKey?.activeFrom !== key.activeFrom ||
+      privateKey.activeUntil !== key.activeUntil
+    ) {
+      throw new NotAKeyState(tables.privateKeys);
     }
-  }
+    return { ...key, privateKey: privateKey.privateKey };
+  });
   // A private key with no public key, such as a revoked key's.
-  if (keys.length !== privateKeys.size) {
+  if (heldKeys.length !== privateKeys.size) {
     throw new NotAKeyState(tables.privateKeys);
   }
   // Without a version, the tables have never changed, so they hold nothing.
-  if (version === 0 && (keys.length > 0 || revoked.length > 0)) {
+  if (version === 0 && (heldKeys.length > 0 || revoked.length > 0)) {
     throw new NotAKeyState(tables.publicKeys);
   }
-  return { version, keys, revoked };
+  return { version, keys: heldKeys, revoked };
 }
 
 /** Reads and changes a kind's tables. */
@@ -221,12 +134,11 @@ export function tablePorts(
   dynamodb: Pick<DynamoDBClient, "send">,
   tables: KeyTables,
 ): Pick<RotationPorts, "read" | "commit"> {
-  const key = (keyId: string) => ({ keyId: { S: keyId } });
-  const put = (TableName: string, Item: Item): TransactWriteItem => ({
-    Put: { TableName, Item },
+  const put = (TableName: string, item: KeyTableItem): TransactWriteItem => ({
+    Put: { TableName, Item: { ...item } },
   });
   const remove = (TableName: string, keyId: string): TransactWriteItem => ({
-    Delete: { TableName, Key: key(keyId) },
+    Delete: { TableName, Key: { ...keyTableKey(keyId) } },
   });
 
   return {
@@ -241,8 +153,8 @@ export function tablePorts(
     async commit(version, changes) {
       const items: TransactWriteItem[] = [
         ...changes.put.flatMap((key) => [
-          put(tables.privateKeys, privateItem(key)),
-          put(tables.publicKeys, publicItem(key)),
+          put(tables.privateKeys, privateKeyItem(key)),
+          put(tables.publicKeys, publicKeyItem(key)),
         ]),
         ...changes.remove.flatMap((keyId) => [
           remove(tables.privateKeys, keyId),
@@ -251,21 +163,14 @@ export function tablePorts(
         // A revoked key's record takes its item's place in the public keys.
         ...changes.revoke.flatMap((revoked) => [
           remove(tables.privateKeys, revoked.keyId),
-          put(tables.publicKeys, revokedItem(revoked)),
+          put(tables.publicKeys, revokedKeyItem(revoked)),
         ]),
         ...changes.forget.map((keyId) => remove(tables.publicKeys, keyId)),
         {
           Put: {
             TableName: tables.publicKeys,
-            Item: { ...key(VERSION_ITEM), version: { N: String(version + 1) } },
-            ...(version === 0
-              ? { ConditionExpression: "attribute_not_exists(keyId)" }
-              : {
-                  ConditionExpression: "version = :seen",
-                  ExpressionAttributeValues: {
-                    ":seen": { N: String(version) },
-                  },
-                }),
+            Item: { ...versionItem(version + 1) },
+            ...versionUnchanged(version),
           },
         },
       ];

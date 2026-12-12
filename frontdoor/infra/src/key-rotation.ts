@@ -8,6 +8,7 @@ import {
   tableArn,
   tablePolicy,
 } from "@repo/infra-constructs";
+import { KEY_ID_ATTRIBUTE } from "@repo/key-tables/item";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import {
@@ -153,7 +154,7 @@ export class KeyRotation extends Construct {
             ];
       return new Table(this, id, {
         tableName,
-        partitionKey: { name: "keyId", type: AttributeType.STRING },
+        partitionKey: { name: KEY_ID_ATTRIBUTE, type: AttributeType.STRING },
         billingMode: BillingMode.PAY_PER_REQUEST,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
         deletionProtection: true,

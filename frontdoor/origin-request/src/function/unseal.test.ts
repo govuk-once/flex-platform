@@ -187,16 +187,21 @@ describe("unsealing", () => {
     aws.lastEvaluatedKey = { keyId: { S: KEY.kid } };
 
     await expect(unsealer(aws)(await seal(VALUE, KEY))).rejects.toThrow(
-      "The private keys table answered with more than one page",
+      "The keys table was refused: more_than_one_page",
     );
     expect(aws.decrypts()).toHaveLength(0);
   });
 
-  it.each<[string, (key: SealingTestKey) => Record<string, unknown>]>([
-    ["an item that isn't a key", () => ({ keyId: { S: "#version" } })],
+  it.each<[string, (key: SealingTestKey) => Record<string, unknown>, string]>([
+    [
+      "an item that isn't a key",
+      () => ({ keyId: { S: "#version" } }),
+      "item_without_key_id",
+    ],
     [
       "a key with no private key",
       ({ kid }) => ({ keyId: { S: kid }, activeFrom: { N: "0" } }),
+      "item_not_a_key",
     ],
     [
       "a key that stops before it starts",
@@ -206,13 +211,14 @@ describe("unsealing", () => {
         activeFrom: { N: "10" },
         activeUntil: { N: "5" },
       }),
+      "item_not_a_key",
     ],
-  ])("fails a read of a table that holds %s", async (_, item) => {
+  ])("fails a read of a table that holds %s", async (_, item, reason) => {
     const aws = fakeSealingAws([KEY]);
     aws.items = [item(KEY)];
 
     await expect(unsealer(aws)(await seal(VALUE, KEY))).rejects.toThrow(
-      "The private keys table holds something that isn't a key",
+      `The keys table was refused: ${reason}`,
     );
     expect(aws.decrypts()).toHaveLength(0);
   });

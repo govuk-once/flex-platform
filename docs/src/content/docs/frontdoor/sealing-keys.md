@@ -330,16 +330,19 @@ nothing of the request.
 
 Each read scans the whole table in one page. Rotation never keeps enough keys to need a second
 page, so a table that does is treated as wrong and the read fails. Each key's item gives an RSA
-public key, in DER, and the times it is used between. The function passes over a revoked key's
-record and `#version`, which hold no key.
+public key, in DER, and the times it is used between. A revoked key's record and `#version` hold
+no key, so the function takes none from them, but it holds each to its form.
 
 The whole read fails if the table holds:
 
 - anything else;
 - a key of any other type;
-- a revoked key's record that holds a key.
+- a revoked key's record that holds a key, or holds no time;
+- a `#version` that holds no count.
 
-So the function publishes nothing from a table that wasn't written as rotation writes it.
+The function reads each item with the code
+[rotation writes it with](/flex-platform/frontdoor/key-rotation/#writing-the-tables). So it
+publishes nothing from a table that wasn't written as rotation writes it.
 
 The function's role, `frontdoor-<environment>-jwks`, may scan that one table and write to its own
 log group, `/flex/frontdoor/<environment>/jwks`. It may do nothing else.
@@ -369,7 +372,8 @@ The `reason` of `jwks_read_failed` is one of:
 
 - AWS's name for the error, such as `AccessDeniedException`;
 - if the function itself refused what the table held, one of `item_without_key_id`,
-  `item_not_a_key`, `revoked_item_with_key` and `more_than_one_page`;
+  `item_not_a_key`, `item_not_a_version`, `revoked_item_with_key`, `revoked_item_without_time` and
+  `more_than_one_page`;
 - `unnamed_error`, for an error with no name of that kind.
 
 If the error isn't the function's own refusal, the line also holds the error's source locations.

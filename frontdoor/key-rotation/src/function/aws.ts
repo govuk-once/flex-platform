@@ -7,6 +7,7 @@ import {
   KMSClient,
   ReEncryptCommand,
 } from "@aws-sdk/client-kms";
+import { privateKeyContext } from "@repo/key-tables/private-keys-table";
 
 import type { RotationPorts } from "./rotation.ts";
 import { tablePorts } from "./store.ts";
@@ -26,7 +27,7 @@ export function awsPorts(
   const dynamodb = new DynamoDBClient({ ...CLIENT, region });
   // The reader decrypts with the same context, so a ciphertext only ever decrypts as the key it was
   // made as.
-  const context = (keyId: string) => ({ purpose: policy.purpose, kid: keyId });
+  const context = (keyId: string) => privateKeyContext(policy.purpose, keyId);
 
   return {
     ...tablePorts(dynamodb, {

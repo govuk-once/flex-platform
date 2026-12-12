@@ -14,9 +14,11 @@
 import type { KeyObject } from "node:crypto";
 import { createPublicKey, verify } from "node:crypto";
 
-import type { AttributeValue } from "@aws-sdk/client-dynamodb";
-import { DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
-import { isKeyId } from "@repo/platform-contract/key-id";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import type { KeyTableItem } from "@repo/key-tables/item";
+import { KeysRefused } from "@repo/key-tables/keys-refused";
+import { readPublicKeys } from "@repo/key-tables/public-keys-table";
+import { scanKeyTable } from "@repo/key-tables/scan-key-table";
 import { loggableErrorName } from "@repo/utils/loggable-error-name";
 import type { Env } from "@repo/utils/required-env";
 import { requiredEnv } from "@repo/utils/required-env";
@@ -58,9 +60,6 @@ export const KEYS_MIN_INTERVAL_MS = 10 * 1000;
  * many times before any call fails.
  */
 export const KEYS_MAX_STALE_MS = 5 * 60 * 1000;
-
-// The item key rotation keeps its count of changes in, beside the keys.
-const VERSION_ITEM = "#version";
 
 /** One of the edge's public keys, and the times it signs between, in seconds since the epoch. */
 export interface CallerTokenKey {
@@ -120,20 +119,11 @@ export function createCallerTokenVerifier(
   };
 }
 
-/** One item of the public keys table, as DynamoDB gives it. */
-export type KeyItem = Readonly<Record<string, AttributeValue>>;
-
 export interface CallerTokenKeysOptions {
   /** Reads every item of the public keys table. */
-  readonly read: () => Promise<readonly KeyItem[]>;
+  readonly read: () => Promise<readonly KeyTableItem[]>;
   readonly now?: () => number;
 }
-
-const seconds = (value: AttributeValue | undefined): number | undefined => {
-  if (value?.N === undefined) return undefined;
-  const number = Number(value.N);
-  return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
-};
 
 // The public key as KMS made it: DER, as a SubjectPublicKeyInfo. Anything but Ed25519 is refused.
 function ed25519Key(der: Uint8Array): KeyObject | undefined {
@@ -149,19 +139,6 @@ function ed25519Key(der: Uint8Array): KeyObject | undefined {
   }
 }
 
-// Why the gateway itself refused what a read gave it. Each is fixed, and says nothing of the item.
-type KeysRefusal =
-  | "item_without_key_id"
-  | "item_not_a_key"
-  | "revoked_item_with_key"
-  | "more_than_one_page";
-
-class KeysRefused extends Error {
-  constructor(readonly reason: KeysRefusal) {
-    super(`The caller token's keys were refused: ${reason}`);
-  }
-}
-
 // Why a read failed, as a log may say it: the gateway's own reason, or the error's name, which
 // for an answer from DynamoDB is AWS's code for it. No refusal of the gateway's own has the shape
 // of a name, so one is never read as the other. Never anything of an item.
@@ -169,62 +146,28 @@ function readFailure(error: unknown): string {
   return error instanceof KeysRefused ? error.reason : loggableErrorName(error);
 }
 
-// The table as key rotation writes it: a key's item gives the key and the times it signs between.
-// A revoked key's record and the version item hold no key, and are passed over. Anything else
-// refuses the read whole: the table was not written as rotation writes it. So does a revoked key's
-// record that holds a key, as rotation's own read of it does: it is one or the other.
-function parseKeyItems(items: readonly KeyItem[]): Map<string, CallerTokenKey> {
-  const parsed = new Map<string, CallerTokenKey>();
-  for (const item of items) {
-    const kid = item.keyId?.S;
-    if (kid === VERSION_ITEM) continue;
-    if (kid === undefined || !isKeyId(kid)) {
-      throw new KeysRefused("item_without_key_id");
-    }
-    if (item.revokedAt !== undefined) {
-      if (item.publicKey !== undefined) {
-        throw new KeysRefused("revoked_item_with_key");
-      }
-      continue;
-    }
-    const publicKey = item.publicKey?.B;
-    const key = publicKey === undefined ? undefined : ed25519Key(publicKey);
-    const signsFrom = seconds(item.activeFrom);
-    const signsUntil = seconds(item.activeUntil);
-    if (
-      key === undefined ||
-      signsFrom === undefined ||
-      (item.activeUntil !== undefined &&
-        (signsUntil === undefined || signsUntil <= signsFrom))
-    ) {
-      throw new KeysRefused("item_not_a_key");
-    }
-    parsed.set(kid, {
-      key,
-      signsFrom,
-      ...(signsUntil !== undefined && { signsUntil }),
-    });
-  }
-  return parsed;
-}
-
-/**
- * Reads every item of the table, in one page. A table that needs another isn't one rotation
- * keeps, which is a few keys, so the read fails rather than go on page by page.
- */
-export function scanKeyTable(
-  dynamodb: Pick<DynamoDBClient, "send">,
-  table: string,
-): () => Promise<readonly KeyItem[]> {
-  return async () => {
-    const { Items, LastEvaluatedKey } = await dynamodb.send(
-      new ScanCommand({ TableName: table }),
-    );
-    if (Items === undefined || LastEvaluatedKey !== undefined) {
-      throw new KeysRefused("more_than_one_page");
-    }
-    return Items;
-  };
+// The table as `@repo/key-tables` reads it: a key's item gives the key and the times it signs
+// between. A table that was not written as rotation writes it refuses the read whole, and so does
+// one that holds a key that isn't Ed25519.
+function parseKeyItems(
+  items: readonly KeyTableItem[],
+): Map<string, CallerTokenKey> {
+  return new Map(
+    readPublicKeys(items).keys.map(
+      ({ keyId, publicKey, activeFrom, activeUntil }) => {
+        const key = ed25519Key(publicKey);
+        if (key === undefined) throw new KeysRefused("item_not_a_key");
+        return [
+          keyId,
+          {
+            key,
+            signsFrom: activeFrom,
+            ...(activeUntil !== undefined && { signsUntil: activeUntil }),
+          },
+        ];
+      },
+    ),
+  );
 }
 
 /**
@@ -349,6 +292,8 @@ export function readCallerTokenVerifier(
   });
   return createCallerTokenVerifier({
     audience,
-    keys: createCallerTokenKeys({ read: scanKeyTable(dynamodb, table) }),
+    keys: createCallerTokenKeys({
+      read: () => scanKeyTable(dynamodb, table),
+    }),
   });
 }
