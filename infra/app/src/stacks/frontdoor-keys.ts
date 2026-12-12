@@ -9,6 +9,7 @@ import {
 } from "@repo/frontdoor-infra";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
 import { gatewayRolePattern } from "@repo/gateway-infra";
+import { roleArnOf } from "@repo/infra-constructs";
 import { Stack } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 
@@ -57,7 +58,7 @@ export class FrontdoorCallerTokenKeysStack extends Stack {
     const { account } = environment.frontdoor;
     // By the names the roles are created with: the edge's stack deploys after this one, and key
     // rotation's role is made below.
-    const roleArn = (name: string) => `arn:aws:iam::${account}:role/${name}`;
+    const roleArn = (name: string) => roleArnOf(account, name);
     // The edge's role, which reads the private keys and decrypts them to sign.
     const edgeRoleArn = roleArn(edgeRoleName(environment.name));
 
@@ -81,9 +82,8 @@ export class FrontdoorCallerTokenKeysStack extends Stack {
       // the pattern reaches no other environment's gateways.
       publicKeyReaderRoleArns: environment.domainAccounts
         .filter(({ gateways }) => gateways.length > 0)
-        .map(
-          ({ account: domainAccount }) =>
-            `arn:aws:iam::${domainAccount}:role/${gatewayRolePattern(environment.name)}`,
+        .map(({ account: domainAccount }) =>
+          roleArnOf(domainAccount, gatewayRolePattern(environment.name)),
         ),
     });
   }

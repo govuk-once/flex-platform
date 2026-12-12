@@ -12,7 +12,7 @@ import {
   wrappingKeyAliasName,
 } from "@repo/frontdoor-infra";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
-import { CrossRegionParameters } from "@repo/infra-constructs";
+import { CrossRegionParameters, roleArnOf } from "@repo/infra-constructs";
 import { Stack } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 
@@ -60,7 +60,7 @@ export class FrontdoorSealingKeysStack extends Stack {
     const { account } = environment.frontdoor;
     // By the names the roles are created with: a policy names a role, never refers to it. The
     // edge's stack deploys after this one, and the other roles are made below.
-    const roleArn = (name: string) => `arn:aws:iam::${account}:role/${name}`;
+    const roleArn = (name: string) => roleArnOf(account, name);
     // The edge's role, which reads the private keys and decrypts them to unseal.
     const edgeRoleArn = roleArn(edgeRoleName(environment.name));
 
