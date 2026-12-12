@@ -3,18 +3,18 @@ import { basename, dirname } from "node:path";
 
 import {
   functionRoleStatements,
+  functionSchedule,
   PlatformLogGroup,
 } from "@repo/infra-constructs";
-import { type Acknowledgment, Duration, Stack, Validations } from "aws-cdk-lib";
+import { type Acknowledgment, Duration, Validations } from "aws-cdk-lib";
 import {
   Alarm,
   ComparisonOperator,
   TreatMissingData,
 } from "aws-cdk-lib/aws-cloudwatch";
 import {
-  Effect,
   PolicyDocument,
-  PolicyStatement,
+  type PolicyStatement,
   Role,
   ServicePrincipal,
 } from "aws-cdk-lib/aws-iam";
@@ -25,7 +25,6 @@ import {
   Function,
   Runtime,
 } from "aws-cdk-lib/aws-lambda";
-import { CfnSchedule } from "aws-cdk-lib/aws-scheduler";
 import { StringListParameter, StringParameter } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
@@ -141,52 +140,13 @@ export class GatewaySchedule extends Construct {
       ],
     };
 
-    // Written out rather than with CDK's Scheduler target, which makes its own role under an ID
-    // derived from the stack, so the logical ID would differ between environments.
-    const stack = Stack.of(this);
-    const schedulerRole = new Role(this, "SchedulerRole", {
-      roleName: props.schedulerRoleName,
-      assumedBy: new ServicePrincipal("scheduler.amazonaws.com", {
-        conditions: {
-          // Scheduler gives its schedule group's ARN as the source, never the schedule's.
-          StringEquals: {
-            "aws:SourceAccount": stack.account,
-            "aws:SourceArn": stack.formatArn({
-              service: "scheduler",
-              resource: "schedule-group",
-              resourceName: "default",
-            }),
-          },
-        },
-      }),
-      inlinePolicies: {
-        Invoke: new PolicyDocument({
-          statements: [
-            new PolicyStatement({
-              effect: Effect.ALLOW,
-              actions: ["lambda:InvokeFunction"],
-              resources: [this.function.functionArn],
-            }),
-          ],
-        }),
-      },
-    });
-
-    new CfnSchedule(this, "Schedule", {
-      name: props.functionName,
+    functionSchedule(this, {
+      scheduleId: "Schedule",
+      scheduleName: props.functionName,
       description: props.description,
-      // No timezone, so UTC, as codegen documents the expression.
       scheduleExpression: props.scheduleExpression,
-      flexibleTimeWindow: { mode: "OFF" },
-      state: "ENABLED",
-      target: {
-        arn: this.function.functionArn,
-        roleArn: schedulerRole.roleArn,
-        retryPolicy: {
-          maximumRetryAttempts: 0,
-          maximumEventAgeInSeconds: EVENT_AGE.toSeconds(),
-        },
-      },
+      function: this.function,
+      roleName: props.schedulerRoleName,
     });
 
     // One failure is enough: a script that stops halfway may have left an upstream's credentials
