@@ -2,6 +2,7 @@ import { generateKeyPairSync, type KeyObject, verify } from "node:crypto";
 
 import { type DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
 import { DecryptCommand, type KMSClient } from "@aws-sdk/client-kms";
+import { privateKeyItem } from "@repo/key-tables/private-keys-table";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import {
@@ -31,16 +32,16 @@ function testKey(kid: string, activeFrom = 0, activeUntil?: number): TestKey {
   };
 }
 
-// The item key rotation writes for a key, its private key "encrypted" as its kid.
+const NO_KEY = "item_not_a_key";
+
+// The item key rotation writes for a key, with its writer, its private key "encrypted" as its kid.
 function itemOf({ kid, activeFrom, activeUntil }: TestKey) {
-  return {
-    keyId: { S: kid },
-    privateKey: { B: new Uint8Array(Buffer.from(kid)) },
-    activeFrom: { N: String(activeFrom) },
-    ...(activeUntil !== undefined && {
-      activeUntil: { N: String(activeUntil) },
-    }),
-  };
+  return privateKeyItem({
+    keyId: kid,
+    privateKey: new Uint8Array(Buffer.from(kid)),
+    activeFrom,
+    ...(activeUntil !== undefined && { activeUntil }),
+  });
 }
 
 interface FakeAwsOptions {
@@ -271,21 +272,26 @@ describe("createSigningKeyLoader", () => {
   it("refuses a table that needs more than one read, rather than sign from part of it", async () => {
     const aws = fakeAws([KEY], { lastEvaluatedKey: { keyId: { S: KEY.kid } } });
     await expect(loader(aws, () => 0)()).rejects.toThrow(
-      "The private keys table answered with more than one page",
+      "The keys table was refused: more_than_one_page",
     );
     expect(aws.decrypts()).toBe(0);
   });
 
   it.each([
-    ["a key ID that isn't one", { keyId: { S: "../x" } }],
-    ["a private key that isn't binary", { privateKey: { S: "AQID" } }],
-    ["a start that isn't a number", { activeFrom: { S: "0" } }],
-    ["a start that isn't a whole second", { activeFrom: { N: "1.5" } }],
-    ["an end before the start", { activeUntil: { N: "0" } }],
-    ["an end that isn't a number", { activeUntil: { S: "60" } }],
+    [
+      "a key ID that isn't one",
+      { keyId: { S: "../x" } },
+      "item_without_key_id",
+    ],
+    ["a private key that isn't binary", { privateKey: { S: "AQID" } }, NO_KEY],
+    ["a start that isn't a number", { activeFrom: { S: "0" } }, NO_KEY],
+    ["a start that isn't a whole second", { activeFrom: { N: "1.5" } }, NO_KEY],
+    ["a start before the epoch", { activeFrom: { N: "-1" } }, NO_KEY],
+    ["an end before the start", { activeUntil: { N: "0" } }, NO_KEY],
+    ["an end that isn't a number", { activeUntil: { S: "60" } }, NO_KEY],
   ])(
     "refuses the whole table for %s, decrypting nothing",
-    async (_, fields) => {
+    async (_, fields, reason) => {
       const aws = fakeAws([KEY], {
         items: () => [
           itemOf(testKey("20261106T110000Z")),
@@ -293,7 +299,7 @@ describe("createSigningKeyLoader", () => {
         ],
       });
       await expect(loader(aws, () => 0)()).rejects.toThrow(
-        "The private keys table holds something that isn't a key",
+        `The keys table was refused: ${reason}`,
       );
       expect(aws.decrypts()).toBe(0);
     },

@@ -150,15 +150,19 @@ means every call doesn't ask a store that can't be reached.
 
 Each read scans the whole table in one page. Rotation never keeps enough keys to need a second
 page, so a table that does is treated as wrong and the read fails. Each key's item gives an Ed25519
-public key, in DER, and the times it signs between. The gateway passes over a revoked key's record
-and `#version`, which hold no key.
+public key, in DER, and the times it signs between. A revoked key's record and `#version` hold
+no key, so the gateway takes none from them, but it holds each to its form.
 
 The whole read fails if the table holds:
 
 - anything else;
 - a key of any other type;
-- a revoked key's record that holds a key. Rotation's own read refuses this too: an item is a key
-  or the record of one revoked, never both.
+- a revoked key's record that holds a key, or holds no time;
+- a `#version` that holds no count.
+
+The gateway reads each item with the code
+[rotation writes it with](/flex-platform/frontdoor/key-rotation/#writing-the-tables), so it
+refuses exactly what rotation never writes.
 
 If a read fails, the gateway keeps the keys it has for five minutes from the last read that worked.
 That is time for a failed read to be tried again many times. A key revoked in that time is one the
@@ -173,7 +177,8 @@ read's `reason` is one of:
 
 - AWS's name for the error, such as `AccessDeniedException`;
 - if the gateway itself refused what the table held, one of `item_without_key_id`,
-  `item_not_a_key`, `revoked_item_with_key` and `more_than_one_page`;
+  `item_not_a_key`, `item_not_a_version`, `revoked_item_with_key`, `revoked_item_without_time` and
+  `more_than_one_page`;
 - `unnamed_error`, for an error with no name of that kind.
 
 The line never holds the error's message, an item or a key.

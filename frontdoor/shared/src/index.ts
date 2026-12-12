@@ -7,7 +7,6 @@
 export type { BearerTokenRejection } from "./bearer-token.ts";
 export { bearerToken } from "./bearer-token.ts";
 export { SIGNING_KEY_PURPOSE } from "./caller-token.ts";
-export type { PrivateKeyItem } from "./key-tables.ts";
-export { SIGNING_KEY_REGION } from "./key-tables.ts";
 export { isRoutable } from "./routable-path.ts";
+export { SIGNING_KEY_REGION } from "./signing-key-region.ts";
 export type { TrustedIssuer } from "./trusted-issuer.ts";

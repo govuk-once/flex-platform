@@ -45,6 +45,8 @@ describe("sectionInfra", () => {
   it.each([
     ["@repo/infra-constructs"],
     ["@repo/utils/sorted-names"],
+    ["@repo/platform-contract/headers"],
+    ["@repo/key-tables/item"],
     ["@repo/frontdoor-shared"],
     ["@repo/frontdoor-origin-request"],
     ["aws-cdk-lib/aws-s3"],

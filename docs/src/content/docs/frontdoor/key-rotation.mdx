@@ -73,6 +73,12 @@ The transaction refuses a run whose view of the tables is stale. Every transacti
 read anything else. So if anything changed since the run read the tables, the run writes nothing,
 and fails.
 
+One package, `@repo/key-tables`, holds what each item of the two tables is, written and read.
+Rotation writes every item with it, and reads its own tables with it. So does everything else that
+reads a key: the edge, the JWKS function and the gateways. A test in the package reads back every
+item it writes. So a reader refuses exactly what rotation never writes: an item that is no key,
+no revoked key's record and no `#version`, or a time that is not a whole number of seconds.
+
 ## The first run
 
 On an environment's first run, the first key starts at once, since no edge has signed anything
