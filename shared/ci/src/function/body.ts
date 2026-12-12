@@ -1,5 +1,7 @@
 // A pipeline's request body: a short JSON object, holding only the fields its route names.
 
+import { ownFields } from "@repo/utils/own-fields";
+
 import type { FunctionUrlEvent } from "./types.ts";
 
 // Every body is at most a few short fields. Far longer is not one.
@@ -19,13 +21,7 @@ export function fieldsOf(
   } catch {
     return "body";
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return "body";
-  }
-  // Own fields only: `JSON.parse` gives an object whose prototype answers to other names.
-  const fields = new Map<string, unknown>(Object.entries(parsed));
-  if ([...fields.keys()].some((name) => !allowed.has(name))) return "body";
-  return fields;
+  return ownFields(parsed, allowed) ?? "body";
 }
 
 function bodyText(event: FunctionUrlEvent): string | undefined {
