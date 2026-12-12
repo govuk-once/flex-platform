@@ -1,4 +1,4 @@
-import type { DriverDefinition } from "@repo/gateway-config";
+import type { DriverDefinition, GatewayConfig } from "@repo/gateway-config";
 import { defineGateway } from "@repo/gateway-config";
 import type {
   DriverContext,
@@ -22,11 +22,13 @@ import {
   createCallerTokenVerifier,
 } from "./caller-token.ts";
 import { GatewayError } from "./errors.ts";
-import type { AnyGatewayConfig, HandlerDeps } from "./handler.ts";
+import type { AnyOperations, HandlerDeps } from "./handler.ts";
 import { createHandler as createGatewayHandler } from "./handler.ts";
 import { createLogger } from "./logging.ts";
 
 // -- Helpers ------------------------------------------------------------------
+
+type AnyGatewayConfig = GatewayConfig<DriverDefinition, AnyOperations>;
 
 // The verifier's own tests cover tokens. Here a token is `pairwiseId:<id>`, verified as that
 // user, or `forged`, refused as a token that fails its checks.

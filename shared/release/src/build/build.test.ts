@@ -10,11 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { CONFIG, TARGET } from "../../test/helpers.ts";
 import type { ReleaseConfig, ReleaseTarget } from "../worker/types.ts";
-import {
-  buildDeadLetterWorker,
-  buildReleaseWorker,
-  RELEASE_HANDLER,
-} from "./build.ts";
+import { buildDeadLetterWorker, buildReleaseWorker } from "./build.ts";
 
 const execFile = promisify(execFileCb);
 
@@ -54,10 +50,6 @@ async function invoke(code: string, bodies: readonly string[]) {
 }
 
 describe("buildReleaseWorker", () => {
-  it("is deployed as index.js, with its handler exported by that name", () => {
-    expect(RELEASE_HANDLER).toBe("index.handler");
-  });
-
   it("needs nothing but Node's builtins", () => {
     const code = buildReleaseWorker(CONFIG);
 

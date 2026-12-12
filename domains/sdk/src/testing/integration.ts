@@ -7,6 +7,8 @@
 
 import { createHash } from "node:crypto";
 
+import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
+import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
 import {
   CI_TOKEN_HEADER,
   CORRELATION_ID_HEADER,
@@ -114,15 +116,9 @@ async function jobToken(
 // The GitHub environment the job runs in, which names the platform's environment to test in. It is
 // read from the job's own token, so it is the one the pipeline API will see, which verifies it.
 function jobEnvironment(token: string): string {
-  const [, payload = ""] = token.split(".");
-  let claims: unknown;
-  try {
-    claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-  } catch {
-    claims = undefined;
-  }
+  const claims = jwtSegmentObject(token.split(".")[1]);
   const environment = stringField(claims, "environment");
-  if (environment === undefined || !/^[a-z][a-z0-9-]*$/.test(environment)) {
+  if (environment === undefined || !isPlatformName(environment)) {
     throw new Error(
       "The job runs in no GitHub environment named for the platform's. Give the job one, such as `environment: development`",
     );
