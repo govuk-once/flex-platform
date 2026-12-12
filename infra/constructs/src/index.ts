@@ -3,6 +3,7 @@ export {
   functionArn,
   logGroupArn,
   roleArn,
+  roleArnOf,
   tableArn,
 } from "./arns.ts";
 export { PlatformBucket } from "./bucket.ts";
