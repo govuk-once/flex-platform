@@ -70,19 +70,13 @@ function rejection(
   return {
     status,
     statusDescription,
-    headers: headers(traceId, {
+    headers: {
+      "content-type": [{ key: "Content-Type", value: "application/json" }],
+      [CORRELATION_ID_HEADER]: [{ key: "X-Correlation-Id", value: traceId }],
       [REJECTED_BY_HEADER]: [{ key: "X-Rejected-By", value: "lambda-edge" }],
       ...extra,
-    }),
+    },
     body: JSON.stringify({ message, type }),
     bodyEncoding: "text",
-  };
-}
-
-function headers(traceId: string, extra: CloudFrontHeaders): CloudFrontHeaders {
-  return {
-    "content-type": [{ key: "Content-Type", value: "application/json" }],
-    [CORRELATION_ID_HEADER]: [{ key: "X-Correlation-Id", value: traceId }],
-    ...extra,
   };
 }
