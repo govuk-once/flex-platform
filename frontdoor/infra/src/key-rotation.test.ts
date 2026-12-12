@@ -339,7 +339,7 @@ describe("KeyRotation", () => {
       }),
       Policies: Match.exact([
         {
-          PolicyName: "InvokeKeyRotation",
+          PolicyName: "Invoke",
           PolicyDocument: {
             Statement: [
               {

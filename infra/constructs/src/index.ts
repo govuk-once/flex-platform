@@ -29,6 +29,10 @@ export {
   logGroupWriteStatements,
   type RoleStatements,
 } from "./function-role.ts";
+export {
+  functionSchedule,
+  type FunctionScheduleProps,
+} from "./function-schedule.ts";
 export { PlatformLogGroup } from "./log-group.ts";
 export { DnsFirewall } from "./network/dns-firewall.ts";
 export { dnsAllowlist } from "./network/dns-names.ts";
