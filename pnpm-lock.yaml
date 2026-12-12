@@ -319,6 +319,9 @@ importers:
       '@repo/platform-contract':
         specifier: workspace:*
         version: link:../../packages/lib/platform-contract
+      '@repo/rolldown-config':
+        specifier: workspace:*
+        version: link:../../packages/config/rolldown-config
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/config/tsconfig
@@ -337,9 +340,6 @@ importers:
       rolldown:
         specifier: 1.4.0
         version: 1.4.0
-      rolldown-plugin-dts:
-        specifier: 0.30.4
-        version: 0.30.4(@volar/typescript@2.4.28(typescript@6.0.3))(rolldown@1.4.0)(typescript@6.0.3)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -784,6 +784,9 @@ importers:
       '@repo/gateway-core':
         specifier: workspace:*
         version: link:../core
+      '@repo/rolldown-config':
+        specifier: workspace:*
+        version: link:../../../packages/config/rolldown-config
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../../packages/config/tsconfig
@@ -799,9 +802,6 @@ importers:
       rolldown:
         specifier: 1.4.0
         version: 1.4.0
-      rolldown-plugin-dts:
-        specifier: 0.30.4
-        version: 0.30.4(@volar/typescript@2.4.28(typescript@6.0.3))(rolldown@1.4.0)(typescript@6.0.3)
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -825,6 +825,9 @@ importers:
       '@repo/gateway-schema':
         specifier: workspace:*
         version: link:../schema
+      '@repo/rolldown-config':
+        specifier: workspace:*
+        version: link:../../../packages/config/rolldown-config
       '@repo/utils':
         specifier: workspace:*
         version: link:../../../packages/lib/utils
@@ -846,9 +849,6 @@ importers:
       rolldown:
         specifier: 1.4.0
         version: 1.4.0
-      rolldown-plugin-dts:
-        specifier: 0.30.4
-        version: 0.30.4(@volar/typescript@2.4.28(typescript@6.0.3))(rolldown@1.4.0)(typescript@6.0.3)
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -1182,6 +1182,34 @@ importers:
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
+      eslint:
+        specifier: 10.16.0
+        version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/config/rolldown-config:
+    dependencies:
+      '@repo/utils':
+        specifier: workspace:*
+        version: link:../../lib/utils
+      rolldown:
+        specifier: ^1.2.0
+        version: 1.4.0
+      rolldown-plugin-dts:
+        specifier: 0.30.4
+        version: 0.30.4(@volar/typescript@2.4.28(typescript@6.0.3))(rolldown@1.4.0)(typescript@6.0.3)
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../vitest-config
       eslint:
         specifier: 10.16.0
         version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
