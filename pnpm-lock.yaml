@@ -236,6 +236,9 @@ importers:
       '@repo/infra-constructs':
         specifier: workspace:*
         version: link:../../infra/constructs
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       aws-cdk-lib:
         specifier: 2.278.0
         version: 2.278.0(constructs@10.8.1)
@@ -270,6 +273,9 @@ importers:
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/config/eslint-config
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/shared-common':
         specifier: workspace:*
         version: link:../../shared/common
@@ -310,6 +316,9 @@ importers:
       '@repo/gateway-runtime':
         specifier: workspace:*
         version: link:../../gateways/shared/runtime
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/tsconfig':
         specifier: workspace:*
         version: link:../../packages/config/tsconfig
@@ -366,6 +375,9 @@ importers:
       '@repo/infra-constructs':
         specifier: workspace:*
         version: link:../../infra/constructs
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../packages/lib/utils
@@ -409,6 +421,9 @@ importers:
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../packages/lib/utils
@@ -446,6 +461,9 @@ importers:
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../packages/lib/utils
@@ -483,6 +501,9 @@ importers:
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../packages/lib/utils
@@ -529,6 +550,9 @@ importers:
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../packages/lib/utils
@@ -569,6 +593,9 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../packages/lib/cloudfront-js-utils
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
@@ -597,6 +624,9 @@ importers:
       '@repo/frontdoor-shared':
         specifier: workspace:*
         version: link:../shared
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
@@ -931,6 +961,9 @@ importers:
       '@repo/gateway-core':
         specifier: workspace:*
         version: link:../core
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../../packages/lib/utils
@@ -1014,6 +1047,9 @@ importers:
       '@repo/infra-constructs':
         specifier: workspace:*
         version: link:../constructs
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/shared-common':
         specifier: workspace:*
         version: link:../../shared/common
@@ -1161,6 +1197,9 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../lib/cloudfront-js-utils
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../lib/platform-contract
       acorn:
         specifier: 8.19.0
         version: 8.19.0
@@ -1255,6 +1294,24 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/lib/platform-contract:
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../config/eslint-config
+      '@repo/tsconfig':
+        specifier: workspace:*
+        version: link:../../config/tsconfig
+      '@repo/vitest-config':
+        specifier: workspace:*
+        version: link:../../config/vitest-config
+      eslint:
+        specifier: 10.16.0
+        version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/lib/utils:
     devDependencies:
       '@repo/eslint-config':
@@ -1327,6 +1384,9 @@ importers:
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/shared-common':
         specifier: workspace:*
         version: link:../common
@@ -1395,6 +1455,9 @@ importers:
       '@repo/infra-constructs':
         specifier: workspace:*
         version: link:../../infra/constructs
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/shared-ci':
         specifier: workspace:*
         version: link:../ci
@@ -1490,9 +1553,9 @@ importers:
       '@repo/cloudfront-js-utils':
         specifier: workspace:*
         version: link:../../packages/lib/cloudfront-js-utils
-      '@repo/shared-common':
+      '@repo/platform-contract':
         specifier: workspace:*
-        version: link:../common
+        version: link:../../packages/lib/platform-contract
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*

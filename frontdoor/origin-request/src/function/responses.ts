@@ -1,3 +1,8 @@
+import {
+  CORRELATION_ID_HEADER,
+  REJECTED_BY_HEADER,
+} from "@repo/platform-contract/headers";
+
 import type { CloudFrontHeaders, CloudFrontResultResponse } from "./types.ts";
 
 // The app relies on this 401 exactly, the CloudFront Function's own, so it never changes.
@@ -66,7 +71,7 @@ function rejection(
     status,
     statusDescription,
     headers: headers(traceId, {
-      "x-rejected-by": [{ key: "X-Rejected-By", value: "lambda-edge" }],
+      [REJECTED_BY_HEADER]: [{ key: "X-Rejected-By", value: "lambda-edge" }],
       ...extra,
     }),
     body: JSON.stringify({ message, type }),
@@ -77,7 +82,7 @@ function rejection(
 function headers(traceId: string, extra: CloudFrontHeaders): CloudFrontHeaders {
   return {
     "content-type": [{ key: "Content-Type", value: "application/json" }],
-    "x-correlation-id": [{ key: "X-Correlation-Id", value: traceId }],
+    [CORRELATION_ID_HEADER]: [{ key: "X-Correlation-Id", value: traceId }],
     ...extra,
   };
 }

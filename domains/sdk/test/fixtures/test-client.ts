@@ -2,7 +2,8 @@
 // network: the caller step, routing, validation and the checks on what a handler returns. It
 // sends a caller token as the Frontdoor would, unsigned, since a domain never verifies one.
 
-import { CALLER_TOKEN_HEADER } from "../../src/http.ts";
+import { CALLER_TOKEN_HEADER } from "@repo/platform-contract/headers";
+
 import { createApp } from "../../src/runtime/app.ts";
 import { appFetch, type Verbs, verbs } from "../../src/testing/send.ts";
 import type { DomainConfig } from "../../src/types.ts";

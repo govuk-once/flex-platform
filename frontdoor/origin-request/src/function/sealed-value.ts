@@ -14,11 +14,11 @@ import {
 } from "node:crypto";
 
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
-import { isKeyId } from "@repo/frontdoor-shared";
 import {
   sealedValueParts,
   type SealedValueRejection,
 } from "@repo/frontdoor-shared/sealed-value";
+import { isKeyId } from "@repo/platform-contract/key-id";
 
 /** RSA-OAEP with SHA-256, for the content key, and AES-256 in GCM, for the value. */
 const KEY_ALGORITHM = "RSA-OAEP-256";

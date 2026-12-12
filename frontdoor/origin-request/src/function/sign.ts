@@ -3,6 +3,11 @@
 // invocation in its reserved environment variables; there is no secret to keep.
 
 import type { Credentials } from "@repo/lambda-function";
+import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  UNSEALED_HEADER,
+} from "@repo/platform-contract/headers";
 import { Hash } from "@smithy/hash-node";
 import { SignatureV4 } from "@smithy/signature-v4";
 
@@ -14,13 +19,13 @@ const SERVICE = "execute-api";
 // The only headers the signature covers, besides the host and its own. CloudFront adds and
 // changes headers after the function returns (`Via`, `X-Forwarded-For`), so a signature over
 // those would fail at the origin. Each is signed only when it has one value, so what is signed is
-// exactly what is sent. `x-flex-secure` and `x-flex-unsealed` are the function's own.
+// exactly what is sent. The caller token's header and the unsealed value's are the function's own.
 export const SIGNED_HEADERS = [
   "accept",
   "content-type",
-  "x-correlation-id",
-  "x-flex-secure",
-  "x-flex-unsealed",
+  CORRELATION_ID_HEADER,
+  CALLER_TOKEN_HEADER,
+  UNSEALED_HEADER,
 ];
 
 // A query name an object literal reads as its prototype. The signer canonicalises a query through

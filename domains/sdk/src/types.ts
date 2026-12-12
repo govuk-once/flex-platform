@@ -1,8 +1,9 @@
+import type { ServedMethod } from "@repo/platform-contract/served-methods";
 import type { ZodObject, ZodType } from "zod";
 
-import type { HttpMethod, ResponseStatusCode } from "./http.ts";
+import type { ResponseStatusCode } from "./http.ts";
 
-export type RouteKey = `${HttpMethod} /v${number}/${string}`;
+export type RouteKey = `${ServedMethod} /v${number}/${string}`;
 
 // "DELETE" from "DELETE /v1/todos/{id}".
 export type MethodOf<Key extends string> =
@@ -10,7 +11,7 @@ export type MethodOf<Key extends string> =
 
 /** A route key read into its parts. */
 export interface ParsedRouteKey {
-  readonly method: HttpMethod;
+  readonly method: ServedMethod;
   readonly parameters: readonly string[];
   // The key with every parameter's name blanked, so two keys that match the same requests
   // compare equal: `GET /v1/todos/{id}` and `GET /v1/todos/{todoId}` are one route.

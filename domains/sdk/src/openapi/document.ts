@@ -2,10 +2,13 @@
 // with what the SDK answers on any route. The platform's parts, its server, access token and the
 // Frontdoor's and API Gateway's answers, are added when the document is published, not here.
 
+import {
+  SEALED_HEADER,
+  SEALED_VALUE_MAX_LENGTH,
+} from "@repo/platform-contract/headers";
 import type { ZodType } from "zod";
 
 import { checkDomain, DomainConfigError } from "../check-domain.ts";
-import { SEALED_HEADER, SEALED_VALUE_MAX_LENGTH } from "../http.ts";
 import type { DomainConfig } from "../types.ts";
 import {
   jsonContent,

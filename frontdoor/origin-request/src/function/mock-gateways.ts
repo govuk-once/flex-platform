@@ -3,7 +3,7 @@
 // gateway client reads it, and the mocks check it. Only the environment's test users may choose,
 // and only the environment's own gateways.
 
-import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
+import { MOCK_GATEWAYS_HEADER } from "@repo/platform-contract/headers";
 
 import type { CloudFrontHeaders, MockGatewaysConfig } from "./types.ts";
 

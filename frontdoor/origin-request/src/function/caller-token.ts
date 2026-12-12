@@ -11,10 +11,13 @@ import { type KeyObject, sign } from "node:crypto";
 
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import type { KMSClient } from "@aws-sdk/client-kms";
+import { SIGNING_KEY_PURPOSE } from "@repo/frontdoor-shared";
 import {
+  CALLER_TOKEN_ALGORITHM,
   CALLER_TOKEN_TTL_SECONDS,
-  SIGNING_KEY_PURPOSE,
-} from "@repo/frontdoor-shared";
+  type CallerTokenHeader,
+  type CallerTokenPayload,
+} from "@repo/platform-contract/caller-token";
 import { keptWhile } from "@repo/utils/kept-while";
 
 import {
@@ -147,15 +150,11 @@ async function decrypt(
   return key;
 }
 
-export interface CallerTokenClaims {
-  readonly pairwiseId: string;
-  /** The domain the request was routed to, a name from the config. */
-  readonly domain: string;
-  /** The request's ID, CloudFront's, so a gateway call traces to the request that made it. */
-  readonly jti: string;
-  /** The gateways whose mocks a test user chose. Signed only with one in it. */
-  readonly mockGateways?: readonly string[];
-}
+/** The claims a request gives the signer. It sets the rest itself. */
+export type CallerTokenClaims = Pick<
+  CallerTokenPayload,
+  "pairwiseId" | "domain" | "jti" | "mockGateways"
+>;
 
 export type SignCallerToken = (claims: CallerTokenClaims) => Promise<string>;
 
@@ -189,7 +188,14 @@ export function createCallerTokenSigner(
       options.derivePushId(pairwiseId),
     ]);
     const iat = Math.floor(now() / 1000);
-    const input = `${base64url({ alg: "EdDSA", typ: "JWT", kid })}.${base64url({
+    // Each held to the contract, which a gateway and a domain read the token by: a field or a
+    // claim it doesn't name fails to compile.
+    const header: CallerTokenHeader = {
+      alg: CALLER_TOKEN_ALGORITHM,
+      typ: "JWT",
+      kid,
+    };
+    const payload: CallerTokenPayload = {
       pairwiseId,
       service: CALLER_SERVICE,
       pushId,
@@ -199,7 +205,8 @@ export function createCallerTokenSigner(
       exp: iat + CALLER_TOKEN_TTL_SECONDS,
       jti,
       ...(mockGateways.length > 0 && { mockGateways }),
-    })}`;
+    };
+    const input = `${base64url(header)}.${base64url(payload)}`;
     const signature = sign(null, Buffer.from(input), key).toString("base64url");
     return `${input}.${signature}`;
   };

@@ -8,13 +8,13 @@ import {
   HANDLER,
 } from "@repo/frontdoor-origin-request/build";
 import {
-  callerTokenAudience,
   SIGNING_KEY_PURPOSE,
   SIGNING_KEY_REGION,
   type TrustedIssuer,
 } from "@repo/frontdoor-shared";
 import { SEALING_KEY_PURPOSE } from "@repo/frontdoor-shared/sealed-value";
 import { bundledCode, requireRegion, tableArn } from "@repo/infra-constructs";
+import { callerTokenAudience } from "@repo/platform-contract/caller-token";
 import {
   ArnFormat,
   Duration,

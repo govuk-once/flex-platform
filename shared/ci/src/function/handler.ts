@@ -1,7 +1,10 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields } from "@repo/lambda-function";
-import { CI_TOKEN_HEADER } from "@repo/shared-common/ci-token";
+import {
+  CI_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+} from "@repo/platform-contract/headers";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { heldValue } from "@repo/utils/held-value";
 import { isTraceId } from "@repo/utils/is-trace-id";
@@ -137,7 +140,7 @@ function authorisedTarget(
 // the header is taken only when it has a trace ID's form, which holds no text of a caller's.
 // Anything else is replaced with one made from Lambda's ID for the request.
 function requestTraceId(event: FunctionUrlEvent, nowMs: number): string {
-  const correlationId = event.headers["x-correlation-id"];
+  const correlationId = event.headers[CORRELATION_ID_HEADER];
   if (correlationId !== undefined && isTraceId(correlationId)) {
     return correlationId;
   }
