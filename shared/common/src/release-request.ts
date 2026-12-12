@@ -11,6 +11,7 @@ import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
 import { isBundleVersion } from "@repo/utils/is-bundle-version";
 import { isTraceId } from "@repo/utils/is-trace-id";
+import { ownFields } from "@repo/utils/own-fields";
 import { ownValue } from "@repo/utils/own-value";
 
 import { isCommit, isGithubId } from "./forms.ts";
@@ -154,20 +155,6 @@ export function parseReleaseRequest(
     ...(runId !== undefined && { runId }),
     ...(commit !== undefined && { commit }),
   };
-}
-
-// An object's own fields, if it is a plain object that names no others. `JSON.parse` gives an
-// object whose prototype answers to other names.
-function ownFields(
-  value: unknown,
-  allowed: ReadonlySet<string>,
-): ReadonlyMap<string, unknown> | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-  const fields = new Map<string, unknown>(Object.entries(value));
-  if ([...fields.keys()].some((name) => !allowed.has(name))) return undefined;
-  return fields;
 }
 
 /**
