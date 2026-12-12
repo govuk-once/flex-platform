@@ -22,6 +22,7 @@
     "@repo/gateway-core": "workspace:*",
     "@repo/gateway-mock": "workspace:*",
     "@repo/gateway-schema": "workspace:*",
+    "@repo/rolldown-config": "workspace:*",
     "@repo/utils": "workspace:*",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
@@ -29,7 +30,6 @@
     "json-schema-faker": "0.6.4",
     "prettier": "3.10.2",
     "rolldown": "1.4.0",
-    "rolldown-plugin-dts": "0.30.4",
     "tsx": "4.23.15"
   },
   "devDependencies": {
