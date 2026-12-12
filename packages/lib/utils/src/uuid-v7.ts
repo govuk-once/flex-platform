@@ -1,6 +1,8 @@
 // A UUID of version 7 (RFC 9562), whose first 48 bits are the time it was made, in milliseconds.
-// So UUIDs made at different times sort as text in the order they were made. Node has no
-// generator for them. The caller passes the time and the random bytes, so a test can fix both.
+// So UUIDs made at different times sort as text in the order they were made. Node's generator
+// reads the clock and draws the random bits itself. This one takes both from the caller, so a
+// caller can use one reading of the clock for the ID and for the time it records beside it, as a
+// release request does with `requestedAt`, and a test can fix both.
 
 /** A UUID of version 7 made at `now`, in milliseconds since the epoch, from ten random bytes. */
 export function uuidV7(now: number, random: Uint8Array): string {
