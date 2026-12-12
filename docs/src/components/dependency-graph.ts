@@ -10,11 +10,13 @@ import { graphlib, layout } from "@dagrejs/dagre";
 import { heldValue } from "@repo/utils/held-value";
 import { sortedNames } from "@repo/utils/sorted-names";
 
-// Every package uses these, so drawing them would only add an arrow to each. The site is not a
-// library.
+// Tooling configuration. Every package uses the TypeScript, ESLint and Vitest configuration, so
+// drawing them would only add an arrow to each. Rolldown's builds the packages a release publishes
+// and is no part of their code. The site is not a library.
 const LEFT_OUT = new Set([
   "@repo/docs",
   "@repo/eslint-config",
+  "@repo/rolldown-config",
   "@repo/tsconfig",
   "@repo/vitest-config",
 ]);

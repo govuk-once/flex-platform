@@ -1,11 +1,16 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
 import { assertGatewayId } from "@repo/gateway-core";
+import {
+  declarations,
+  externalTo,
+  manifestPlugin,
+  PACKAGE_OUTPUT,
+} from "@repo/rolldown-config";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { rolldown } from "rolldown";
-import { dts } from "rolldown-plugin-dts";
 
 import {
   CLIENT_ENTRY_MODULE,
@@ -200,8 +205,6 @@ export async function bundleClient(
   const clientVersion = await sharedClientVersion();
   const version = clientPackageVersion(clientVersion, schemaVersion);
   const peers = { [CLIENT_PACKAGE]: clientPeerRange(clientVersion) };
-  // The package's own name is the mock's way to its index's types, never bundled into it.
-  const external = [...Object.keys(peers), name];
   const packageDir = path.join(clientDir, PACKAGE_DIR);
 
   const build = await rolldown({
@@ -213,8 +216,8 @@ export async function bundleClient(
       mock: path.join(clientDir, CLIENT_MOCK_MODULE),
     },
     platform: "node",
-    external: (id) =>
-      external.some((peer) => id === peer || id.startsWith(`${peer}/`)),
+    // The package's own name is the mock's way to its index's types, never bundled into it.
+    external: externalTo([...Object.keys(peers), name]),
     resolve: {
       alias: {
         [SHARED_TYPES]: require.resolve(SHARED_TYPES),
@@ -222,42 +225,23 @@ export async function bundleClient(
       },
     },
     plugins: [
-      // Declarations from each module's own annotations, read as rolldown reads the modules.
-      // The compiler emits none for a file it reaches through node_modules, which is how the
-      // workspace links the shared types.
-      dts({ generator: "oxc", tsconfig: false }),
+      declarations(),
+      manifestPlugin({
+        name,
+        version,
+        description: `The client for the Flex gateway "${gatewayId}".`,
+        exported: ["index", "mock"],
+        peerDependencies: peers,
+      }),
     ],
   });
-  let files: string[];
   try {
-    const { output } = await build.write({
+    await build.write({
       dir: packageDir,
-      format: "esm",
-      entryFileNames: "[name].js",
-      // Named without a hash, so the package's files are the same from one build to the next.
-      chunkFileNames: "[name].js",
+      ...PACKAGE_OUTPUT,
       banner: HEADER.trimEnd(),
     });
-    files = sortedNames(output.map(({ fileName }) => fileName));
   } finally {
     await build.close();
   }
-
-  const manifest = {
-    name,
-    version,
-    description: `The client for the Flex gateway "${gatewayId}".`,
-    type: "module",
-    exports: {
-      ".": { types: "./index.d.ts", default: "./index.js" },
-      "./mock": { types: "./mock.d.ts", default: "./mock.js" },
-    },
-    files,
-    sideEffects: false,
-    peerDependencies: peers,
-  };
-  await writeFile(
-    path.join(packageDir, "package.json"),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-  );
 }
