@@ -14,7 +14,8 @@
   "dependencies": {
     "@repo/cloudfront-function": "workspace:*",
     "@repo/cloudfront-js-utils": "workspace:*",
-    "@repo/frontdoor-shared": "workspace:*"
+    "@repo/frontdoor-shared": "workspace:*",
+    "@repo/platform-contract": "workspace:*"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

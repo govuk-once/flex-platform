@@ -1,3 +1,7 @@
+import {
+  CORRELATION_ID_HEADER,
+  REJECTED_BY_HEADER,
+} from "@repo/platform-contract/headers";
 import type { ScanStatus } from "@repo/shared-common";
 import type { ReleaseRecord } from "@repo/shared-common/release-table";
 
@@ -188,7 +192,7 @@ function answer(
     statusCode,
     traceId,
     { message, type },
-    { "x-rejected-by": "pipeline-api", ...extra },
+    { [REJECTED_BY_HEADER]: "pipeline-api", ...extra },
   );
 }
 
@@ -202,7 +206,7 @@ function json(
     statusCode,
     headers: {
       "content-type": "application/json",
-      "x-correlation-id": traceId,
+      [CORRELATION_ID_HEADER]: traceId,
       ...extra,
     },
     body: JSON.stringify(body),

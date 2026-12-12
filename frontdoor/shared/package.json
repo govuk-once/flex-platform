@@ -14,7 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@repo/cloudfront-js-utils": "workspace:*"
+    "@repo/cloudfront-js-utils": "workspace:*",
+    "@repo/platform-contract": "workspace:*"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

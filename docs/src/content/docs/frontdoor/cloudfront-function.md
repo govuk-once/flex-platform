@@ -135,7 +135,7 @@ It builds with `buildCloudFrontFunction`, from `@repo/cloudfront-function/build`
 - parses the result to check it declares `function handler` at the top level;
 - refuses a function over CloudFront's 10 KB limit.
 
-The function's code comes from three packages:
+The function's code comes from four packages:
 
 - `@repo/cloudfront-function` holds what is particular to a CloudFront Function: the event's
   types, the checks of a repeated header and of a JSON body, the removal of the headers a caller
@@ -143,12 +143,15 @@ The function's code comes from three packages:
 - `@repo/cloudfront-js-utils` holds the generic functions it uses: the trace ID, the encoding
   check, the decoding of a token's segments, the shape of an RS256 token, the check of a path,
   the rule a name follows, and what counts as a JSON content type.
-- `@repo/frontdoor-shared` holds the reading of `Authorization`, the methods, the path rule and
-  the form of a sealed value.
+- `@repo/platform-contract` holds what the Frontdoor agrees with the rest of the platform: the
+  names of the headers and the methods it serves.
+- `@repo/frontdoor-shared` holds the reading of `Authorization`, the path rule and the form of a
+  sealed value.
 
-Lambda@Edge uses the trace ID, the encoding check, the JSON content type, and everything in
-`@repo/frontdoor-shared` too, so the two functions can't disagree on any of them. The function
-built for [the pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api) uses the first two
+Lambda@Edge uses the trace ID, the encoding check, the JSON content type, the headers, the
+methods and everything in `@repo/frontdoor-shared` too, so the two functions can't disagree on
+any of them. The function built for
+[the pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api) uses the first three
 packages too.
 
 The function bundles what it imports from those packages, so that code is held to the same rules.
@@ -163,8 +166,8 @@ doesn't have:
   lint config names.
 
 These rules are `@repo/eslint-config`'s `cloudfrontFunction` preset.
-`@repo/cloudfront-js-utils`, `@repo/frontdoor-shared` and the function code in
-`@repo/cloudfront-function` all use it throughout.
+`@repo/cloudfront-js-utils`, `@repo/platform-contract`, `@repo/frontdoor-shared` and the function
+code in `@repo/cloudfront-function` all use it throughout.
 
 The package's tests run the built bundle in Node, which proves the bundling and the behaviour.
 Node has no `cloudfront` module, so they load it through `loadViewerRequestFunction`, from

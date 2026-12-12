@@ -26,6 +26,12 @@ import {
   randomBytes,
 } from "node:crypto";
 
+import {
+  CORRELATION_ID_HEADER,
+  REJECTED_BY_HEADER,
+  SEALED_HEADER,
+  SEALED_VALUE_MAX_LENGTH,
+} from "@repo/platform-contract/headers";
 import { isRecord } from "@repo/utils/is-record";
 import { printable } from "@repo/utils/printable";
 import { printableText } from "@repo/utils/printable-text";
@@ -36,9 +42,6 @@ import { selectStage } from "../src/config/utils/select-stage.ts";
 
 const USAGE =
   "Usage: call-domain.ts <stage> <environment> [<method>] <path> [<body>] [--seal <value>], where <path> is /app/<domain>/...";
-
-// The longest sealed value the Frontdoor takes.
-const SEALED_VALUE_MAX_LENGTH = 4096;
 
 function stringField(value: unknown, name: string): string | undefined {
   const field = isRecord(value) ? value[name] : undefined;
@@ -214,7 +217,7 @@ const response = await fetch(url, {
   headers: {
     authorization: `Bearer ${token}`,
     ...(body === undefined ? {} : { "content-type": "application/json" }),
-    ...(sealed === undefined ? {} : { "x-flex-sealed": sealed }),
+    ...(sealed === undefined ? {} : { [SEALED_HEADER]: sealed }),
   },
   ...(body === undefined ? {} : { body }),
   redirect: "manual",
@@ -225,7 +228,11 @@ const took = Math.round(performance.now() - started);
 console.log(printable(`${method} ${url}`));
 console.log(printable(`${String(response.status)} ${response.statusText}`));
 console.log(`took: ${String(took)} ms`);
-for (const name of ["x-correlation-id", "x-rejected-by", "content-type"]) {
+for (const name of [
+  CORRELATION_ID_HEADER,
+  REJECTED_BY_HEADER,
+  "content-type",
+]) {
   const value = response.headers.get(name);
   if (value !== null) console.log(printable(`${name}: ${value}`));
 }

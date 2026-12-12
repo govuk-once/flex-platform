@@ -2,15 +2,7 @@
 // sends on and can't read. Both of the edge's functions hold it to the same form, with this code.
 
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
-
-/** The header the app sends a sealed value in. The one `x-flex-` header a caller may send. */
-export const SEALED_HEADER = "x-flex-sealed";
-
-/** The header the edge sends the value in, decrypted, to the domain it was sealed for. */
-export const UNSEALED_HEADER = "x-flex-unsealed";
-
-/** The longest sealed value the edge reads, in characters. */
-export const SEALED_VALUE_MAX_LENGTH = 4096;
+import { SEALED_VALUE_MAX_LENGTH } from "@repo/platform-contract/headers";
 
 /**
  * The encryption context's `purpose`, which every encrypted sealing key is bound to, beside its

@@ -2,6 +2,11 @@ import type { InvocationFailure } from "@govuk-once/flex-gateway-client";
 import { GatewayInvocationError } from "@govuk-once/flex-gateway-client";
 import type { SettledCall } from "@govuk-once/flex-gateway-client/caller";
 import * as callerModule from "@govuk-once/flex-gateway-client/caller";
+import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  UNSEALED_HEADER,
+} from "@repo/platform-contract/headers";
 import { sortedNames } from "@repo/utils/sorted-names";
 import type { Logger } from "pino";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -16,11 +21,6 @@ import {
   unsignedCallerToken,
 } from "../../test/fixtures/test-client.ts";
 import { DomainConfigError } from "../check-domain.ts";
-import {
-  CALLER_TOKEN_HEADER,
-  CORRELATION_ID_HEADER,
-  UNSEALED_HEADER,
-} from "../http.ts";
 import { toAppRequest } from "../testing/app-request.ts";
 import type { DomainConfig, RouteConfig } from "../types.ts";
 import type { AppRequest } from "./app.ts";

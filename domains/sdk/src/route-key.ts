@@ -1,20 +1,16 @@
+import {
+  isServedMethod,
+  SERVED_METHODS,
+} from "@repo/platform-contract/served-methods";
 import { isCamelCase } from "@repo/utils/is-camel-case";
 
-import type { HttpMethod } from "./http.ts";
-import { HTTP_METHODS } from "./http.ts";
 import type { RouteKeyResult } from "./types.ts";
-
-const METHODS: ReadonlySet<string> = new Set(HTTP_METHODS);
 
 const VERSION = /^v[1-9]\d*$/;
 
 const LITERAL = /^[a-z][a-z0-9-]*$/;
 
 const PARAMETER = /^\{(.*)\}$/;
-
-function isHttpMethod(method: string): method is HttpMethod {
-  return METHODS.has(method);
-}
 
 // The parameter a segment names, such as `id` for `{id}`.
 function parameterOf(segment: string): string | undefined {
@@ -48,9 +44,9 @@ export function parseRouteKey(key: string): RouteKeyResult {
   const method = key.slice(0, space);
   const path = key.slice(space + 1);
 
-  if (!isHttpMethod(method)) {
+  if (!isServedMethod(method)) {
     problems.add(
-      `invalid method ${JSON.stringify(method)}, must be one of: ${HTTP_METHODS.join(", ")}`,
+      `invalid method ${JSON.stringify(method)}, must be one of: ${SERVED_METHODS.join(", ")}`,
     );
   }
 
@@ -90,7 +86,7 @@ export function parseRouteKey(key: string): RouteKeyResult {
   }
 
   // The method is checked again only so the compiler knows its type here.
-  if (problems.size > 0 || !isHttpMethod(method)) {
+  if (problems.size > 0 || !isServedMethod(method)) {
     return { ok: false, problems: [...problems] };
   }
 

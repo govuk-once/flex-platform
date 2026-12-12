@@ -33,9 +33,9 @@ Infrastructure lives with the section it belongs to:
 - The app, its config and its stacks are in `infra/app`.
 
 Imports run one way, so there are no cycles: `infra/constructs`, then a section's `infra/`, then
-`infra/app`. A section's `infra/` package imports `@repo/infra-constructs`, `@repo/utils` and its
-own section's `@repo/<section>-` packages. It imports nothing else from the workspace: no other
-section, and never the app. `infra/constructs` imports only `@repo/utils`. Lint enforces both
+`infra/app`. A section's `infra/` package imports `@repo/infra-constructs`, `@repo/utils`,
+`@repo/platform-contract` and its own section's `@repo/<section>-` packages. It imports nothing
+else from the workspace: no other section, and never the app. `infra/constructs` imports only `@repo/utils`. Lint enforces both
 rules, through the `infraConstructs` and `sectionInfra` presets.
 
 `infra/app` is the only place where sections meet. Sometimes one section's construct needs a name

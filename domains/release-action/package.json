@@ -12,6 +12,7 @@
   "devDependencies": {
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/eslint-config": "workspace:*",
+    "@repo/platform-contract": "workspace:*",
     "@repo/shared-common": "workspace:*",
     "@repo/tsconfig": "workspace:*",
     "@repo/utils": "workspace:*",

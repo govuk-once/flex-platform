@@ -20,7 +20,8 @@ import {
   type TransactWriteItem,
   TransactWriteItemsCommand,
 } from "@aws-sdk/client-dynamodb";
-import { isKeyId, type PrivateKeyItem } from "@repo/frontdoor-shared";
+import { type PrivateKeyItem } from "@repo/frontdoor-shared";
+import { isKeyId } from "@repo/platform-contract/key-id";
 
 import type { RotationPorts } from "./rotation.ts";
 import type { HeldKey, KeyState, RevokedKey } from "./state.ts";

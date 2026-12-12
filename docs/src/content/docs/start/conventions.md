@@ -14,7 +14,7 @@ change you are making.
   | Where | What |
   |---|---|
   | `packages/config/` | The shared TypeScript, ESLint and Vitest configuration |
-  | `packages/lib/` | Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils`. `@repo/jwt-verifier`, which checks an issuer's tokens |
+  | `packages/lib/` | Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils`. `@repo/platform-contract`, which holds what the sections agree on between them. `@repo/jwt-verifier`, which checks an issuer's tokens |
   | `packages/functions/` | `@repo/cloudfront-function`, which builds a CloudFront Function and holds what is particular to one, such as its event's types. `@repo/lambda-function`, which does the same for a Lambda function the platform deploys: its build, the role's credentials, and the fields its log lines take from Lambda's context |
   | `packages/release` | `@repo/release`, which releases the published packages |
   | `gateways/` | Gateway code. What gateways share is in `gateways/shared/` |
@@ -25,8 +25,9 @@ change you are making.
   | `infra/constructs` | Constructs every section uses |
   | `infra/app` | The CDK app |
 
-  Neither set of generic functions depends on another workspace package, and a test holds each to
-  that, so any package can use them. A section's `infra/` never imports another section's. Only
+  Neither set of generic functions depends on another workspace package, nor does
+  `@repo/platform-contract`, and a test holds each to that, so any package can use them. A
+  section's `infra/` never imports another section's. Only
   `infra/app` joins them, and lint refuses anything else. See
   [Infrastructure](/flex-platform/infrastructure/overview/).
 - `@repo/utils` exports one function per module. Each is imported by its own path, such as
@@ -40,9 +41,15 @@ change you are making.
   A function nothing in that runtime uses lives in `@repo/utils`.
 - A package that builds a function exports its build as `./build`, and what the function shares
   with the infrastructure that deploys it, such as its config's type, as `.`. No function's package
-  depends on another's. What two functions share, such as a header's name, the form of a message
-  or a table they both use, lives in their section's shared package: `frontdoor/shared` or
-  `shared/common`.
+  depends on another's. What two functions share, such as the form of a message or a table they
+  both use, lives in their section's shared package: `frontdoor/shared` or `shared/common`.
+- What one section sets and another reads lives in `@repo/platform-contract`, written once: a
+  header's name, the methods the platform serves, the form of a key's ID, and the caller token's
+  lifetime, algorithm and claims. No section imports another's packages for them, and none writes
+  a copy. The package is exported one module per path, as `@repo/utils` is, and lint holds all of
+  it to the `cloudfront-js` runtime, since a CloudFront Function reads it. The release action,
+  which has no build step, writes out the two header names it uses, and a test holds them to the
+  package's.
 - Sort with `sortedNames` and `sortedEntries` from `@repo/utils`. They order by code unit, which
   gives the same result on every machine. `localeCompare`, which linters suggest for sorting
   "alphabetically", depends on the runtime's locale and ICU data. Generated files, the digests

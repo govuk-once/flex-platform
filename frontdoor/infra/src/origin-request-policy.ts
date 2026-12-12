@@ -1,9 +1,10 @@
-import { CALLER_TOKEN_HEADER } from "@repo/frontdoor-origin-request";
-import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
 import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  MOCK_GATEWAYS_HEADER,
   SEALED_HEADER,
   UNSEALED_HEADER,
-} from "@repo/frontdoor-shared/sealed-value";
+} from "@repo/platform-contract/headers";
 import {
   CfnOriginRequestPolicy,
   type IOriginRequestPolicy,
@@ -33,7 +34,7 @@ export const FORWARDED_HEADERS = [
   "authorization",
   "content-type",
   "accept",
-  "x-correlation-id",
+  CORRELATION_ID_HEADER,
   MOCK_GATEWAYS_HEADER,
   CALLER_TOKEN_HEADER,
   SEALED_HEADER,

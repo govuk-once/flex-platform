@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { callerTokenAudience, isKeyId, keyIdFor } from "./caller-token.ts";
-
-describe("callerTokenAudience", () => {
-  it("names the environment's gateways", () => {
-    expect(callerTokenAudience("production")).toBe("flex:production:gateways");
-  });
-});
+import { isKeyId, keyIdFor } from "./key-id.ts";
 
 describe("keyIdFor", () => {
   it("names the time, so IDs sort by age", () => {
@@ -21,10 +15,17 @@ describe("keyIdFor", () => {
 });
 
 describe("isKeyId", () => {
-  it.each(["", "20261106T1234Z", "../20261106T123456Z", "20261106t123456z"])(
-    "refuses %j",
-    (kid) => {
-      expect(isKeyId(kid)).toBe(false);
-    },
-  );
+  it("takes the UTC time a key was made", () => {
+    expect(isKeyId("20261106T123456Z")).toBe(true);
+  });
+
+  it.each([
+    "",
+    "20261106T1234Z",
+    "../20261106T123456Z",
+    "20261106t123456z",
+    "20261106T123456Z\n",
+  ])("refuses %j", (kid) => {
+    expect(isKeyId(kid)).toBe(false);
+  });
 });

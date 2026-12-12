@@ -1,4 +1,5 @@
 import { functionArn, PlatformLogGroup, roleArn } from "@repo/infra-constructs";
+import { REJECTED_BY_HEADER } from "@repo/platform-contract/headers";
 import { Duration, Stack, Validations } from "aws-cdk-lib";
 import {
   AccessLogField,
@@ -347,7 +348,7 @@ export class ProxyApi extends Construct {
       api.addGatewayResponse(type.responseType, {
         type,
         // As the Frontdoor's own refusals say which part refused.
-        responseHeaders: { "x-rejected-by": "'api-gateway'" },
+        responseHeaders: { [REJECTED_BY_HEADER]: "'api-gateway'" },
         templates: { "application/json": body },
       });
     }

@@ -1,11 +1,12 @@
 // Turns a verified request into the one CloudFront sends to the domain: its origin, its path,
 // without the caller's token, and signed.
 
-import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
 import {
+  CALLER_TOKEN_HEADER,
+  MOCK_GATEWAYS_HEADER,
   SEALED_HEADER,
   UNSEALED_HEADER,
-} from "@repo/frontdoor-shared/sealed-value";
+} from "@repo/platform-contract/headers";
 
 import type { Route } from "./route.ts";
 import { SIGNED_HEADERS, type SignRequest } from "./sign.ts";
@@ -28,9 +29,6 @@ function customOrigin(host: string): CloudFrontCustomOrigin {
     sslProtocols: ["TLSv1.2"],
   };
 }
-
-/** The header that carries the platform's signed caller token, which a domain passes on. */
-export const CALLER_TOKEN_HEADER = "x-flex-secure";
 
 // The headers the function sets. Every other header on the result is one CloudFront gave it.
 //

@@ -1,7 +1,9 @@
 // The answers the SDK writes itself, in the platform's failure body. The Frontdoor answers the
 // same statuses with the same bodies, so the app reads a failure the same way whoever sent it.
 
-import { MEDIA_TYPE_JSON, REJECTED_BY_HEADER } from "../http.ts";
+import { REJECTED_BY_HEADER } from "@repo/platform-contract/headers";
+
+import { MEDIA_TYPE_JSON } from "../http.ts";
 
 export const PLATFORM_ERRORS = {
   400: { type: "client_error", message: "Bad request" },

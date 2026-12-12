@@ -1,7 +1,3 @@
-export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-
-export type HttpMethod = (typeof HTTP_METHODS)[number];
-
 // The statuses a route may answer with of its own, each one a handler decides from the request it
 // is given. 401 and 403 are left out because the app reads either, from any request, as an expired
 // token: it refreshes its tokens and sends the request again. Those about the request's method,
@@ -38,17 +34,3 @@ export const NULL_BODY_STATUS_CODES = [204] as const;
 export type NullBodyStatusCode = (typeof NULL_BODY_STATUS_CODES)[number];
 
 export const MEDIA_TYPE_JSON = "application/json";
-
-export const CALLER_TOKEN_HEADER = "x-flex-secure";
-
-// A sealed value, as the app sends it to the Frontdoor, and the value the Frontdoor unsealed from
-// it, as the domain receives it. The Frontdoor refuses a sealed value longer than the maximum.
-export const SEALED_HEADER = "x-flex-sealed";
-
-export const SEALED_VALUE_MAX_LENGTH = 4096;
-
-export const UNSEALED_HEADER = "x-flex-unsealed";
-
-export const CORRELATION_ID_HEADER = "x-correlation-id";
-
-export const REJECTED_BY_HEADER = "x-rejected-by";
