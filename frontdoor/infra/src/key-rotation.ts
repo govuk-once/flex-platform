@@ -2,6 +2,7 @@ import { buildKeyRotationFunction } from "@repo/frontdoor-key-rotation/build";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
 import {
   accountOf,
+  functionSchedule,
   platformFunction,
   requireRegion,
   roleArn,
@@ -22,16 +23,8 @@ import {
   StreamViewType,
   Table,
 } from "aws-cdk-lib/aws-dynamodb";
-import {
-  AccountPrincipal,
-  Effect,
-  PolicyDocument,
-  PolicyStatement,
-  Role,
-  ServicePrincipal,
-} from "aws-cdk-lib/aws-iam";
+import { AccountPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { Function as LambdaFunction } from "aws-cdk-lib/aws-lambda";
-import { CfnSchedule } from "aws-cdk-lib/aws-scheduler";
 import { Construct } from "constructs";
 
 import { exactRoleArn } from "./exact-role-arn.ts";
@@ -250,49 +243,14 @@ export class KeyRotation extends Construct {
     });
     this.function = fn;
 
-    // Written out rather than with CDK's Scheduler target, which makes its own role under an ID
-    // derived from the stack, so the logical ID would differ between environments.
-    const scheduleName = keyRotationFunctionName(environment, kind);
-    const scheduleRole = new Role(this, "SchedulerRole", {
-      roleName: keyRotationScheduleRoleName(environment, kind),
-      assumedBy: new ServicePrincipal("scheduler.amazonaws.com", {
-        conditions: {
-          // Scheduler gives its schedule group's ARN as the source, never the schedule's.
-          StringEquals: {
-            "aws:SourceAccount": stack.account,
-            "aws:SourceArn": stack.formatArn({
-              service: "scheduler",
-              resource: "schedule-group",
-              resourceName: "default",
-            }),
-          },
-        },
-      }),
-      inlinePolicies: {
-        InvokeKeyRotation: new PolicyDocument({
-          statements: [
-            new PolicyStatement({
-              effect: Effect.ALLOW,
-              actions: ["lambda:InvokeFunction"],
-              resources: [this.function.functionArn],
-            }),
-          ],
-        }),
-      },
-    });
-
-    new CfnSchedule(this, "Scheduler", {
-      name: scheduleName,
+    functionSchedule(this, {
+      scheduleId: "Scheduler",
+      scheduleName: keyRotationFunctionName(environment, kind),
       description: `Runs the ${title} key rotation`,
-      scheduleExpression: `rate(${KEY_ROTATION_SCHEDULE.toMinutes()} minutes)`,
-      flexibleTimeWindow: { mode: "OFF" },
-      state: "ENABLED",
       // The next run is the retry.
-      target: {
-        arn: this.function.functionArn,
-        roleArn: scheduleRole.roleArn,
-        retryPolicy: { maximumRetryAttempts: 0, maximumEventAgeInSeconds: 60 },
-      },
+      scheduleExpression: `rate(${KEY_ROTATION_SCHEDULE.toMinutes()} minutes)`,
+      function: this.function,
+      roleName: keyRotationScheduleRoleName(environment, kind),
     });
 
     this.failedRuns = new Alarm(this, "FailedRuns", {
