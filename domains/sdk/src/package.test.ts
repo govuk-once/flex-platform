@@ -379,9 +379,10 @@ describe("the published package", () => {
         modules.filter((name) => name.startsWith(path.join(ROOT, "src"))),
       ).toEqual([]);
       expect(code).not.toContain(repo);
-      // The harness is the testing entry's alone, and never reaches a domain's function.
-      expect(code).not.toContain("flex:test:gateways");
-      expect(await read("testing.js")).toContain("flex:test:gateways");
+      // The harness is the testing entry's alone, and never reaches a domain's function. Its
+      // test token's push ID stands for it.
+      expect(code).not.toContain("-push-id");
+      expect(await read("testing.js")).toContain("-push-id");
     } finally {
       await rm(repo, { recursive: true, force: true });
     }

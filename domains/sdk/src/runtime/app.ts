@@ -22,6 +22,11 @@ import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
 import { isPlainPath } from "@repo/cloudfront-js-utils/is-plain-path";
 import type { Telemetry } from "@repo/cloudfront-js-utils/log-telemetry";
+import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  UNSEALED_HEADER,
+} from "@repo/platform-contract/headers";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isTraceId } from "@repo/utils/is-trace-id";
 import { ownValue } from "@repo/utils/own-value";
@@ -31,11 +36,6 @@ import type { ZodType } from "zod";
 
 import { checkDomain } from "../check-domain.ts";
 import type { ServerErrorStatusCode } from "../http.ts";
-import {
-  CALLER_TOKEN_HEADER,
-  CORRELATION_ID_HEADER,
-  UNSEALED_HEADER,
-} from "../http.ts";
 import type { DomainConfig } from "../types.ts";
 import type { CallerToken } from "./caller-token.ts";
 import { readCallerToken } from "./caller-token.ts";

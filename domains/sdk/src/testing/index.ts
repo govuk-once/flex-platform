@@ -4,7 +4,8 @@
 // `FLEX_TEST_PIPELINE_API` set, sends to the deployed domain through the Frontdoor. Its own entry,
 // which nothing in the index imports, so none of it reaches a domain's function.
 
-import { CALLER_TOKEN_HEADER } from "../http.ts";
+import { CALLER_TOKEN_HEADER } from "@repo/platform-contract/headers";
+
 import { createApp } from "../runtime/app.ts";
 import type {
   DomainConfig,

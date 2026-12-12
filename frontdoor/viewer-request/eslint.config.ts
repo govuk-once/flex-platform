@@ -10,5 +10,6 @@ export default defineConfig(...base, {
     "@repo/cloudfront-function",
     "@repo/cloudfront-js-utils",
     "@repo/frontdoor-shared",
+    "@repo/platform-contract",
   ]),
 });

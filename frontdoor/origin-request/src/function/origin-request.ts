@@ -1,8 +1,15 @@
 import { isJsonContentType } from "@repo/cloudfront-js-utils/is-json-content-type";
-import { ALLOWED_METHODS, isRoutable } from "@repo/frontdoor-shared";
-import { SEALED_HEADER } from "@repo/frontdoor-shared/sealed-value";
+import { isRoutable } from "@repo/frontdoor-shared";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields } from "@repo/lambda-function";
+import {
+  CORRELATION_ID_HEADER,
+  SEALED_HEADER,
+} from "@repo/platform-contract/headers";
+import {
+  isServedMethod,
+  SERVED_METHODS,
+} from "@repo/platform-contract/served-methods";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import { authorizationToken } from "./authorization.ts";
@@ -61,7 +68,7 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
 
     const { config, request } = event.Records[0].cf;
     const traceId = requestTraceId(
-      request.headers["x-correlation-id"]?.[0]?.value,
+      request.headers[CORRELATION_ID_HEADER]?.[0]?.value,
       config.requestId,
       startedMs / 1000,
     );
@@ -96,9 +103,9 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
       }
 
       // The CloudFront Function's checks again, since this is the step that signs.
-      if (!ALLOWED_METHODS.includes(request.method)) {
+      if (!isServedMethod(request.method)) {
         log.outcome("origin_request_method_rejected");
-        return methodNotAllowed(traceId, ALLOWED_METHODS);
+        return methodNotAllowed(traceId, SERVED_METHODS);
       }
       if (!isRoutable(request.uri)) {
         log.outcome("origin_request_path_rejected");

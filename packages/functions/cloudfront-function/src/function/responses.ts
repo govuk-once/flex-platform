@@ -1,3 +1,8 @@
+import {
+  CORRELATION_ID_HEADER,
+  REJECTED_BY_HEADER,
+} from "@repo/platform-contract/headers";
+
 import type { CloudFrontResponse } from "./event.ts";
 
 // What a function answers when it refuses a request, in one shape wherever it runs. The type is
@@ -41,13 +46,14 @@ function rejection(
   type: ErrorType,
   traceId: string,
 ): CloudFrontResponse {
+  const headers: CloudFrontResponse["headers"] = {
+    "content-type": { value: "application/json" },
+  };
+  headers[REJECTED_BY_HEADER] = { value: "cloudfront-function" };
+  headers[CORRELATION_ID_HEADER] = { value: traceId };
   return {
     statusCode,
-    headers: {
-      "content-type": { value: "application/json" },
-      "x-rejected-by": { value: "cloudfront-function" },
-      "x-correlation-id": { value: traceId },
-    },
+    headers,
     body: { encoding: "text", data: JSON.stringify({ message, type }) },
   };
 }

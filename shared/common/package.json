@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./ci-token": "./src/ci-token.ts",
     "./release-request": "./src/release-request.ts",
     "./release-table": "./src/release-table.ts",
     "./testing": "./test/index.ts"

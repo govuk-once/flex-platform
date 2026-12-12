@@ -16,15 +16,17 @@ import {
   unsupportedMediaType,
 } from "@repo/cloudfront-function";
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
+import { isRoutable } from "@repo/frontdoor-shared";
+import { sealedValueParts } from "@repo/frontdoor-shared/sealed-value";
 import {
-  ALLOWED_METHODS,
-  isRoutable,
+  CORRELATION_ID_HEADER,
   MOCK_GATEWAYS_HEADER,
-} from "@repo/frontdoor-shared";
-import {
   SEALED_HEADER,
-  sealedValueParts,
-} from "@repo/frontdoor-shared/sealed-value";
+} from "@repo/platform-contract/headers";
+import {
+  isServedMethod,
+  SERVED_METHODS,
+} from "@repo/platform-contract/served-methods";
 
 import { logEvent } from "./telemetry.ts";
 import { checkToken } from "./token.ts";
@@ -62,12 +64,12 @@ export function viewerRequest(
   // The edge's ID for the request, which the app reads and every later hop logs. The edge sends
   // no X-Amzn-Trace-Id: API Gateway rewrites that header before it checks a signature, so the
   // X-Ray trace starts there.
-  headers["x-correlation-id"] = { value: traceId };
+  headers[CORRELATION_ID_HEADER] = { value: traceId };
   const requestIds = { traceId, frontdoorRequestId };
 
-  if (!ALLOWED_METHODS.includes(request.method)) {
+  if (!isServedMethod(request.method)) {
     logEvent("viewer_request_method_rejected", requestIds);
-    return methodNotAllowed(traceId, ALLOWED_METHODS);
+    return methodNotAllowed(traceId, SERVED_METHODS);
   }
 
   const rejection = isRepeated(headers.authorization)

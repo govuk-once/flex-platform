@@ -15,7 +15,10 @@ import {
   unsupportedMediaType,
 } from "@repo/cloudfront-function";
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
-import { CI_TOKEN_HEADER } from "@repo/shared-common/ci-token";
+import {
+  CI_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+} from "@repo/platform-contract/headers";
 
 import { isCiPath } from "./ci-path.ts";
 import { hasContentHash } from "./content-hash.ts";
@@ -46,7 +49,7 @@ export function viewerRequest(
   // The token's header is the one x-flex- header a caller sends. It is checked below.
   removePlatformHeaders(headers, [CI_TOKEN_HEADER]);
   // The edge's ID for the request, which the caller reads and every later hop logs.
-  headers["x-correlation-id"] = { value: traceId };
+  headers[CORRELATION_ID_HEADER] = { value: traceId };
   const requestIds = { traceId, frontdoorRequestId };
 
   if (!ALLOWED_METHODS.includes(request.method)) {

@@ -23,6 +23,7 @@
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/gateway-config": "workspace:*",
     "@repo/gateway-core": "workspace:*",
+    "@repo/platform-contract": "workspace:*",
     "@repo/utils": "workspace:*",
     "pino": "10.4.0"
   },

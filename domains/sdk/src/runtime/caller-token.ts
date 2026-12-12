@@ -5,6 +5,7 @@
 
 import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
+import type { CallerTokenClaim } from "@repo/platform-contract/caller-token";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 
 // What the SDK keeps from the token: the token itself, to pass on to gateways, each value a log
@@ -43,8 +44,10 @@ export function readCallerToken(
 
   const [, payload] = segments;
 
-  const { pairwiseId, pushId, jti, mockGateways } =
+  // Each claim by the name the edge signs it under: one the contract doesn't hold fails to compile.
+  const claims: Partial<Record<CallerTokenClaim, unknown>> =
     jwtSegmentObject(payload) ?? {};
+  const { pairwiseId, pushId, jti, mockGateways } = claims;
 
   if (!isId(pairwiseId) || !isId(pushId)) return undefined;
 

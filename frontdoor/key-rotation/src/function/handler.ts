@@ -2,9 +2,9 @@
 // a person invokes it with `{ "revoke": "<kid>" }` to remove a key at once, before the run.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
-import { isKeyId } from "@repo/frontdoor-shared";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
+import { isKeyId } from "@repo/platform-contract/key-id";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import type { KeyPolicy } from "./policy.ts";

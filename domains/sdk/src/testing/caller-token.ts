@@ -5,18 +5,20 @@
 
 import { randomUUID } from "node:crypto";
 
-// The edge signs a token for a minute, and each request gets its own.
-const LIFETIME_SECONDS = 60;
+import {
+  CALLER_TOKEN_ALGORITHM,
+  CALLER_TOKEN_TTL_SECONDS,
+  callerTokenAudience,
+  type CallerTokenHeader,
+  type CallerTokenPayload,
+} from "@repo/platform-contract/caller-token";
+import { keyIdFor } from "@repo/platform-contract/key-id";
 
 // Ed25519's, which the gateway checks the length of.
 const SIGNATURE = Buffer.alloc(64).toString("base64url");
 
 const segment = (value: object) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-
-// As key rotation names a key, from the time it was made, such as `20261209T120000Z`.
-const keyId = (at: Date) =>
-  `${at.toISOString().slice(0, 19).replaceAll(/[-:]/g, "")}Z`;
 
 export interface TokenCaller {
   /** The caller's name, which is their pairwise ID. */
@@ -33,20 +35,25 @@ export function testCallerToken(
 ): string {
   const iat = Math.floor(now / 1000);
 
-  return [
-    segment({ alg: "EdDSA", typ: "JWT", kid: keyId(new Date(now)) }),
-    segment({
-      pairwiseId: name,
-      service: "app",
-      pushId: `${name}-push-id`,
-      aud: "flex:test:gateways",
-      iat,
-      exp: iat + LIFETIME_SECONDS,
-      jti: randomUUID(),
-      domain,
-      // The edge signs the claim only with a gateway in it.
-      ...(mockGateways.length > 0 ? { mockGateways } : {}),
-    }),
-    SIGNATURE,
-  ].join(".");
+  // As the edge writes each, by the contract it signs to.
+  const header: CallerTokenHeader = {
+    alg: CALLER_TOKEN_ALGORITHM,
+    typ: "JWT",
+    kid: keyIdFor(new Date(now)),
+  };
+  const payload: CallerTokenPayload = {
+    pairwiseId: name,
+    service: "app",
+    pushId: `${name}-push-id`,
+    aud: callerTokenAudience("test"),
+    iat,
+    // Each request gets its own token.
+    exp: iat + CALLER_TOKEN_TTL_SECONDS,
+    jti: randomUUID(),
+    domain,
+    // The edge signs the claim only with a gateway in it.
+    ...(mockGateways.length > 0 ? { mockGateways } : {}),
+  };
+
+  return [segment(header), segment(payload), SIGNATURE].join(".");
 }

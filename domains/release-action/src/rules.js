@@ -1,6 +1,15 @@
-// The rules the platform holds a name, a version and a release's ID to. Nothing is installed
-// where an action runs, so this can't import the platform's own. `test/rules.test.ts` holds each
-// to the same answers as the platform's.
+// The rules the platform holds a name, a version and a release's ID to, and the headers the
+// pipeline API names. Nothing is installed where an action runs, so this can't import the
+// platform's own. `test/rules.test.ts` holds each to the same answers as the platform's.
+
+/**
+ * The header the pipeline API takes the job's token in. Not `Authorization`: CloudFront signs the
+ * request for the API, and that header holds its signature.
+ */
+export const CI_TOKEN_HEADER = "x-flex-ci-token";
+
+/** The header the API answers with its ID for the request in. */
+export const CORRELATION_ID_HEADER = "x-correlation-id";
 
 const PLATFORM_NAME = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 

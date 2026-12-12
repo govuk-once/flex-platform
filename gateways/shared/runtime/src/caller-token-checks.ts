@@ -8,6 +8,13 @@ import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
 import type { SecureClaims } from "@repo/gateway-core";
 import { SECURE_CLAIMS } from "@repo/gateway-core";
+import {
+  CALLER_TOKEN_ALGORITHM,
+  CALLER_TOKEN_TTL_SECONDS,
+  type CallerTokenClaim,
+  type CallerTokenHeader,
+} from "@repo/platform-contract/caller-token";
+import { isKeyId } from "@repo/platform-contract/key-id";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { ownValue } from "@repo/utils/own-value";
 
@@ -17,17 +24,11 @@ import type { LogSink } from "./logging.ts";
 /** How far the gateway's clock may be from the edge's. */
 export const CLOCK_TOLERANCE_SECONDS = 5;
 
-/** The edge signs a token for a minute. One that claims longer was not signed as the edge signs. */
-export const MAX_LIFETIME_SECONDS = 60;
-
 // A token is a few hundred characters. Anything far longer isn't one, and isn't decoded.
 const MAX_TOKEN_LENGTH = 4096;
 
 // RFC 8032 fixes the length.
 const ED25519_SIGNATURE_BYTES = 64;
-
-/** The UTC time a key was made, as key rotation names keys, such as `20261106T120000Z`. */
-export const KEY_ID = /^\d{8}T\d{6}Z$/;
 
 export interface VerifiedCaller {
   readonly claims: SecureClaims;
@@ -81,16 +82,32 @@ export function splitToken(token: string | undefined): CompactJws {
   return { header, payload, signature };
 }
 
+// A header field and a claim, each read by the name the edge signs it under: a name the contract
+// doesn't hold fails to compile here.
+const headerField = (
+  header: Record<string, unknown>,
+  name: keyof CallerTokenHeader,
+): unknown => ownValue(header, name);
+
+/** A claim the token's payload holds itself, by the name the edge signs it under. */
+export const claimOf = (
+  payload: Record<string, unknown>,
+  name: CallerTokenClaim,
+): unknown => ownValue(payload, name);
+
 export function readKeyId(encodedHeader: string): string {
   const header = jwtSegmentObject(encodedHeader);
   if (header === undefined) throw invalid("header");
   // Pinned: the header never chooses how the token is checked.
-  if (ownValue(header, "alg") !== "EdDSA") throw invalid("algorithm");
+  if (headerField(header, "alg") !== CALLER_TOKEN_ALGORITHM) {
+    throw invalid("algorithm");
+  }
+  // Not a field the edge signs, so any at all is refused.
   if (ownValue(header, "crit") !== undefined) throw invalid("critical header");
 
-  const kid = ownValue(header, "kid");
+  const kid = headerField(header, "kid");
   // Checked before it is looked up, since a caller chose it.
-  if (typeof kid !== "string" || !KEY_ID.test(kid)) throw invalid("key ID");
+  if (typeof kid !== "string" || !isKeyId(kid)) throw invalid("key ID");
 
   return kid;
 }
@@ -116,12 +133,13 @@ export function checkLifetime(
   payload: Record<string, unknown>,
   seconds: number,
 ): number {
-  const iat = ownValue(payload, "iat");
-  const exp = ownValue(payload, "exp");
+  const iat = claimOf(payload, "iat");
+  const exp = claimOf(payload, "exp");
   if (typeof iat !== "number" || typeof exp !== "number") {
     throw invalid("times");
   }
-  if (exp - iat > MAX_LIFETIME_SECONDS) throw invalid("lifetime");
+  // The edge signs a token for this long. One that claims longer was not signed as the edge signs.
+  if (exp - iat > CALLER_TOKEN_TTL_SECONDS) throw invalid("lifetime");
   if (iat > seconds + CLOCK_TOLERANCE_SECONDS) throw invalid("issued later");
   if (exp <= seconds - CLOCK_TOLERANCE_SECONDS) throw invalid("expired");
   return iat;
@@ -129,12 +147,12 @@ export function checkLifetime(
 
 export function readCaller(payload: Record<string, unknown>): VerifiedCaller {
   // CloudFront's request ID, which the edge signs as `jti`, and the gateway logs.
-  const tokenId = ownValue(payload, "jti");
+  const tokenId = claimOf(payload, "jti");
   if (!isFrontdoorRequestId(tokenId)) {
     throw invalid("token ID");
   }
 
-  const domain = ownValue(payload, "domain");
+  const domain = claimOf(payload, "domain");
 
   if (typeof domain !== "string" || !isPlatformName(domain)) {
     throw invalid("claim domain");
@@ -142,7 +160,7 @@ export function readCaller(payload: Record<string, unknown>): VerifiedCaller {
 
   const claims: Record<string, string> = {};
   for (const claim of SECURE_CLAIMS) {
-    const value = ownValue(payload, claim);
+    const value = claimOf(payload, claim);
     if (typeof value !== "string" || value.length === 0) {
       throw invalid(`claim ${claim}`);
     }
@@ -160,7 +178,7 @@ export function readCaller(payload: Record<string, unknown>): VerifiedCaller {
 // Absent for every caller but a test user who chose mocks. The edge signs it only with a gateway in
 // it, so an empty list wasn't signed as the edge signs.
 function readMockGateways(payload: Record<string, unknown>): readonly string[] {
-  const value = ownValue(payload, "mockGateways");
+  const value = claimOf(payload, "mockGateways");
   if (value === undefined) return [];
   if (
     !Array.isArray(value) ||

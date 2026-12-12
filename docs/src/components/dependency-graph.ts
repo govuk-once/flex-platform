@@ -44,10 +44,11 @@ const SECTIONS = new Map([
   ["shared", "Shared account"],
 ]);
 
-// Any package may use these, and neither depends on another workspace package, so an arrow to
-// either would only cross the diagram. They are drawn, without the arrows into them.
+// Any package may use these, and none depends on another workspace package, so an arrow to
+// one would only cross the diagram. They are drawn, without the arrows into them.
 const ANY_PACKAGE_MAY_USE = new Set([
   "@repo/cloudfront-js-utils",
+  "@repo/platform-contract",
   "@repo/utils",
 ]);
 

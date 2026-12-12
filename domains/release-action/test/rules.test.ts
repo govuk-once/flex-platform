@@ -1,9 +1,19 @@
 import { isPlatformName as platformsName } from "@repo/cloudfront-js-utils/is-platform-name";
+import {
+  CI_TOKEN_HEADER as platformsTokenHeader,
+  CORRELATION_ID_HEADER as platformsCorrelationIdHeader,
+} from "@repo/platform-contract/headers";
 import { isReleaseId as platformsReleaseId } from "@repo/shared-common";
 import { isBundleVersion as platformsVersion } from "@repo/utils/is-bundle-version";
 import { describe, expect, it } from "vitest";
 
-import { isBundleVersion, isPlatformName, isReleaseId } from "../src/rules.js";
+import {
+  CI_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  isBundleVersion,
+  isPlatformName,
+  isReleaseId,
+} from "../src/rules.js";
 
 // Nothing is installed where the action runs, so it writes these rules out again. Each must
 // answer as the platform's does: a looser one would send what the platform refuses, and a
@@ -58,5 +68,10 @@ describe("the action's rules", () => {
     "",
   ])("takes %j as a release's ID when the platform does", (value) => {
     expect(isReleaseId(value)).toBe(platformsReleaseId(value));
+  });
+
+  it("names the pipeline API's headers as the platform does", () => {
+    expect(CI_TOKEN_HEADER).toBe(platformsTokenHeader);
+    expect(CORRELATION_ID_HEADER).toBe(platformsCorrelationIdHeader);
   });
 });

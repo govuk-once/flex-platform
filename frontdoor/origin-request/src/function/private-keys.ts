@@ -11,7 +11,8 @@ import {
   ScanCommand,
 } from "@aws-sdk/client-dynamodb";
 import { DecryptCommand, type KMSClient } from "@aws-sdk/client-kms";
-import { isKeyId, type PrivateKeyItem } from "@repo/frontdoor-shared";
+import { type PrivateKeyItem } from "@repo/frontdoor-shared";
+import { isKeyId } from "@repo/platform-contract/key-id";
 
 // One call's whole budget. The function has 10 seconds, and a kind's keys take at most two calls
 // one after the other: a read, then a decrypt for each key the edge doesn't hold yet, at once. The

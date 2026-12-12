@@ -1,9 +1,5 @@
 import { JWKS_MAX_AGE_SECONDS, JWKS_PATH } from "@repo/frontdoor-shared/jwks";
 import {
-  SEALED_HEADER,
-  UNSEALED_HEADER,
-} from "@repo/frontdoor-shared/sealed-value";
-import {
   apexAliases,
   apexCertificate,
   ApiResponseHeadersPolicy,
@@ -13,6 +9,10 @@ import {
   PlatformBucket,
   requireRegion,
 } from "@repo/infra-constructs";
+import {
+  SEALED_HEADER,
+  UNSEALED_HEADER,
+} from "@repo/platform-contract/headers";
 import { Duration, RemovalPolicy, Validations } from "aws-cdk-lib";
 import type { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import {

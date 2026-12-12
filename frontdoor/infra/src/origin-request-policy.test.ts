@@ -1,5 +1,5 @@
 import { HEADERS_SET_BY_FUNCTION } from "@repo/frontdoor-origin-request";
-import { MOCK_GATEWAYS_HEADER } from "@repo/frontdoor-shared";
+import { MOCK_GATEWAYS_HEADER } from "@repo/platform-contract/headers";
 import { describe, expect, it } from "vitest";
 
 import { FORWARDED_HEADERS } from "./origin-request-policy.ts";

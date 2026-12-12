@@ -1,4 +1,3 @@
-import { callerTokenAudience } from "@repo/frontdoor-shared";
 import {
   gatewayFunctionName,
   gatewayMockFunctionName,
@@ -32,6 +31,7 @@ import {
   securityGroupIdParameterName,
   subnetIdsParameterName,
 } from "@repo/infra-constructs";
+import { callerTokenAudience } from "@repo/platform-contract/caller-token";
 import { Duration, Stack } from "aws-cdk-lib";
 import { Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { StringParameter } from "aws-cdk-lib/aws-ssm";

@@ -1,4 +1,6 @@
-import { assert, describe, expect, it } from "vitest";
+import type { SecureClaims } from "@repo/gateway-core";
+import type { CallerTokenPayload } from "@repo/platform-contract/caller-token";
+import { assert, describe, expect, expectTypeOf, it } from "vitest";
 
 import { readUnverifiedCaller } from "./caller-token-checks.ts";
 import { GatewayError } from "./errors.ts";
@@ -76,5 +78,15 @@ describe("readUnverifiedCaller", () => {
     expect(refusal(token({}, "c2lnbmF0dXJl")).message).toBe(
       "Caller token refused: signature",
     );
+  });
+});
+
+describe("the secure claims", () => {
+  // A secure binding compares an input with one of these, so each is a claim the edge signs, and
+  // a string as it signs it.
+  it("are each a string claim of the token's payload", () => {
+    expectTypeOf<
+      Pick<CallerTokenPayload, keyof SecureClaims>
+    >().toEqualTypeOf<SecureClaims>();
   });
 });
