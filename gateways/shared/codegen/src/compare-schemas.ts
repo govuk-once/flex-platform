@@ -9,7 +9,6 @@ import {
   SUBSCHEMAS,
   subschemasIn,
 } from "@repo/gateway-schema";
-import { asStringList } from "@repo/utils/as-string-list";
 import { isRecord } from "@repo/utils/is-record";
 import { ownValue } from "@repo/utils/own-value";
 import { ProblemsError } from "@repo/utils/problems-error";
@@ -17,6 +16,7 @@ import { sortedEntries } from "@repo/utils/sorted-entries";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { stringsIn } from "@repo/utils/strings-in";
 
+import { declaredTypes } from "./declared-types.ts";
 import type { SchemaVersion } from "./schema-store.ts";
 
 // Whether one version of a gateway's schemas can follow another without breaking a caller written
@@ -248,12 +248,10 @@ const inOrder = (
 const sameAt = (key: string, previous: unknown, next: unknown): boolean =>
   isDeepStrictEqual(shapeOf({ [key]: previous }), shapeOf({ [key]: next }));
 
-// The types a schema names, or undefined when it names none and so admits any. Ajv reads
-// OpenAPI's `nullable` beside a type as null being one of them.
+// The types a schema names as a set, or undefined when it names none and so admits any.
 function typesOf(schema: Schema): ReadonlySet<string> | undefined {
-  const declared = asStringList(schema.type);
-  if (declared === undefined) return undefined;
-  return new Set(schema.nullable === true ? [...declared, "null"] : declared);
+  const declared = declaredTypes(schema);
+  return declared === undefined ? undefined : new Set(declared);
 }
 
 // Every integer is a number, so a schema that takes numbers takes integers.
