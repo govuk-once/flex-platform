@@ -1,25 +1,4 @@
-// The Lambda function URL's event and result, as far as the function reads and writes them, and
-// the config baked into it.
-
-// Lambda gives header names in lowercase, and a repeated header's values joined with commas.
-export interface FunctionUrlEvent {
-  readonly rawPath: string;
-  readonly headers: Readonly<Record<string, string | undefined>>;
-  /** As the caller sent it, or in base64 when `isBase64Encoded` says so. A request may have none. */
-  readonly body?: string;
-  readonly isBase64Encoded?: boolean;
-  readonly requestContext: {
-    /** Lambda's own ID for the request. */
-    readonly requestId: string;
-    readonly http: { readonly method: string };
-  };
-}
-
-export interface FunctionUrlResult {
-  statusCode: number;
-  headers: Record<string, string>;
-  body: string;
-}
+// The config baked into the function.
 
 /** An environment of the stage, and the domains it hosts. */
 export interface CiEnvironment {

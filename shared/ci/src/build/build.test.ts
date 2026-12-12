@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import type { FunctionUrlEvent } from "@repo/lambda-function";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +14,7 @@ import {
   TESTING,
   token,
 } from "../../test/helpers.ts";
-import type { CiConfig, FunctionUrlEvent } from "../function/types.ts";
+import type { CiConfig } from "../function/types.ts";
 import { buildCiFunction, HANDLER } from "./build.ts";
 
 const execFile = promisify(execFileCb);

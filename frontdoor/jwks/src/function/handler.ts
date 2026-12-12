@@ -6,19 +6,23 @@ import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import { JWKS_MAX_AGE_SECONDS } from "@repo/frontdoor-shared/jwks";
 import type { KeyTableItem } from "@repo/key-tables/item";
 import { KeysRefused } from "@repo/key-tables/keys-refused";
-import type { InvocationContext } from "@repo/lambda-function";
+import type {
+  FunctionUrlEvent,
+  FunctionUrlResult,
+  InvocationContext,
+} from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { startTimer } from "@repo/utils/start-timer";
 
 import { currentKeys } from "./keys.ts";
-import type { FunctionUrlResult } from "./types.ts";
 
-/** The function URL's event, as far as the handler reads it. */
-export interface JwksRequest {
-  readonly headers?: Readonly<Record<string, string | undefined>>;
-}
+/**
+ * The function URL's event, as far as the handler reads it: its headers, which an invocation that
+ * came by no URL may not have.
+ */
+export type JwksRequest = Partial<Pick<FunctionUrlEvent, "headers">>;
 
 /** What the function does to AWS, so the handler itself is plain logic. */
 export interface JwksPorts {

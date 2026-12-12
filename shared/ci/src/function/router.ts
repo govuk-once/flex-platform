@@ -5,6 +5,10 @@
 // handler checks either, and no route can leave them out. A caller of another kind belongs to
 // another function, under another path.
 
+import type {
+  FunctionUrlEvent,
+  FunctionUrlResult,
+} from "@repo/lambda-function";
 import {
   type RouteMatch as Match,
   routeMatcher,
@@ -14,7 +18,6 @@ import type { ReleaseTarget } from "./authorise.ts";
 import type { CiOptions } from "./options.ts";
 import type { OutcomeDetails, RequestLine } from "./telemetry.ts";
 import type { Pipeline } from "./token.ts";
-import type { FunctionUrlEvent, FunctionUrlResult } from "./types.ts";
 
 /** What a route's handler is given: the request, once its caller is allowed. */
 export interface RouteContext {

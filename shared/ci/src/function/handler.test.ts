@@ -1,4 +1,5 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
+import type { FunctionUrlEvent } from "@repo/lambda-function";
 import type { ScanStatus } from "@repo/shared-common";
 import type { ReleaseRequest } from "@repo/shared-common/release-request";
 import type { ReleaseRecord } from "@repo/shared-common/release-table";
@@ -27,7 +28,7 @@ import { createCiHandler } from "./handler.ts";
 import { createUploadSigner } from "./sign-upload.ts";
 import { createTestingLookup } from "./test-users.ts";
 import { createTokenVerifier } from "./token.ts";
-import type { CiTesting, FunctionUrlEvent } from "./types.ts";
+import type { CiTesting } from "./types.ts";
 
 interface LogLine {
   level: string;

@@ -1,9 +1,10 @@
+import type { FunctionUrlEvent } from "@repo/lambda-function";
+
 import { fieldsOf } from "../body.ts";
 import { badRequest, noTestUsers, testUsersCreated } from "../responses.ts";
 import type { RouteHandler } from "../router.ts";
 import { logOutcome } from "../telemetry.ts";
 import { MAX_TEST_USERS } from "../test-users.ts";
-import type { FunctionUrlEvent } from "../types.ts";
 
 const FIELDS: ReadonlySet<string> = new Set(["count"]);
 
