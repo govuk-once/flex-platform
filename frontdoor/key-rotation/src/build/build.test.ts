@@ -54,6 +54,22 @@ describe("buildKeyRotationFunction", () => {
     expect(stdout).toBe("function");
   });
 
+  it("refuses to load without its region", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "key-rotation-"));
+    directories.push(directory);
+    writeFileSync(
+      path.join(directory, "index.js"),
+      buildKeyRotationFunction(CONFIG),
+    );
+
+    await expect(
+      execFile(process.execPath, ["-e", 'require("./index.js")'], {
+        cwd: directory,
+        env: {},
+      }),
+    ).rejects.toThrow("Environment variable AWS_REGION must be set");
+  });
+
   it("refuses a policy with no purpose", () => {
     expect(() =>
       buildKeyRotationFunction({
