@@ -14,7 +14,7 @@ config/
   types.ts                 StageConfig and the types within it
   zones.ts                 every account's hosted zone, each named for the zone
   user-pools.ts            every Cognito user pool, with the app clients trusted in it
-  domains.ts               every domain, once, with the repository that releases it
+  domains.ts               each stage's domains, with the repository that releases them
   gateways.ts              every gateway, one entry for each upstream, with its config for each account
   utils/                   what reads config: choosing a stage and target, and checking it
 ```
@@ -36,9 +36,10 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
 - `domains` lists the domains a domain account hosts in the environment. Each is as `domains.ts`
   defines it, with `disabled: true` added if it is disabled. See
   [Hosting a domain](/flex-platform/domains/hosting/).
-- A domain is defined once, in `domains.ts`, with the GitHub repository that may release it. The
-  repository is `null` until it exists. One definition serves every environment that hosts the
-  domain, because a domain's code is uploaded once and promoted.
+- A domain is defined in `domains.ts`, under the stage that hosts it, with the GitHub repository
+  that may release it. The repository is `null` until it exists. One definition serves every
+  environment in the stage that hosts the domain, because a domain's code is uploaded once and
+  promoted. One repository may release several domains.
   - A repository's `id` and `ownerId` are GitHub's IDs for it and for its owner, in digits. A
     repository keeps them when it is renamed or transferred. A repository created later under the
     same name has different IDs.

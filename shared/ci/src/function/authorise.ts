@@ -1,4 +1,4 @@
-// Decides what a verified pipeline may release: only the domain its repository is registered
+// Decides what a verified pipeline may release: only a domain its repository is registered
 // for, and only in the environment its job runs in.
 
 import type { Pipeline } from "./token.ts";

@@ -24,7 +24,7 @@ export const STAGES: readonly StageConfig[] = [
           {
             name: "domain00",
             account: "098640806149",
-            domains: [domains.example],
+            domains: [domains.PLATFORM_DEV.example],
             zone: zones.DEVELOPMENT_FLEX_PLATFORM,
             network: { availabilityZones: ["eu-west-2a", "eu-west-2b"] },
             gateways: [
@@ -88,7 +88,7 @@ export const STAGES: readonly StageConfig[] = [
           {
             name: "domain00",
             account: "168789041282",
-            domains: [],
+            domains: [domains.PLATFORM_PROD.udp, domains.PLATFORM_PROD.uns],
             zone: zones.DEVELOPMENT_FLEX_DOMAIN00,
             network: {
               availabilityZones: ["eu-west-2a", "eu-west-2b", "eu-west-2c"],

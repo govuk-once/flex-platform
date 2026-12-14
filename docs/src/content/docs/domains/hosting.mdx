@@ -16,15 +16,23 @@ The constructs, and the names they use, are in `domains/infra` (`@repo/domain-in
 
 ## Declaring a domain
 
-Define each domain once, in `infra/app/src/config/domains.ts`. The definition names the GitHub
-repository that may [release](/flex-platform/domains/releasing/) the domain. It names it by GitHub's
-IDs for the repository and its owner, or by `null` until the repository exists:
+Define each domain in `infra/app/src/config/domains.ts`, under the stage that hosts it. The
+definition names the GitHub repository that may [release](/flex-platform/domains/releasing/) the
+domain. It names it by GitHub's IDs for the repository and its owner, or by `null` until the
+repository exists. One repository may release several domains, so each repository is written once
+and its domains refer to it:
 
 ```ts title="config/domains.ts"
-export const domainA: DomainConfig = {
-  name: "domain-a",
-  repository: { name: "example-org/domain-a", id: "700000001", ownerId: "800000001" },
+const DOMAINS_REPOSITORY: RepositoryConfig = {
+  name: "example-org/domains",
+  id: "700000001",
+  ownerId: "800000001",
 };
+
+export const PLATFORM_DEV = {
+  domainA: { name: "domain-a", repository: DOMAINS_REPOSITORY },
+  domainB: { name: "domain-b", repository: DOMAINS_REPOSITORY },
+} satisfies Record<string, DomainConfig>;
 ```
 
 `gh api repos/<owner>/<repository> --jq '.id, .owner.id'` prints the two IDs.
@@ -37,7 +45,10 @@ domainAccounts: [
   {
     name: "domain00",
     account: "098640806149",
-    domains: [domains.domainA, { ...domains.domainB, disabled: true }],
+    domains: [
+      domains.PLATFORM_DEV.domainA,
+      { ...domains.PLATFORM_DEV.domainB, disabled: true },
+    ],
     zone: {
       name: "development.flex-platform.once.service.gov.uk",
       id: "Z0835542Q6J8ILWJ1RGR",
