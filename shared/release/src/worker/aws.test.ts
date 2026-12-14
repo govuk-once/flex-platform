@@ -7,20 +7,17 @@ import {
 } from "@aws-sdk/client-lambda";
 import { S3Client } from "@aws-sdk/client-s3";
 import { SSMClient } from "@aws-sdk/client-ssm";
-import { assert, describe, expect, it, vi } from "vitest";
-
 import {
-  BUCKET,
-  CODE_SHA256,
-  NETWORK,
   RELEASE_ID,
   releaseIdAt,
   SHA256,
-  TARGET,
   VERSION,
   VERSION_ID,
-} from "../../test/helpers.ts";
-import { type Answer, answering } from "../../test/stub-aws.ts";
+} from "@repo/shared-common/testing";
+import { type Answer, answering } from "@repo/shared-common/testing";
+import { assert, describe, expect, it, vi } from "vitest";
+
+import { BUCKET, CODE_SHA256, NETWORK, TARGET } from "../../test/helpers.ts";
 import { createReleaseAws } from "./aws.ts";
 import {
   FUNCTION_SETTINGS,

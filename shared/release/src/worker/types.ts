@@ -1,8 +1,7 @@
 // The config baked into the release worker, and the SQS event it is given.
 
 import type { InvocationContext } from "@repo/lambda-function";
-
-import type { MessageAttribute } from "../request.ts";
+import type { MessageAttribute } from "@repo/shared-common/release-request";
 
 /**
  * One domain in one environment, and everything a release of it names. Each value is a plain

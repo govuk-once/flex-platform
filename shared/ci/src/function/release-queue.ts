@@ -14,22 +14,23 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
+import type { ScanStatus } from "@repo/shared-common";
+import { isScanStatus, SCAN_STATUS_TAG } from "@repo/shared-common";
 import type {
   ReleaseKey,
-  ReleaseRecord,
   ReleaseRequest,
-  ReleaseTable,
-  ScanStatus,
-} from "@repo/shared-release";
+} from "@repo/shared-common/release-request";
 import {
-  createReleaseTable,
   encodeReleaseMessage,
-  isScanStatus,
   parseReleaseRequest,
   releaseGroup,
   releaseMessageAttributes,
-  SCAN_STATUS_TAG,
-} from "@repo/shared-release";
+} from "@repo/shared-common/release-request";
+import type {
+  ReleaseRecord,
+  ReleaseTable,
+} from "@repo/shared-common/release-table";
+import { createReleaseTable } from "@repo/shared-common/release-table";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 
 import type { CiReleases, CiUploads } from "./types.ts";

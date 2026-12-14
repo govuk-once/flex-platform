@@ -1,7 +1,7 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields } from "@repo/lambda-function";
-import { CI_TOKEN_HEADER } from "@repo/shared-viewer-request";
+import { CI_TOKEN_HEADER } from "@repo/shared-common/ci-token";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { heldValue } from "@repo/utils/held-value";
 import { isTraceId } from "@repo/utils/is-trace-id";

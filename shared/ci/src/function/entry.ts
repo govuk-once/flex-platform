@@ -2,7 +2,7 @@
 // config.
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { credentialsFromEnvironment } from "@repo/lambda-function";
-import { createReleaseTable } from "@repo/shared-release";
+import { createReleaseTable } from "@repo/shared-common/release-table";
 
 import { createArtefactFinder, createVersionClaim } from "./artefacts.ts";
 import { createAuthoriser, createPublishCheck } from "./authorise.ts";

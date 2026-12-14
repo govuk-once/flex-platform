@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
     "./build": "./src/build/build.ts"
   },
   "scripts": {
@@ -14,7 +13,8 @@
   },
   "dependencies": {
     "@repo/cloudfront-function": "workspace:*",
-    "@repo/cloudfront-js-utils": "workspace:*"
+    "@repo/cloudfront-js-utils": "workspace:*",
+    "@repo/shared-common": "workspace:*"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

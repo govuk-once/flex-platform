@@ -1,13 +1,6 @@
 import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
 import {
-  awsError,
   COMMIT,
-  CONFIG,
-  fakeAws,
-  FakeLambda,
-  FakeTable,
   messageFor,
   queuedRecord,
   RELEASE_ID,
@@ -16,6 +9,15 @@ import {
   REQUESTED_AT,
   SHA256,
   VERSION,
+} from "@repo/shared-common/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  awsError,
+  CONFIG,
+  fakeAws,
+  FakeLambda,
+  FakeTable,
 } from "../../test/helpers.ts";
 import { createReleaseHandler } from "./handler.ts";
 import type { ReleaseAws } from "./release.ts";

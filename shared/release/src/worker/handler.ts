@@ -1,11 +1,11 @@
-import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
-
-import type { ScanStatus } from "../scan-status.ts";
+import type { ScanStatus } from "@repo/shared-common";
 import {
   type ReleaseOutcome,
   type ReleaseTable,
   releaseTarget,
-} from "../table.ts";
+} from "@repo/shared-common/release-table";
+import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+
 import type { MessageLog } from "./message.ts";
 import { askedFor, eachMessage, messageLog, releaseFor } from "./message.ts";
 import {

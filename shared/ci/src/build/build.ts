@@ -1,5 +1,11 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { buildLambdaFunction } from "@repo/lambda-function/build";
+import {
+  isBucketName,
+  isGithubId,
+  isRegion,
+  isTableName,
+} from "@repo/shared-common";
 
 import type { CiConfig, CiTesting } from "../function/types.ts";
 
@@ -15,17 +21,6 @@ export function buildCiFunction(config: CiConfig): string {
 }
 
 const HTTPS_URL = /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:\/[A-Za-z0-9._/-]*)?$/;
-
-// A bucket's name, as it sits in an upload's address. No dots: S3's certificate covers one label.
-const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
-
-const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/;
-
-// What DynamoDB takes as a table's name.
-const TABLE_NAME = /^[A-Za-z0-9_.-]{3,255}$/;
-
-// GitHub's IDs, as its tokens hold them: digits, in a string.
-const ID = /^\d{1,20}$/;
 
 const FRONTDOOR = /^https:\/\/[a-z0-9.-]+$/;
 
@@ -50,18 +45,18 @@ function checkConfig(config: CiConfig): void {
   }
 
   const { bucket, region } = config.uploads;
-  if (!BUCKET.test(bucket) || !REGION.test(region)) {
+  if (!isBucketName(bucket) || !isRegion(region)) {
     throw new Error(
       `The pipeline API's bucket, ${JSON.stringify(bucket)} in ${JSON.stringify(region)}, is not a bucket's name and a region`,
     );
   }
 
-  if (!TABLE_NAME.test(config.uploads.table)) {
+  if (!isTableName(config.uploads.table)) {
     throw new Error(
       `The pipeline API's artefacts table, ${JSON.stringify(config.uploads.table)}, is not a table's name`,
     );
   }
-  if (!TABLE_NAME.test(config.releases.table)) {
+  if (!isTableName(config.releases.table)) {
     throw new Error(
       `The pipeline API's release table, ${JSON.stringify(config.releases.table)}, is not a table's name`,
     );
@@ -89,7 +84,7 @@ function checkConfig(config: CiConfig): void {
     }
   }
   for (const domain of config.domains) {
-    if (!ID.test(domain.repositoryId) || !ID.test(domain.ownerId)) {
+    if (!isGithubId(domain.repositoryId) || !isGithubId(domain.ownerId)) {
       throw new Error(
         `The repository of the domain ${domain.name} must be given by GitHub's IDs for it and its owner, in digits`,
       );
