@@ -3,10 +3,10 @@ import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
+import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedNames } from "@repo/utils/sorted-names";
 
 import { SCHEMAS_DIR } from "./layout.ts";
-import { ProblemsError } from "./problems-error.ts";
 
 // A gateway's schemas as they are kept: one JSON file for each version, numbered from 0001 with
 // nothing left out, the highest being the one a gateway is generated from. The width is fixed so

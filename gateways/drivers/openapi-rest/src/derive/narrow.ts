@@ -4,7 +4,7 @@ import {
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
-} from "@repo/gateway-codegen";
+} from "@repo/gateway-schema";
 import { isRecord } from "@repo/utils/is-record";
 import { stringsIn } from "@repo/utils/strings-in";
 

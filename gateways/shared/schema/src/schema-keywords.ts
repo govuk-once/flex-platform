@@ -1,3 +1,5 @@
+import { isRecord } from "@repo/utils/is-record";
+
 // Where a JSON Schema holds other schemas, read the same way wherever a schema is walked: under a
 // name of its own, in a list, or on its own. Comparing versions and deriving them both walk every
 // one of these, so a keyword one of them missed would go unchecked.
@@ -46,3 +48,14 @@ export const CONTAINS_BOUNDS: ReadonlySet<string> = new Set([
   "maxContains",
   "minContains",
 ]);
+
+/**
+ * The schemas one keyword holds, however it holds them. A keyword that holds none, or holds
+ * something other than what its kind holds, gives none: `const`, `enum`, `default` and `examples`
+ * hold values, and a value written as `{ "$ref": "Name" }` is that object, not a reference.
+ */
+export function subschemasIn(key: string, held: unknown): readonly unknown[] {
+  if (SUBSCHEMA_MAPS.has(key) && isRecord(held)) return Object.values(held);
+  if (SUBSCHEMA_LISTS.has(key) && Array.isArray(held)) return held;
+  return SUBSCHEMAS.has(key) ? [held] : [];
+}

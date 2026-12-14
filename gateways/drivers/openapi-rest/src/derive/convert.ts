@@ -4,7 +4,7 @@ import {
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
-} from "@repo/gateway-codegen";
+} from "@repo/gateway-schema";
 import { asStringList } from "@repo/utils/as-string-list";
 import { isRecord } from "@repo/utils/is-record";
 
@@ -157,17 +157,6 @@ export function mapSubschemas(
     }
   }
   return result;
-}
-
-// The same positions, read rather than rebuilt.
-export function eachSubschema(
-  schema: Readonly<Record<string, unknown>>,
-  visit: (held: unknown, at: string) => void,
-): void {
-  mapSubschemas(schema, (held, at) => {
-    visit(held, at);
-    return held;
-  });
 }
 
 // Whether a schema is one branch of a union, where a field with a single listed value is what
