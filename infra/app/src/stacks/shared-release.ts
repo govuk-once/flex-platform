@@ -23,12 +23,28 @@ import {
 import { Stack } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 
-import type { StageConfig } from "../config/types.ts";
+import type { EnvironmentConfig, StageConfig } from "../config/types.ts";
 import { domainNames, stageDomains } from "../config/utils/domains.ts";
 import {
   bundleReaders,
   releaseTargets,
 } from "../config/utils/release-targets.ts";
+
+// Where an environment trusts test users: its Frontdoor, and the stage's test user pool, by the ID
+// at the end of its issuer, with the client a test user signs in through.
+function ciTesting({ frontdoor, testing }: EnvironmentConfig) {
+  if (testing === null) return null;
+  const { issuer, clientIds } = testing.userIssuer;
+  const [clientId] = clientIds;
+  if (clientId === undefined) {
+    throw new Error(`The test user pool ${issuer} names no app client`);
+  }
+  return {
+    frontdoor: `https://${frontdoor.zone.name}`,
+    userPoolId: new URL(issuer).pathname.slice(1),
+    clientId,
+  };
+}
 
 // One per stage, in the stage's own shared account, so the name holds no stage.
 export const SHARED_RELEASE_STACK_NAME = "shared-release";
@@ -98,6 +114,7 @@ export class SharedReleaseStack extends Stack {
         name: environment.name,
         publishes: environment.release === "publish",
         domains: domainNames(environment),
+        testing: ciTesting(environment),
       })),
       // A domain with no repository yet has no entry, so nothing can release it.
       domains: stageDomains(stage).flatMap(({ name, repository }) =>

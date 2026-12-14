@@ -48,6 +48,16 @@ export function notAccepted(
   );
 }
 
+// For a pipeline that is allowed, so it is told why: the environment trusts no test users.
+export function noTestUsers(traceId: string): FunctionUrlResult {
+  return answer(
+    409,
+    "This environment has no test users",
+    "client_error",
+    traceId,
+  );
+}
+
 // For a pipeline that is allowed, so it is told why: there is no version to release, or no bundle
 // for it.
 export function versionUnknown(traceId: string): FunctionUrlResult {
@@ -146,6 +156,19 @@ export function uploadSigned(
       headers: upload.headers,
       expiresInSeconds: upload.expiresInSeconds,
     },
+    NO_STORE,
+  );
+}
+
+// Never stored: each token is a new test user's, and the pipeline's alone.
+export function testUsersCreated(
+  traceId: string,
+  created: { frontdoor: string; tokens: readonly string[] },
+): FunctionUrlResult {
+  return json(
+    201,
+    traceId,
+    { frontdoor: created.frontdoor, tokens: created.tokens },
     NO_STORE,
   );
 }

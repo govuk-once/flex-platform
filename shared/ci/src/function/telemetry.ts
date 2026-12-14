@@ -1,8 +1,9 @@
 // One log line per request, in the shape of the CloudFront Function's. Every value is a fixed
 // code, a duration, an ID the platform or GitHub issued, a name from the config, a bundle's
-// version, hash and length once each is checked, an object's version in the bucket, or a source
-// location. Never the token, a claim a repository's admin can write, the caller's path, the address
-// an upload is signed for, or a library's error text, which can quote a claim.
+// version, hash and length once each is checked, an object's version in the bucket, a count of
+// test users, or a source location. Never the token, a claim a repository's admin can write, the
+// caller's path, the address an upload is signed for, a test user's name or token, or a library's
+// error text, which can quote a claim.
 
 import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
@@ -27,6 +28,9 @@ export type CiEventName =
   | "ci_release_queued"
   | "ci_release_status"
   | "ci_release_status_unknown"
+  | "ci_test_users_not_accepted"
+  | "ci_test_users_invalid"
+  | "ci_test_users_created"
   | "ci_failed";
 
 // What every line for the request holds: the IDs that join it to the rest of the request, and the
@@ -63,6 +67,8 @@ export interface OutcomeDetails {
   readonly status?: string;
   /** What GuardDuty has tagged the release's bundle. */
   readonly scanStatus?: string;
+  /** How many test users were made. */
+  readonly count?: number;
 }
 
 // The environment and the domain are what the request is for, so they go at the line's top.

@@ -1,7 +1,7 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { buildLambdaFunction } from "@repo/lambda-function/build";
 
-import type { CiConfig } from "../function/types.ts";
+import type { CiConfig, CiTesting } from "../function/types.ts";
 
 const ENTRY = new URL("../function/entry.ts", import.meta.url).pathname;
 
@@ -26,6 +26,13 @@ const TABLE_NAME = /^[A-Za-z0-9_.-]{3,255}$/;
 
 // GitHub's IDs, as its tokens hold them: digits, in a string.
 const ID = /^\d{1,20}$/;
+
+const FRONTDOOR = /^https:\/\/[a-z0-9.-]+$/;
+
+// As Cognito makes them: the pool's region, then its own part.
+const USER_POOL_ID = /^[a-z0-9-]+_[A-Za-z0-9]+$/;
+
+const CLIENT_ID = /^[a-z0-9]{1,128}$/;
 
 // Who may release what comes from config, so a bad entry fails the build rather than a request,
 // or worse, allows one.
@@ -76,12 +83,40 @@ function checkConfig(config: CiConfig): void {
   for (const environment of config.environments) {
     checkNames(`domain of ${environment.name}`, environment.domains);
   }
+  for (const environment of config.environments) {
+    if (environment.testing !== null) {
+      checkTesting(environment.name, environment.testing, region);
+    }
+  }
   for (const domain of config.domains) {
     if (!ID.test(domain.repositoryId) || !ID.test(domain.ownerId)) {
       throw new Error(
         `The repository of the domain ${domain.name} must be given by GitHub's IDs for it and its owner, in digits`,
       );
     }
+  }
+}
+
+// The Frontdoor's address is where a pipeline's tests send its test users' tokens, so it is an
+// origin alone. The pool is in the function's own region, where its client is made.
+function checkTesting(
+  environment: string,
+  testing: CiTesting,
+  region: string,
+): void {
+  if (!FRONTDOOR.test(testing.frontdoor)) {
+    throw new Error(
+      `The Frontdoor of ${environment}, ${JSON.stringify(testing.frontdoor)}, is not an https origin`,
+    );
+  }
+  if (
+    !USER_POOL_ID.test(testing.userPoolId) ||
+    !testing.userPoolId.startsWith(`${region}_`) ||
+    !CLIENT_ID.test(testing.clientId)
+  ) {
+    throw new Error(
+      `The test user pool of ${environment}, ${JSON.stringify(testing.userPoolId)} with the client ${JSON.stringify(testing.clientId)}, is not a pool in ${region} and its client`,
+    );
   }
 }
 

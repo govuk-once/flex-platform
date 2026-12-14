@@ -30,6 +30,19 @@ export interface CiEnvironment {
    */
   readonly publishes: boolean;
   readonly domains: readonly string[];
+  /** Where the environment trusts test users, and `null` where it doesn't. */
+  readonly testing: CiTesting | null;
+}
+
+/**
+ * What a pipeline's test users are made with: the environment's Frontdoor, where its tests send
+ * their requests, and the stage's test user pool and the client a test user signs in through.
+ */
+export interface CiTesting {
+  /** The Frontdoor's address: `https://` and its host, with no path. */
+  readonly frontdoor: string;
+  readonly userPoolId: string;
+  readonly clientId: string;
 }
 
 /** Where a domain's uploaded code is kept, and each version of it is recorded. */

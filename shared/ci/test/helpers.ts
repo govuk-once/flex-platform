@@ -2,7 +2,11 @@ import { generateKeyPairSync, sign } from "node:crypto";
 
 import type { Fetcher } from "aws-jwt-verify/https";
 
-import type { CiConfig, FunctionUrlEvent } from "../src/function/types.ts";
+import type {
+  CiConfig,
+  CiTesting,
+  FunctionUrlEvent,
+} from "../src/function/types.ts";
 
 export const ISSUER = "https://token.actions.githubusercontent.com";
 
@@ -14,6 +18,12 @@ export const REPOSITORY_ID = "700000001";
 
 export const OWNER_ID = "90000001";
 
+export const TESTING: CiTesting = {
+  frontdoor: "https://app.sandbox.flex.example",
+  userPoolId: "eu-west-2_SYNTHETIC",
+  clientId: "synthetic0client0id",
+};
+
 export const CONFIG: CiConfig = {
   issuer: ISSUER,
   keysUri: KEYS_URI,
@@ -23,9 +33,15 @@ export const CONFIG: CiConfig = {
       name: "development",
       publishes: true,
       domains: ["example", "unregistered"],
+      testing: TESTING,
     },
-    // Takes its code from development, by promotion.
-    { name: "staging", publishes: false, domains: ["example"] },
+    // Takes its code from development, by promotion, and trusts no test users.
+    {
+      name: "staging",
+      publishes: false,
+      domains: ["example"],
+      testing: null,
+    },
   ],
   domains: [
     { name: "example", repositoryId: REPOSITORY_ID, ownerId: OWNER_ID },

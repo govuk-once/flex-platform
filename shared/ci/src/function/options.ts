@@ -7,6 +7,7 @@ import type {
   QueueRelease,
 } from "./release-queue.ts";
 import type { SignUpload } from "./sign-upload.ts";
+import type { CreateTestUsers, TestingLookup } from "./test-users.ts";
 import type { VerifyToken } from "./token.ts";
 
 /** What the API does its work through, given when the handler is made. */
@@ -21,6 +22,8 @@ export interface CiOptions {
   readonly queueRelease: QueueRelease;
   readonly findRelease: FindRelease;
   readonly findScan: FindScan;
+  readonly testing: TestingLookup;
+  readonly createTestUsers: CreateTestUsers;
   /** The time now, in milliseconds. */
   readonly now: () => number;
 }

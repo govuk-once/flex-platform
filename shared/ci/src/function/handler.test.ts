@@ -17,6 +17,7 @@ import {
   OTHER_KEY,
   OWNER_ID,
   REPOSITORY_ID,
+  TESTING,
   token,
   TRACE_ID,
   UPLOAD,
@@ -26,8 +27,9 @@ import type { Artefact } from "./artefacts.ts";
 import { createAuthoriser, createPublishCheck } from "./authorise.ts";
 import { createCiHandler } from "./handler.ts";
 import { createUploadSigner } from "./sign-upload.ts";
+import { createTestingLookup } from "./test-users.ts";
 import { createTokenVerifier } from "./token.ts";
-import type { FunctionUrlEvent } from "./types.ts";
+import type { CiTesting, FunctionUrlEvent } from "./types.ts";
 
 interface LogLine {
   level: string;
@@ -67,6 +69,8 @@ const RELEASES = "/ci/environments/development/domains/example/releases";
 const RELEASE_ID = "0196a8f0-2c00-7000-8000-000000000000";
 
 const RELEASE_BODY = JSON.stringify({ version: VERSION });
+
+const TEST_USERS = "/ci/environments/development/domains/example/test-users";
 
 // A release the table holds, as it was asked for, and once it went live.
 const ASKED: ReleaseRecord = {
@@ -142,6 +146,13 @@ function handler(documents?: Record<string, unknown>) {
         ? Promise.reject(new TypeError("SYNTHETIC"))
         : Promise.resolve(scan);
     },
+    testing: createTestingLookup(CONFIG),
+    createTestUsers: (testing, domain, count) => {
+      made.push({ testing, domain, count });
+      return Promise.resolve(
+        Array.from({ length: count }, (_, n) => `SYNTHETIC_TOKEN_${n}`),
+      );
+    },
     now: () => {
       const reading = now;
       now += 7;
@@ -153,6 +164,9 @@ function handler(documents?: Record<string, unknown>) {
     fetched: fake.fetched,
   };
 }
+
+// Each request for test users that reached Cognito.
+const made: { testing: CiTesting; domain: string; count: number }[] = [];
 
 // The version in these tests, recorded for the bundle, which is in the bucket.
 function uploaded(): void {
@@ -205,6 +219,7 @@ describe("createCiHandler", () => {
     artefacts.clear();
     releases.clear();
     scans.clear();
+    made.length = 0;
     vi.spyOn(console, "log").mockImplementation((line: string) => {
       logged.push(JSON.parse(line) as LogLine);
     });
@@ -1109,6 +1124,96 @@ describe("createCiHandler", () => {
     expect(lines).not.toContain("example-org");
     expect(lines).not.toContain("admin-chosen-text");
     expect(lines).not.toContain("caller-chosen-text");
+  });
+
+  it("makes the test users a pipeline asks for, and answers with their tokens and the Frontdoor", async () => {
+    const { handle } = handler();
+
+    const response = await handle(
+      functionUrlEvent({ path: TEST_USERS, body: '{"count":3}' }),
+    );
+
+    expect(response).toEqual({
+      statusCode: 201,
+      headers: {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "x-correlation-id": TRACE_ID,
+      },
+      body: JSON.stringify({
+        frontdoor: TESTING.frontdoor,
+        tokens: ["SYNTHETIC_TOKEN_0", "SYNTHETIC_TOKEN_1", "SYNTHETIC_TOKEN_2"],
+      }),
+    });
+    expect(made).toEqual([{ testing: TESTING, domain: "example", count: 3 }]);
+    expect(logged).toEqual([
+      expect.objectContaining({
+        ...REQUEST_IDS,
+        ...TARGET,
+        telemetry: {
+          event: "ci_test_users_created",
+          details: { ...TIMINGS, ...CALLER, count: 3 },
+        },
+      }),
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("SYNTHETIC_TOKEN");
+  });
+
+  it("answers 409 to test users in an environment that trusts none", async () => {
+    const { handle } = handler();
+
+    await expect(
+      handle(
+        functionUrlEvent({
+          ...STAGING,
+          path: "/ci/environments/staging/domains/example/test-users",
+          body: '{"count":1}',
+        }),
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 409,
+      body: body("This environment has no test users", "client_error"),
+    });
+    expect(logged[0]?.telemetry.event).toBe("ci_test_users_not_accepted");
+    expect(made).toEqual([]);
+  });
+
+  it.each([
+    ["body", "[]"],
+    ["body", '{"count":1,"names":["bob"]}'],
+    ["count", "{}"],
+    ["count", '{"count":0}'],
+    ["count", '{"count":6}'],
+    ["count", '{"count":1.5}'],
+    ["count", '{"count":"1"}'],
+  ])(
+    "answers 400 to test users whose %s is %s, making none",
+    async (reason, sent) => {
+      const { handle } = handler();
+
+      await expect(
+        handle(functionUrlEvent({ path: TEST_USERS, body: sent })),
+      ).resolves.toMatchObject({ statusCode: 400 });
+      expect(logged[0]?.telemetry).toEqual({
+        event: "ci_test_users_invalid",
+        details: expect.objectContaining({ reason }) as unknown,
+      });
+      expect(made).toEqual([]);
+    },
+  );
+
+  it("refuses test users for a domain the pipeline isn't allowed", async () => {
+    const { handle } = handler();
+
+    await expect(
+      handle(
+        functionUrlEvent({
+          path: "/ci/environments/development/domains/unregistered/test-users",
+          body: '{"count":1}',
+        }),
+      ),
+    ).resolves.toMatchObject({ statusCode: 403 });
+    expect(made).toEqual([]);
   });
 
   it.each([

@@ -32,7 +32,7 @@ export const FRONTDOOR: FrontdoorConfig = {
 // A stage's test user pool, which one fixture environment trusts.
 export const TEST_USERS: TrustedIssuer = {
   issuer: "https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_testusers",
-  clientIds: ["test-users-client"],
+  clientIds: ["testusersclient"],
 };
 
 // What the environment that trusts it has for testing.
