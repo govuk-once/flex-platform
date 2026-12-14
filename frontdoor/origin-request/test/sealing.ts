@@ -12,6 +12,7 @@ import {
 
 import { type DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
 import { DecryptCommand, type KMSClient } from "@aws-sdk/client-kms";
+import { privateKeyItem } from "@repo/key-tables/private-keys-table";
 import { compactDecrypt, CompactEncrypt } from "jose";
 import { vi } from "vitest";
 
@@ -158,16 +159,14 @@ export function sealByHand(
   ].join(".");
 }
 
-// The item key rotation writes for a key, its private key "encrypted" as its kid.
+// The item key rotation writes for a key, with its writer, its private key "encrypted" as its kid.
 function itemOf({ kid, activeFrom, activeUntil }: SealingTestKey) {
-  return {
-    keyId: { S: kid },
-    privateKey: { B: new Uint8Array(Buffer.from(kid)) },
-    activeFrom: { N: String(activeFrom) },
-    ...(activeUntil !== undefined && {
-      activeUntil: { N: String(activeUntil) },
-    }),
-  };
+  return privateKeyItem({
+    keyId: kid,
+    privateKey: new Uint8Array(Buffer.from(kid)),
+    activeFrom,
+    ...(activeUntil !== undefined && { activeUntil }),
+  });
 }
 
 export interface FakeSealingAws {

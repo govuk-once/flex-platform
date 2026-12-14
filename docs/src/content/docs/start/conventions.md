@@ -14,7 +14,7 @@ change you are making.
   | Where | What |
   |---|---|
   | `packages/config/` | The shared TypeScript, ESLint and Vitest configuration |
-  | `packages/lib/` | Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils`. `@repo/platform-contract`, which holds what the sections agree on between them. `@repo/jwt-verifier`, which checks an issuer's tokens |
+  | `packages/lib/` | Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils`. `@repo/platform-contract`, which holds what the sections agree on between them. `@repo/key-tables`, which writes and reads the tables a kind of key is kept in. `@repo/jwt-verifier`, which checks an issuer's tokens |
   | `packages/functions/` | `@repo/cloudfront-function`, which builds a CloudFront Function and holds what is particular to one, such as its event's types. `@repo/lambda-function`, which does the same for a Lambda function the platform deploys: its build, the role's credentials, and the fields its log lines take from Lambda's context |
   | `packages/release` | `@repo/release`, which releases the published packages |
   | `gateways/` | Gateway code. What gateways share is in `gateways/shared/` |

@@ -1,5 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 
+import type { KeyTableItem } from "@repo/key-tables/item";
+import { KeysRefused } from "@repo/key-tables/keys-refused";
 import { assert, describe, expect, it } from "vitest";
 
 import {
@@ -9,7 +11,7 @@ import {
   rsaPublicKey,
   VERSION_ITEM,
 } from "../../test/items.ts";
-import { currentKeys, type KeyItem, KeysRefused } from "./keys.ts";
+import { currentKeys } from "./keys.ts";
 
 const NOW = 1_800_000_000;
 const DAY = 24 * 60 * 60;
@@ -20,7 +22,7 @@ const SCHEDULED = "20261030T121500Z";
 
 const KEY = rsaPublicKey();
 
-function refusal(items: readonly KeyItem[]): string {
+function refusal(items: readonly KeyTableItem[]): string {
   try {
     currentKeys(items, NOW);
   } catch (error) {
