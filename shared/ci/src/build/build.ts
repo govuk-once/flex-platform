@@ -11,8 +11,6 @@ import type { CiConfig, CiTesting } from "../function/types.ts";
 
 const ENTRY = new URL("../function/entry.ts", import.meta.url).pathname;
 
-export { HANDLER } from "@repo/lambda-function/build";
-
 // Synchronous, because CDK builds constructs synchronously. Returns the code of `index.js`, with
 // every dependency bundled and the config baked in.
 export function buildCiFunction(config: CiConfig): string {

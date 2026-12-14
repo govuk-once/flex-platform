@@ -10,8 +10,6 @@ const WORKER_ENTRY = new URL("../worker/entry.ts", import.meta.url).pathname;
 const DEAD_LETTER_ENTRY = new URL("../dead-letter/entry.ts", import.meta.url)
   .pathname;
 
-export { HANDLER as RELEASE_HANDLER } from "@repo/lambda-function/build";
-
 // Synchronous, because CDK builds constructs synchronously. Each returns the code of `index.js`,
 // with every dependency, the AWS SDK's clients included, bundled and the config baked in.
 export function buildReleaseWorker(config: ReleaseConfig): string {

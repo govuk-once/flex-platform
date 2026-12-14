@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
+import { codePoint } from "@repo/utils/code-point";
 import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedNames } from "@repo/utils/sorted-names";
@@ -183,10 +184,8 @@ function checkOnly(
 // so one written as an escape is found as surely as one written as itself.
 const HIDDEN = /(?![\t\n\r])[\p{Cc}\p{Cf}\u2028\u2029]/u;
 
-const codePoint = (text: string): string => {
-  const found = HIDDEN.exec(text)?.[0].codePointAt(0) ?? 0;
-  return `U+${found.toString(16).toUpperCase().padStart(4, "0")}`;
-};
+const hiddenCodePoint = (text: string): string =>
+  codePoint(HIDDEN.exec(text)?.[0] ?? "");
 
 function hiddenCharacters(
   value: unknown,
@@ -196,7 +195,7 @@ function hiddenCharacters(
   if (typeof value === "string") {
     if (HIDDEN.test(value)) {
       problems.push(
-        `${where} holds a character that does not display (${codePoint(value)})`,
+        `${where} holds a character that does not display (${hiddenCodePoint(value)})`,
       );
     }
   } else if (Array.isArray(value)) {
@@ -207,7 +206,7 @@ function hiddenCharacters(
     for (const [key, held] of Object.entries(value)) {
       if (HIDDEN.test(key)) {
         problems.push(
-          `${where} has a field whose name holds a character that does not display (${codePoint(key)})`,
+          `${where} has a field whose name holds a character that does not display (${hiddenCodePoint(key)})`,
         );
         continue;
       }

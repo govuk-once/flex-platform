@@ -15,7 +15,7 @@ import {
   token,
 } from "../../test/helpers.ts";
 import type { CiConfig } from "../function/types.ts";
-import { buildCiFunction, HANDLER } from "./build.ts";
+import { buildCiFunction } from "./build.ts";
 
 const execFile = promisify(execFileCb);
 
@@ -66,10 +66,6 @@ async function invoke(
 }
 
 describe("buildCiFunction", () => {
-  it("is deployed as index.js, with its handler exported by that name", () => {
-    expect(HANDLER).toBe("index.handler");
-  });
-
   it("needs nothing but Node's builtins", () => {
     const code = buildCiFunction(CONFIG);
 

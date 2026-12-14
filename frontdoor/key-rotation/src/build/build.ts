@@ -4,8 +4,6 @@ import type { KeyRotationConfig } from "../function/types.ts";
 
 const ENTRY = new URL("../function/entry.ts", import.meta.url).pathname;
 
-export { HANDLER } from "@repo/lambda-function/build";
-
 // Synchronous, because CDK builds constructs synchronously. Returns the code of `index.js`, with
 // every dependency bundled, the AWS SDK's included, so the function runs the versions tested
 // here, and the config baked in.

@@ -244,6 +244,22 @@ describe("frontdoorFetch", () => {
     ).rejects.toThrow("The job runs in no GitHub environment");
   });
 
+  it.each([
+    ["a name over 32 characters", "a".repeat(33)],
+    ["a name ending in a hyphen", "development-"],
+  ])(
+    "refuses a GitHub environment that isn't a platform name: %s",
+    async (_, environment) => {
+      const fetch = fakeFetch({
+        token: () => json({ value: jobToken({ environment }) }),
+      });
+
+      await expect(
+        frontdoorFetch(settings(), "domain-a", CALLERS, [], fetch),
+      ).rejects.toThrow("The job runs in no GitHub environment");
+    },
+  );
+
   it("says when GitHub issues no token", async () => {
     const fetch = fakeFetch({ token: () => json({}, 403) });
 

@@ -4,10 +4,9 @@
 // was said there, and a line break could fake a line of output. Written as their code points,
 // they say what was there and do nothing.
 
-const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+import { codePoint } from "./code-point.ts";
 
-const codePoint = (found: string): string =>
-  `U+${(found.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 
 /**
  * One line, with every character that does not display written out, the line breaks a caller

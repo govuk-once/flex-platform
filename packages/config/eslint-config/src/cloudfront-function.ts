@@ -48,7 +48,7 @@ export function cloudfrontFunction(
     "cloudfront$",
     "crypto$",
     // A package by its name, or any module of it.
-    ...allowedImports.map((name) => `${escapeRegExp(name)}(/|$)`),
+    ...allowedImports.map((name) => `${RegExp.escape(name)}(/|$)`),
   ];
   return {
     rules: {
@@ -95,8 +95,4 @@ export function cloudfrontFunction(
       ],
     },
   };
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 }
