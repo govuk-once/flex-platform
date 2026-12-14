@@ -77,8 +77,10 @@ A test asserts on what the domain answers, never on a caller's IDs, which the pl
 
 ## Requests
 
-`get` and `delete` take a path. `post`, `put` and `patch` take a path and a body, sent as JSON. Each
-returns the `Response` the domain's function would have answered with.
+`get` and `delete` take a path. `post`, `put` and `patch` take a path and a body, sent as JSON.
+Each of those three says it is JSON even when no body is given, since the
+[Frontdoor refuses](/flex-platform/frontdoor/cloudfront-function/#the-checks) one that doesn't. Each returns
+the `Response` the domain's function would have answered with.
 
 In process, the first request is a cold start, and every request has 10 seconds before its
 [deadline](/flex-platform/domains/lambda-handler/#the-deadline). The domain's lines are written

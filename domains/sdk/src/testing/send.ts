@@ -36,24 +36,25 @@ export function appFetch(app: App, remainingTimeMs: number): Fetch {
 
 /** A function for each method, each building its request and sending it with `fetch`. */
 export function verbs(fetch: Fetch): Verbs {
-  const send = (method: string, path: string, body?: unknown) =>
+  const send = (method: string, path: string) =>
+    fetch(new Request(new URL(path, ORIGIN), { method }));
+
+  // The Frontdoor refuses a POST, PUT or PATCH that doesn't say it is JSON, with a body or
+  // without, so these say so whether or not they send one.
+  const sendJson = (method: string, path: string, body: unknown) =>
     fetch(
       new Request(new URL(path, ORIGIN), {
         method,
-        ...(body === undefined
-          ? {}
-          : {
-              body: JSON.stringify(body),
-              headers: { "content-type": MEDIA_TYPE_JSON },
-            }),
+        headers: { "content-type": MEDIA_TYPE_JSON },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     );
 
   return {
     get: (path) => send("GET", path),
     delete: (path) => send("DELETE", path),
-    post: (path, body) => send("POST", path, body),
-    put: (path, body) => send("PUT", path, body),
-    patch: (path, body) => send("PATCH", path, body),
+    post: (path, body) => sendJson("POST", path, body),
+    put: (path, body) => sendJson("PUT", path, body),
+    patch: (path, body) => sendJson("PATCH", path, body),
   };
 }
