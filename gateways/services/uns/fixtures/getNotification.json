@@ -1,0 +1,21 @@
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "NotificationID": "mock-notification-0001",
+      "Status": "RECEIVED",
+      "NotificationTitle": "Your vehicle tax is due",
+      "NotificationBody": "Tax your vehicle by 1 January.",
+      "DispatchedDateTime": "2026-12-01T09:00:00.000Z",
+      "MessageTitle": "Vehicle tax reminder",
+      "MessageBody": "The vehicle tax for your car runs out on 1 January. You can tax it online.",
+      "Metadata": { "Sender": { "DisplayName": "DVLA" } }
+    }
+  },
+  "cases": [
+    {
+      "when": { "notificationId": "mock-not-found" },
+      "error": "NOT_FOUND"
+    }
+  ]
+}

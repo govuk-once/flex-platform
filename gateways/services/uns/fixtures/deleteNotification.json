@@ -1,0 +1,12 @@
+{
+  "default": {
+    "outcome": "no_content",
+    "data": null
+  },
+  "cases": [
+    {
+      "when": { "notificationId": "mock-not-found" },
+      "error": "NOT_FOUND"
+    }
+  ]
+}
