@@ -1,6 +1,7 @@
-import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { GrantedScript } from "@repo/gateway-config";
 import type { ScheduleContext } from "@repo/gateway-core";
+import type { InvocationContext } from "@repo/lambda-function";
+import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { type Env, requiredEnv } from "@repo/utils/required-env";
 import { startTimer } from "@repo/utils/start-timer";
@@ -28,9 +29,7 @@ export const SCHEDULE_TARGET_ENV = "FLEX_SCHEDULE_TARGET";
 const DEADLINE_SAFETY_MARGIN_MS = 500;
 
 // What Lambda passes a handler beside its event, of which a run reads only this.
-export interface ScheduleInvocation {
-  readonly awsRequestId: string;
-  readonly functionVersion: string;
+export interface ScheduleInvocation extends InvocationContext {
   getRemainingTimeInMillis(): number;
 }
 
@@ -123,13 +122,10 @@ export function createScheduleHandler(
   return async (_event, invocation): Promise<void> => {
     const elapsedMs = startTimer();
 
-    const { awsRequestId, functionVersion } = invocation;
-
     const log = logger.child({
       schedule: name,
-      traceId: traceIdFor(awsRequestId, Date.now() / 1000),
-      lambdaRequestId: awsRequestId,
-      functionVersion,
+      traceId: invocationTraceId(invocation, Date.now()),
+      ...invocationFields(invocation),
     });
 
     const ended = () => ({ durationMs: elapsedMs() });
