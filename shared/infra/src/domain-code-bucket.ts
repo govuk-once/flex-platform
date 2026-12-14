@@ -1,4 +1,4 @@
-import { functionArn, PlatformBucket } from "@repo/infra-constructs";
+import { functionArn, PlatformBucket, roleArnOf } from "@repo/infra-constructs";
 import { UPLOAD_EXPIRES_SECONDS } from "@repo/shared-ci";
 import { bundleKey, SCAN_CLEAN, SCAN_STATUS_TAG } from "@repo/shared-common";
 import { Validations } from "aws-cdk-lib";
@@ -283,7 +283,7 @@ export class DomainCodeBucket extends Construct {
             ArnLike: {
               "aws:PrincipalArn": props.readers.map(
                 ({ account, deployRoleNames }) =>
-                  `arn:aws:iam::${account}:role/${deployRoleNames}`,
+                  roleArnOf(account, deployRoleNames),
               ),
             },
           },

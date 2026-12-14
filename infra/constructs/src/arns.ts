@@ -58,6 +58,15 @@ export function tableArn(
   });
 }
 
+/**
+ * A role's ARN as plain text, where `roleArn` gives a token: for a config value, which has no
+ * stack to take its partition from, and for a policy built by reading the ARN, such as with
+ * `accountOf`. `name` may be a pattern such as `app-dev-*`.
+ */
+export function roleArnOf(account: string, name: string): string {
+  return `arn:aws:iam::${account}:role/${name}`;
+}
+
 /** The account a role's ARN names, `arn:aws:iam::<account>:role/<name>`. */
 export function accountOf(roleArn: string): string {
   const account = roleArn.split(":")[4] ?? "";

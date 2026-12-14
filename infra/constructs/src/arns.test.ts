@@ -6,6 +6,7 @@ import {
   functionArn,
   logGroupArn,
   roleArn,
+  roleArnOf,
   tableArn,
 } from "./arns.ts";
 import { cdkApp } from "./cdk-app.ts";
@@ -43,6 +44,13 @@ describe("the ARN helpers", () => {
     expect(tableArn(stack, "a-table", "us-east-1")).toBe(
       "arn:aws:dynamodb:us-east-1:123456789012:table/a-table",
     );
+  });
+
+  it("name a role as plain text, by its account, which reads back from it", () => {
+    const arn = roleArnOf("123456789012", "app-dev-*");
+
+    expect(arn).toBe("arn:aws:iam::123456789012:role/app-dev-*");
+    expect(accountOf(arn)).toBe("123456789012");
   });
 
   it("read the account a role's ARN names", () => {
