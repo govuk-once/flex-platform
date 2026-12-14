@@ -1,7 +1,8 @@
 // The SDK's test harness, `@govuk-once/flex-domain-sdk/testing`: a domain's tests call its routes
-// through a client that runs the whole of the domain in process, as its function would, with each
-// gateway the domain declares answered by that gateway's mock. Its own entry, which nothing in the
-// index imports, so none of it reaches a domain's function.
+// through a client with each gateway the domain declares answered by that gateway's mock. The
+// client runs the whole of the domain in process, as its function would, or, with
+// `FLEX_TEST_PIPELINE_API` set, sends to the deployed domain through the Frontdoor. Its own entry,
+// which nothing in the index imports, so none of it reaches a domain's function.
 
 import { CALLER_TOKEN_HEADER } from "../http.ts";
 import { createApp } from "../runtime/app.ts";
@@ -12,10 +13,15 @@ import type {
   GatewayFactory,
 } from "../types.ts";
 import { testCallerToken } from "./caller-token.ts";
-import { appFetch, type Verbs, verbs } from "./send.ts";
+import { frontdoorFetch, integrationSettings } from "./integration.ts";
+import { appFetch, type Fetch, type Verbs, verbs } from "./send.ts";
 
 /** The caller every request is from, unless the test names another with `as`. */
 export const DEFAULT_CALLER = "default";
+
+// Each caller is a new test user against the deployed domain, and the platform makes at most this
+// many at once. In process too, so a suite that passes there can run there.
+const MAX_CALLERS = 5;
 
 // How long each request has, as a function's would.
 const REMAINING_TIME_MS = 10_000;
@@ -34,7 +40,7 @@ export type GatewayMocks<Gateways extends DomainGateways> = {
 export interface TestClientOptions<Gateways extends DomainGateways> {
   /** Every gateway the domain declares, mocked, so no test reaches a deployed gateway. */
   readonly gateways: GatewayMocks<Gateways>;
-  /** Callers beside the default one, for a test that needs more than one. */
+  /** Callers beside the default one, for a test that needs more than one: at most four. */
   readonly callers?: readonly string[];
 }
 
@@ -97,52 +103,48 @@ function checkedCallers(callers: readonly string[]): ReadonlySet<string> {
     }
     names.add(caller);
   }
+  if (names.size > MAX_CALLERS) {
+    throw new TypeError(
+      `The test client has at most ${String(MAX_CALLERS)} callers, ${JSON.stringify(DEFAULT_CALLER)} included`,
+    );
+  }
 
   return names;
 }
 
 /**
- * A client that sends requests to `domain` in this process, each with a caller token as the
- * Frontdoor sends one, choosing every gateway's mock. The domain's handlers call those mocks, which
- * answer from their gateways' fixtures.
+ * A client that sends requests to `domain`, each with a caller token as the Frontdoor sends one,
+ * choosing every gateway's mock. The domain's handlers call those mocks, which answer from their
+ * gateways' fixtures. With `FLEX_TEST_PIPELINE_API` set, as the platform's test action sets it, the
+ * requests go to the deployed domain through the Frontdoor, each caller a new test user; otherwise
+ * to the domain in this process.
  */
-export function createTestClient<
+export async function createTestClient<
   Routes extends DomainRoutes,
   Gateways extends DomainGateways = Record<never, never>,
 >(
   domain: DomainConfig<Routes, Gateways>,
   ...[options]: OptionsArgument<NoInfer<Gateways>>
 ): Promise<TestClient> {
-  // A promise, as integration mode's will be, so a test awaits it whichever mode it runs in, and a
-  // test client that can't be made rejects.
-  return Promise.resolve().then(() => inProcess(domain, options ?? {}));
-}
-
-function inProcess(
-  domain: DomainConfig,
-  options: Partial<TestClientOptions<DomainGateways>>,
-): TestClient {
-  const mocks = checkedMocks(domain.gateways ?? {}, options.gateways ?? {});
-  const callers = checkedCallers(options.callers ?? []);
-
+  const mocks = checkedMocks(domain.gateways ?? {}, options?.gateways ?? {});
+  const callers = checkedCallers(options?.callers ?? []);
   const mockGateways = Object.values(mocks).map(({ gatewayId }) => gatewayId);
 
-  // The domain as its function runs it, with the mocks in its gateways' places. Its lines are
-  // written where the function's are, so a test shows them as the function would.
-  const send = appFetch(
-    createApp({ ...domain, gateways: mocks }),
-    REMAINING_TIME_MS,
-  );
+  const settings = integrationSettings(process.env);
+  const fetchAs =
+    settings === undefined
+      ? inProcess(domain, mocks, mockGateways)
+      : await frontdoorFetch(
+          settings,
+          domain.name,
+          callers,
+          mockGateways,
+          globalThis.fetch,
+        );
 
   function clientFor(caller: string): TestClient {
     return {
-      ...verbs((request) => {
-        request.headers.set(
-          CALLER_TOKEN_HEADER,
-          testCallerToken({ name: caller, domain: domain.name, mockGateways }),
-        );
-        return send(request);
-      }),
+      ...verbs(fetchAs(caller)),
       as: (name) => {
         if (!callers.has(name)) {
           throw new TypeError(
@@ -156,4 +158,25 @@ function inProcess(
   }
 
   return clientFor(DEFAULT_CALLER);
+}
+
+// The domain as its function runs it, with the mocks in its gateways' places. Its lines are
+// written where the function's are, so a test shows them as the function would.
+function inProcess(
+  domain: DomainConfig,
+  mocks: DomainGateways,
+  mockGateways: readonly string[],
+): (caller: string) => Fetch {
+  const send = appFetch(
+    createApp({ ...domain, gateways: mocks }),
+    REMAINING_TIME_MS,
+  );
+
+  return (caller) => (request) => {
+    request.headers.set(
+      CALLER_TOKEN_HEADER,
+      testCallerToken({ name: caller, domain: domain.name, mockGateways }),
+    );
+    return send(request);
+  };
 }

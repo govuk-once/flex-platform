@@ -96,6 +96,8 @@ describe("createTestClient", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it("sends each request as the default caller, choosing every gateway's mock", async () => {
@@ -159,6 +161,66 @@ describe("createTestClient", () => {
     });
 
     expect((await client.get("/v1/ping")).status).toBe(204);
+  });
+
+  it("sends to the deployed domain through the Frontdoor with FLEX_TEST_PIPELINE_API set", async () => {
+    vi.stubEnv(
+      "FLEX_TEST_PIPELINE_API",
+      "https://sandbox.flex-shared.example/ci",
+    );
+    vi.stubEnv(
+      "ACTIONS_ID_TOKEN_REQUEST_URL",
+      "https://token.actions.example/token",
+    );
+    vi.stubEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "SYNTHETIC_REQUEST_TOKEN");
+    const claims = Buffer.from('{"environment":"development"}').toString(
+      "base64url",
+    );
+    const fetch = vi.fn((url: URL, _init: RequestInit) => {
+      if (url.hostname === "token.actions.example") {
+        return Promise.resolve(
+          Response.json({ value: `e30.${claims}.SYNTHETIC_SIGNATURE` }),
+        );
+      }
+      if (url.hostname === "sandbox.flex-shared.example") {
+        return Promise.resolve(
+          Response.json(
+            {
+              frontdoor: "https://app.example.test",
+              tokens: ["SYNTHETIC_TOKEN"],
+            },
+            { status: 201 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const client = await createTestClient(domain, { gateways: mocks });
+    const response = await client.get("/v1/me");
+
+    const [url, init] = fetch.mock.lastCall ?? [];
+    expect(response.status).toBe(204);
+    expect(url?.href).toBe("https://app.example.test/app/domain-a/v1/me");
+    expect(new Headers(init?.headers).get("x-flex-mock-gateways")).toBe(
+      "store,audit",
+    );
+  });
+
+  it("has at most five callers, the default included", async () => {
+    await expect(
+      createTestClient(domain, {
+        gateways: mocks,
+        callers: ["b", "c", "d", "e"],
+      }),
+    ).resolves.toBeDefined();
+    await expect(
+      createTestClient(domain, {
+        gateways: mocks,
+        callers: ["b", "c", "d", "e", "f"],
+      }),
+    ).rejects.toThrow("at most 5 callers");
   });
 
   it("is typed so every gateway the domain declares has a mock of that gateway", async () => {
