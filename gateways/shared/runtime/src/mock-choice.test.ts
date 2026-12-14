@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 
-import type { VerifiedCaller } from "./caller-token.ts";
+import type { VerifiedCaller } from "./caller-token-checks.ts";
 import { GatewayError } from "./errors.ts";
 import { type GatewayKind, verifyingMockChoice } from "./mock-choice.ts";
 

@@ -5,6 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./caller-token-checks": "./src/caller-token-checks.ts",
+    "./errors": "./src/errors.ts",
+    "./handler": "./src/handler.ts",
+    "./mock-choice": "./src/mock-choice.ts",
     "./schedule": "./src/schedule.ts"
   },
   "scripts": {

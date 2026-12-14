@@ -26,11 +26,13 @@ export default defineConfig({
   // Module names in the output are relative to this, so they do not carry the directory the
   // build ran in.
   cwd: import.meta.dirname,
-  // The SDK's entry apart from a domain's. What both use is one chunk they share, so a domain has
-  // one caller context however its code reaches the client.
+  // The SDK's entry apart from a domain's, and the entry gateways' mocks are built on. What they
+  // share is chunks they share, so a domain has one caller context and one GatewayInvocationError
+  // however its code reaches the client.
   input: {
     index: path.join(import.meta.dirname, "src", "index.ts"),
     caller: path.join(import.meta.dirname, "src", "caller.ts"),
+    mock: path.join(import.meta.dirname, "src", "mock.ts"),
   },
   platform: "node",
   external: (id) =>
@@ -54,6 +56,7 @@ export default defineConfig({
               exports: {
                 ".": { types: "./index.d.ts", default: "./index.js" },
                 "./caller": { types: "./caller.d.ts", default: "./caller.js" },
+                "./mock": { types: "./mock.d.ts", default: "./mock.js" },
               },
               files: sortedNames(Object.keys(bundle)),
               sideEffects: false,

@@ -33,7 +33,7 @@ describe("emitted entry point", () => {
 
   it("wires the configuration, the validators, the driver's executor and the caller token's verifier", () => {
     expect(entry).toMatch(
-      /import \{\s*createHandler,\s*createStartupLog,\s*createStartupLogger,\s*logCacheLoadsTo,\s*readCallerTokenVerifier,\s*readEnvironment,\s*readUpstreamOptions,\s*verifyingMockChoice,\s*\} from "@repo\/gateway-runtime";/,
+      /import \{\s*createHandler,\s*createLogger,\s*createStartupLog,\s*createStartupLogger,\s*logCacheLoadsTo,\s*readCallerTokenVerifier,\s*readEnvironment,\s*readUpstreamOptions,\s*verifyingMockChoice,\s*\} from "@repo\/gateway-runtime";/,
     );
     expect(entry).toContain('import config from "../../gateway.config.ts";');
     expect(entry).toContain(
@@ -43,7 +43,7 @@ describe("emitted entry point", () => {
       /logCacheLoadsTo\(startup, \(\) =>\s*config\.driver\.createExecutor\(config, \{\s*\.\.\.readUpstreamOptions\(\),\s*log: createStartupLog\(startup\),\s*\}\),?\s*\)/,
     );
     expect(entry).toMatch(
-      /createHandler\(config, \{\s*validators,\s*meta,\s*execute,(?:\s*\/\/[^\n]*)*\s*verifyCallerToken: verifyingMockChoice\(\s*readCallerTokenVerifier\(\),\s*config\.id,\s*"gateway",?\s*\),\s*environment,\s*\}\)/,
+      /createHandler\(config, \{\s*validators,\s*meta,\s*execute,(?:\s*\/\/[^\n]*)*\s*verifyCallerToken: verifyingMockChoice\(\s*readCallerTokenVerifier\(\),\s*config\.id,\s*"gateway",?\s*\),\s*logger: createLogger\(config\.id, environment\),?\s*\}\)/,
     );
   });
 

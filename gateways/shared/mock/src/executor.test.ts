@@ -1,5 +1,5 @@
 import type { DriverContext, DriverLogFields } from "@repo/gateway-core";
-import { GatewayError } from "@repo/gateway-runtime";
+import { GatewayError } from "@repo/gateway-runtime/errors";
 import { assert, describe, expect, it } from "vitest";
 
 import { createMockExecutor, matches } from "./executor.ts";

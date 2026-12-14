@@ -12,7 +12,8 @@ Codegen builds the mock's bundle in `.gen/mock/`. Where an environment has test 
 gateway's stack deploys it as
 [`gateway-<environment>-<id>-mock`](/flex-platform/reference/environment/#the-mock). A test user
 [chooses](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways) which gateways' mocks answer
-each request.
+each request. The gateway's client package carries the same mock for a domain's
+[unit tests](#in-a-domains-unit-tests), where it answers in the test's own process.
 
 ## What the mock runs
 
@@ -45,6 +46,43 @@ into its bundle, and the mock runs neither. Codegen writes what the runtime read
 configuration into `.gen/mock/config.js` instead: the gateway's id, its `policy`, and each
 operation's `secure` bindings and `log` selections. It writes them again on every run, so they
 always match the configuration.
+
+## In a domain's unit tests
+
+The gateway's [client package](/flex-platform/codegen/overview/#the-client-package) has a second
+entry, `./mock`. Its function, such as `createMockUdpClient`, creates a client of the same type as
+`createUdpClient`, which the mock answers in the domain's own process. It invokes nothing and needs
+no environment:
+
+```ts
+import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
+import { createMockUdpClient } from "@govuk-once/flex-gateway-udp-client/mock";
+
+const udp = createMockUdpClient();
+
+const response = await withCallerContext(
+  { deadline: Date.now() + 5_000, secure: { token } },
+  () => udp.getTopics(),
+);
+```
+
+The mock is the deployed mock's own handler, built from the same configuration, fixtures and
+validators, so it runs [every step the mock runs](#what-the-mock-runs) and answers with the same
+codes for the same calls. The client is the gateway client, with the call carried in process
+instead of to Lambda:
+
+- A call outside a [caller context](/flex-platform/domains/calling-gateways/#the-caller-context),
+  after its deadline, or after its signal has stopped the wait, fails as it does with the client.
+- The mock is sent the envelope the gateway is sent, through JSON, and the client reads its answer
+  as it reads the gateway's.
+- The caller token is held to every check the gateway makes, except those that need the edge's
+  key: the signature, the key it names, when that key signs, and the audience. A unit test has no
+  key, so the token is one the test makes, holding the claims and times the edge signs. The mock
+  answers only a token whose `mockGateways` names its gateway, as the deployed mock does.
+
+It logs only what ends in `INTERNAL`, a bug in the mock rather than an answer, to stderr. Its code
+is in `mock.js` alone, with neither the AWS SDK nor the gateway's logger, so a domain that imports
+only the client takes none of it.
 
 ## Fixtures
 

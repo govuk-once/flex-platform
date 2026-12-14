@@ -41,8 +41,11 @@ function [refuses to start](/flex-platform/domains/lambda-handler/#as-the-functi
 it, so there the call never fails for that reason. The Lambda client
 takes the region and credentials from the function it runs in.
 
-To test code that calls a gateway, set `FLEX_ENVIRONMENT`. Use the AWS SDK's own
-`AWS_ENDPOINT_URL_LAMBDA` variable to point the client at a stand-in for Lambda's API.
+To test code that calls a gateway, use the client package's `./mock`, whose client the gateway's
+mock answers in the test's own process. See
+[in a domain's unit tests](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests). To test the
+client itself against a stand-in for Lambda's API, set `FLEX_ENVIRONMENT`, and point the client at
+the stand-in with the AWS SDK's own `AWS_ENDPOINT_URL_LAMBDA` variable.
 
 The client has one function for each of the gateway's operations, and nothing else. Each function
 is named for its operation and takes the operation's input. Where the input can be an empty object,

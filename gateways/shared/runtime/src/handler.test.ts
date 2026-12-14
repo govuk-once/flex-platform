@@ -24,6 +24,7 @@ import {
 import { GatewayError } from "./errors.ts";
 import type { AnyGatewayConfig, HandlerDeps } from "./handler.ts";
 import { createHandler as createGatewayHandler } from "./handler.ts";
+import { createLogger } from "./logging.ts";
 
 // -- Helpers ------------------------------------------------------------------
 
@@ -139,7 +140,7 @@ function testDeps(overrides: Partial<HandlerDeps> = {}): HandlerDeps {
     },
     execute: stubExecute,
     verifyCallerToken: stubVerifyCallerToken,
-    environment: "development",
+    logger: createLogger("test-gw", "development"),
     ...overrides,
   };
 }
@@ -994,15 +995,12 @@ describe("createHandler", () => {
       },
     );
 
-    it.each([
-      ["missing", undefined],
-      ["empty", ""],
-    ])("throws when the environment is %s", (_, environment) => {
-      const deps = { ...testDeps(), environment };
+    it("throws without a logger", () => {
+      const deps = { ...testDeps(), logger: undefined };
 
       expect(() =>
         createHandler(testConfig(), deps as unknown as HandlerDeps),
-      ).toThrow("Gateway handler has no environment");
+      ).toThrow("Gateway handler has no logger");
     });
 
     it("throws on an empty gateway id", () => {
@@ -1288,7 +1286,7 @@ describe("outcome lookup hardening", () => {
       },
       execute: stubExecute,
       verifyCallerToken: stubVerifyCallerToken,
-      environment: "development",
+      logger: createLogger("typed"),
     });
     expect(() =>
       createGatewayHandler(config, {
@@ -1298,7 +1296,7 @@ describe("outcome lookup hardening", () => {
         },
         execute: stubExecute,
         verifyCallerToken: stubVerifyCallerToken,
-        environment: "development",
+        logger: createLogger("typed"),
       }),
     ).toThrow(/Missing validators for operation "pong"/);
     createGatewayHandler(config, {
@@ -1310,7 +1308,7 @@ describe("outcome lookup hardening", () => {
       },
       execute: stubExecute,
       verifyCallerToken: stubVerifyCallerToken,
-      environment: "development",
+      logger: createLogger("typed"),
     });
   });
 });

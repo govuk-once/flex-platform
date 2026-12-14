@@ -16,12 +16,6 @@ import { createPublicKey, verify } from "node:crypto";
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
 import { DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
-import { isCanonicalBase64url } from "@repo/cloudfront-js-utils/is-canonical-base64url";
-import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
-import { jwtSegmentObject } from "@repo/cloudfront-js-utils/jwt-segment-object";
-import type { SecureClaims } from "@repo/gateway-core";
-import { SECURE_CLAIMS } from "@repo/gateway-core";
-import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
 import { loggableErrorName } from "@repo/utils/loggable-error-name";
 import { ownValue } from "@repo/utils/own-value";
 import type { Env } from "@repo/utils/required-env";
@@ -30,6 +24,18 @@ import { startTimer } from "@repo/utils/start-timer";
 
 import { AWS_REQUEST_HANDLER } from "./aws-request-handler.ts";
 import { logCacheLoad } from "./cache-timing.ts";
+import {
+  checkLifetime,
+  CLOCK_TOLERANCE_SECONDS,
+  invalid,
+  KEY_ID,
+  readCaller,
+  readKeyId,
+  readPayload,
+  readSignature,
+  splitToken,
+  type VerifyCallerToken,
+} from "./caller-token-checks.ts";
 import { GatewayError } from "./errors.ts";
 import type { LogSink } from "./logging.ts";
 import type { CacheLoadedDetails } from "./telemetry.ts";
@@ -53,44 +59,8 @@ export const KEYS_MIN_INTERVAL_MS = 10 * 1000;
  */
 export const KEYS_MAX_STALE_MS = 5 * 60 * 1000;
 
-/** How far the gateway's clock may be from the edge's. */
-export const CLOCK_TOLERANCE_SECONDS = 5;
-
-/** The edge signs a token for a minute. One that claims longer was not signed as the edge signs. */
-export const MAX_LIFETIME_SECONDS = 60;
-
-// A token is a few hundred characters. Anything far longer isn't one, and isn't decoded.
-const MAX_TOKEN_LENGTH = 4096;
-
-// RFC 8032 fixes the length.
-const ED25519_SIGNATURE_BYTES = 64;
-
 // The item key rotation keeps its count of changes in, beside the keys.
 const VERSION_ITEM = "#version";
-
-// The UTC time the key was made, as key rotation names keys, such as `20261106T120000Z`.
-const KEY_ID = /^\d{8}T\d{6}Z$/;
-
-export interface VerifiedCaller {
-  readonly claims: SecureClaims;
-  /** The token's `jti`: CloudFront's ID for the request that made the call. */
-  readonly tokenId: string;
-  /**
-   * The domain the edge routed that request to. It shows the call was made with a token issued
-   * for that domain's request, not that the domain's own code made it, so it is only logged.
-   */
-  readonly domain: string;
-  /**
-   * The gateways whose mocks a test user chose, by id, which the edge signs only for a test user.
-   * Empty for every other caller. A gateway's mock answers only a caller who chose it.
-   */
-  readonly mockGateways: readonly string[];
-}
-
-export type VerifyCallerToken = (
-  token: string | undefined,
-  log?: LogSink,
-) => Promise<VerifiedCaller>;
 
 /** One of the edge's public keys, and the times it signs between, in seconds since the epoch. */
 export interface CallerTokenKey {
@@ -112,72 +82,8 @@ export interface CallerTokenVerifierOptions {
   readonly now?: () => number;
 }
 
-// The message names the check that failed, never a value from the token.
-function invalid(check: string): GatewayError {
-  return new GatewayError(
-    "SECURE_SIGNATURE_INVALID",
-    `Caller token refused: ${check}`,
-  );
-}
-
-// Base64url as every encoder writes it, so one token has one form.
-function decodeSegment(segment: string): Buffer | undefined {
-  return isCanonicalBase64url(segment)
-    ? Buffer.from(segment, "base64url")
-    : undefined;
-}
-
-interface CompactJws {
-  readonly header: string;
-  readonly payload: string;
-  readonly signature: string;
-}
-
-function splitToken(token: string | undefined): CompactJws {
-  // A domain that forgot the token, not one that tampered with it.
-  if (token === undefined || token.length === 0) {
-    throw new GatewayError(
-      "UNAUTHENTICATED",
-      "The call carries no caller token",
-    );
-  }
-  if (token.length > MAX_TOKEN_LENGTH) throw invalid("too long");
-
-  const segments = token.split(".");
-  if (segments.length !== 3) throw invalid("not a compact JWS");
-  const [header = "", payload = "", signature = ""] = segments;
-
-  return { header, payload, signature };
-}
-
-function readKeyId(encodedHeader: string): string {
-  const header = jwtSegmentObject(encodedHeader);
-  if (header === undefined) throw invalid("header");
-  // Pinned: the header never chooses how the token is checked.
-  if (ownValue(header, "alg") !== "EdDSA") throw invalid("algorithm");
-  if (ownValue(header, "crit") !== undefined) throw invalid("critical header");
-
-  const kid = ownValue(header, "kid");
-  // Checked before it is looked up, since a caller chose it.
-  if (typeof kid !== "string" || !KEY_ID.test(kid)) throw invalid("key ID");
-
-  return kid;
-}
-
-function checkTimes(
-  payload: Record<string, unknown>,
-  key: CallerTokenKey,
-  seconds: number,
-): void {
-  const iat = ownValue(payload, "iat");
-  const exp = ownValue(payload, "exp");
-  if (typeof iat !== "number" || typeof exp !== "number") {
-    throw invalid("times");
-  }
-  if (exp - iat > MAX_LIFETIME_SECONDS) throw invalid("lifetime");
-  if (iat > seconds + CLOCK_TOLERANCE_SECONDS) throw invalid("issued later");
-  if (exp <= seconds - CLOCK_TOLERANCE_SECONDS) throw invalid("expired");
-  // Issued while the key signed. The edge switches keys at the moment the next starts.
+// Issued while the key signed. The edge switches keys at the moment the next starts.
+function checkKeyWindow(iat: number, key: CallerTokenKey): void {
   if (iat < key.signsFrom - CLOCK_TOLERANCE_SECONDS) {
     throw invalid("key not yet signing");
   }
@@ -189,51 +95,6 @@ function checkTimes(
   }
 }
 
-function readCaller(payload: Record<string, unknown>): VerifiedCaller {
-  // CloudFront's request ID, which the edge signs as `jti`, and the gateway logs.
-  const tokenId = ownValue(payload, "jti");
-  if (!isFrontdoorRequestId(tokenId)) {
-    throw invalid("token ID");
-  }
-
-  const domain = ownValue(payload, "domain");
-
-  if (typeof domain !== "string" || !isPlatformName(domain)) {
-    throw invalid("claim domain");
-  }
-
-  const claims: Record<string, string> = {};
-  for (const claim of SECURE_CLAIMS) {
-    const value = ownValue(payload, claim);
-    if (typeof value !== "string" || value.length === 0) {
-      throw invalid(`claim ${claim}`);
-    }
-    claims[claim] = value;
-  }
-
-  return {
-    claims: claims as SecureClaims,
-    tokenId,
-    domain,
-    mockGateways: readMockGateways(payload),
-  };
-}
-
-// Absent for every caller but a test user who chose mocks. The edge signs it only with a gateway in
-// it, so an empty list wasn't signed as the edge signs.
-function readMockGateways(payload: Record<string, unknown>): readonly string[] {
-  const value = ownValue(payload, "mockGateways");
-  if (value === undefined) return [];
-  if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    !value.every((id) => typeof id === "string" && id.length > 0)
-  ) {
-    throw invalid("claim mockGateways");
-  }
-  return value as string[];
-}
-
 export function createCallerTokenVerifier(
   options: CallerTokenVerifierOptions,
 ): VerifyCallerToken {
@@ -242,10 +103,7 @@ export function createCallerTokenVerifier(
   return async (token, log) => {
     const jws = splitToken(token);
     const kid = readKeyId(jws.header);
-
-    const signature = decodeSegment(jws.signature);
-    if (signature?.length !== ED25519_SIGNATURE_BYTES)
-      throw invalid("signature");
+    const signature = readSignature(jws.signature);
 
     const key = await options.keys.get(kid, log);
     if (key === undefined) throw invalid("unknown key");
@@ -253,12 +111,11 @@ export function createCallerTokenVerifier(
     const signed = Buffer.from(`${jws.header}.${jws.payload}`);
     if (!verify(null, signed, key.key, signature)) throw invalid("signature");
 
-    const payload = jwtSegmentObject(jws.payload);
-    if (payload === undefined) throw invalid("payload");
+    const payload = readPayload(jws.payload);
     if (ownValue(payload, "aud") !== options.audience)
       throw invalid("audience");
 
-    checkTimes(payload, key, now() / 1000);
+    checkKeyWindow(checkLifetime(payload, now() / 1000), key);
 
     return readCaller(payload);
   };

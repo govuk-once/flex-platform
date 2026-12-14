@@ -7,30 +7,48 @@ description: The generated Lambda entry points, the gateway's and each schedule'
 // .gen/runtime/entry.js
 import {
   createHandler,
+  createLogger,
   createStartupLog,
+  createStartupLogger,
+  logCacheLoadsTo,
   readCallerTokenVerifier,
+  readEnvironment,
   readUpstreamOptions,
+  verifyingMockChoice,
 } from "@repo/gateway-runtime";
 
 import config from "../../gateway.config.ts";
 import { meta, validators } from "./validators/index.js";
 
-const execute = await config.driver.createExecutor(config, {
-  ...readUpstreamOptions(),
-  log: createStartupLog(config.id),
-});
+const { environment, functionVersion } = readEnvironment();
+const startup = createStartupLogger(config.id, { environment, functionVersion });
+const execute = await logCacheLoadsTo(startup, () =>
+  config.driver.createExecutor(config, {
+    ...readUpstreamOptions(),
+    log: createStartupLog(startup),
+  }),
+);
 const gateway = createHandler(config, {
   validators,
   meta,
   execute,
-  verifyCallerToken: readCallerTokenVerifier(),
+  verifyCallerToken: verifyingMockChoice(readCallerTokenVerifier(), config.id, "gateway"),
+  logger: createLogger(config.id, environment),
 });
 
 export const handler = (event, context) =>
   gateway(event, {
     deadline: { remainingMs: () => context.getRemainingTimeInMillis() },
+    clientContext: context.clientContext,
+    lambdaRequestId: context.awsRequestId,
+    functionVersion: context.functionVersion,
   });
 ```
+
+`createHandler` reaches no AWS service and writes no log of its own. What does is passed to it:
+the executor, the caller token's verifier and the logger. So the mock's entry passes its own
+executor, and a [client package's mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests)
+passes a verifier and a logger that need neither AWS nor pino.
 
 This module is the same for every gateway. The driver comes with the configuration and builds its
 own executor, so the entry point names no driver package and no transport. If an entry point would
@@ -38,6 +56,7 @@ need to know about a specific driver or gateway, that is a design error.
 
 The entry point is the only place that reads the environment:
 
+- `readEnvironment` reads `FLEX_ENVIRONMENT` and `AWS_LAMBDA_FUNCTION_VERSION`.
 - `readUpstreamOptions` reads `FLEX_UPSTREAM_TARGET` and `FLEX_UPSTREAM_SECRET_ARN`.
 - `readCallerTokenVerifier` reads the caller token's `FLEX_CALLER_TOKEN_KEYS_TABLE`,
   `FLEX_CALLER_TOKEN_KEYS_ENDPOINT` and `FLEX_CALLER_TOKEN_AUDIENCE`. The verifier reads no key

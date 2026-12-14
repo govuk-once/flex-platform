@@ -1,4 +1,7 @@
-import type { VerifiedCaller, VerifyCallerToken } from "./caller-token.ts";
+import type {
+  VerifiedCaller,
+  VerifyCallerToken,
+} from "./caller-token-checks.ts";
 import { GatewayError } from "./errors.ts";
 
 // A test user chooses which gateways' mocks answer them, and the edge signs that choice into the

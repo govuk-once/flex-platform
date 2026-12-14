@@ -21,6 +21,7 @@ const entryModule = (id: string) => `
 // exported.
 import {
   createHandler,
+  createLogger,
   createStartupLog,
   createStartupLogger,
   logCacheLoadsTo,
@@ -58,7 +59,7 @@ const gateway = createHandler(config, {
     config.id,
     "gateway",
   ),
-  environment,
+  logger: createLogger(config.id, environment),
 });
 
 // What varies per invocation, as the platform reports it: the deadline, what the caller sent

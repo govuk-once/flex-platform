@@ -2,9 +2,10 @@ import { isRecord } from "@repo/utils/is-record";
 import { assert, describe, expect, expectTypeOf, it } from "vitest";
 
 import type { LambdaSettings } from "./client.ts";
-import { connect, GatewayInvocationError } from "./client.ts";
+import { connect } from "./client.ts";
 import type { SettledCall } from "./context.ts";
 import { withCallerContext } from "./context.ts";
+import { GatewayInvocationError } from "./invocation.ts";
 
 // The shape a generated contract's `Operations` has.
 interface Operations {
