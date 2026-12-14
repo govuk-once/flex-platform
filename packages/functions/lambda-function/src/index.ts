@@ -3,9 +3,3 @@
 export { type Credentials, credentialsFromEnvironment } from "./credentials.ts";
 export type { InvocationContext } from "./invocation.ts";
 export { invocationFields, invocationTraceId } from "./invocation.ts";
-export type { JwtRejectionReason, OnKeysFetched } from "./jwt-verifier.ts";
-export {
-  createJwtVerifier,
-  KEYS_BACKOFF_MS,
-  KEYS_MAX_AGE_MS,
-} from "./jwt-verifier.ts";

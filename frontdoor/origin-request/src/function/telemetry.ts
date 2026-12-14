@@ -4,7 +4,7 @@
 
 import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
-import type { OnKeysFetched } from "@repo/lambda-function";
+import type { OnKeysFetched } from "@repo/jwt-verifier";
 import type { UnexpectedErrorSummary } from "@repo/utils/describe-unexpected-error";
 
 export type OriginRequestEventName =

@@ -14,8 +14,6 @@
   },
   "dependencies": {
     "@repo/cloudfront-js-utils": "workspace:*",
-    "@repo/utils": "workspace:*",
-    "aws-jwt-verify": "5.2.1",
     "esbuild": "0.28.2"
   },
   "devDependencies": {
