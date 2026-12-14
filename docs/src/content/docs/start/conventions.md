@@ -13,7 +13,7 @@ change you are making.
 
   | Where | What |
   |---|---|
-  | `packages/config/` | The shared TypeScript, ESLint and Vitest configuration |
+  | `packages/config/` | The shared TypeScript, ESLint and Vitest configuration, and rolldown's, for the packages a release publishes |
   | `packages/lib/` | Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils`. `@repo/platform-contract`, which holds what the sections agree on between them. `@repo/key-tables`, which writes and reads the tables a kind of key is kept in. `@repo/jwt-verifier`, which checks an issuer's tokens |
   | `packages/functions/` | `@repo/cloudfront-function`, which builds a CloudFront Function and holds what is particular to one, such as its event's types. `@repo/lambda-function`, which does the same for a Lambda function the platform deploys: its build, the role's credentials, the fields its log lines take from Lambda's context, and the types of a function URL's event and result |
   | `packages/release` | `@repo/release`, which releases the published packages |
