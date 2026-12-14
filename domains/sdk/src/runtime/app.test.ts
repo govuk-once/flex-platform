@@ -7,7 +7,6 @@ import type { Logger } from "pino";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { toAppRequest } from "../../test/fixtures/app-request.ts";
 import type { LogLine } from "../../test/fixtures/captured-logs.ts";
 import { captureLogs } from "../../test/fixtures/captured-logs.ts";
 import domain from "../../test/fixtures/domain.ts";
@@ -22,6 +21,7 @@ import {
   CORRELATION_ID_HEADER,
   UNSEALED_HEADER,
 } from "../http.ts";
+import { toAppRequest } from "../testing/app-request.ts";
 import type { DomainConfig, RouteConfig } from "../types.ts";
 import type { AppRequest } from "./app.ts";
 import { createApp } from "./app.ts";
@@ -239,6 +239,29 @@ describe("createApp", () => {
     expect(response.headers.get("content-type")).toBeNull();
   });
 
+  it("makes each gateway's client once, and gives every handler that client by its name", async () => {
+    const store = { ping: () => Promise.resolve("pong") };
+    const createStore = Object.assign(
+      vi.fn(() => store),
+      { gatewayId: "store" },
+    );
+    const handler = vi.fn((_context: object) => ({ status: 204 as const }));
+    const client = createTestClient({
+      name: "domain-a",
+      gateways: { store: createStore },
+      routes: { "GET /v1/ping": { handler, responses: { 204: null } } },
+    });
+
+    await client.get("/v1/ping");
+    await client.get("/v1/ping");
+
+    expect(createStore).toHaveBeenCalledOnce();
+    expect(handler).toHaveBeenCalledTimes(2);
+    for (const [context] of handler.mock.calls) {
+      expect(context).toHaveProperty("gateways.store", store);
+    }
+  });
+
   it("gives the handler its declared parts, a signal and a log, and runs it in the caller's context", async () => {
     const handler = vi.fn((_context: Record<string, unknown>) => ({
       status: 204,
@@ -265,6 +288,7 @@ describe("createApp", () => {
     assert.isDefined(context);
 
     expect(sortedNames(Object.keys(context))).toEqual([
+      "gateways",
       "log",
       "params",
       "signal",
@@ -378,6 +402,7 @@ describe("createApp", () => {
       assert.isDefined(context);
 
       expect(sortedNames(Object.keys(context))).toEqual([
+        "gateways",
         "log",
         "signal",
         "unsealed",

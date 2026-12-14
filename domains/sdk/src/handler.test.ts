@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import type { Todo, TodoError } from "../test/fixtures/schemas.ts";
+import type { StoreClient } from "../test/fixtures/store.ts";
 import type {
   Handler,
   RequestContext,
@@ -73,8 +74,14 @@ describe("Handler", () => {
     );
   });
 
-  it("gives every handler a log instance and the deadline's signal, and nothing of the caller", () => {
-    expectTypeOf<keyof RequestContext>().toEqualTypeOf<"log" | "signal">();
+  it("gives every handler a log instance, the deadline's signal and its gateways, and nothing of the caller", () => {
+    expectTypeOf<keyof RequestContext>().toEqualTypeOf<
+      "log" | "signal" | "gateways"
+    >();
+    // Each gateway's client, as its function makes it, under the name the configuration gives it.
+    expectTypeOf<RouteContext<"GET /v1/todos">["gateways"]>().toEqualTypeOf<{
+      readonly store: StoreClient;
+    }>();
     expectTypeOf<RouteContext<"GET /v1/todos">>().toExtend<RequestContext>();
   });
 

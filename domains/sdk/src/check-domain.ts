@@ -30,6 +30,7 @@ import type { ParsedRouteKey } from "./types.ts";
 const DOMAIN_CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "name",
   "description",
+  "gateways",
   "routes",
 ]);
 
@@ -377,6 +378,48 @@ export class DomainConfigError extends Error {
   }
 }
 
+// Each gateway is a factory from a gateway's client package, which carries the gateway's id. Two
+// names for one gateway would give a handler two clients of it, and a test two mocks to choose.
+function gatewaysProblems(gateways: unknown): string[] {
+  if (gateways === undefined) return [];
+
+  if (!isRecord(gateways)) {
+    return [
+      "gateways: invalid type, must be an object of gateway client functions, such as { udp: createUdpClient }",
+    ];
+  }
+
+  const problems: string[] = [];
+  const named = new Map<string, string>();
+
+  for (const [name, factory] of Object.entries(gateways)) {
+    const at = `gateways[${JSON.stringify(name)}]`;
+    const gatewayId: unknown =
+      typeof factory === "function"
+        ? (Object.getOwnPropertyDescriptor(factory, "gatewayId")
+            ?.value as unknown)
+        : undefined;
+
+    if (typeof gatewayId !== "string" || gatewayId.length === 0) {
+      problems.push(
+        `${at}: invalid type, must be the function a gateway's client package exports, such as createUdpClient`,
+      );
+      continue;
+    }
+
+    const first = named.get(gatewayId);
+    if (first === undefined) {
+      named.set(gatewayId, name);
+    } else {
+      problems.push(
+        `${at}: names the gateway ${JSON.stringify(gatewayId)}, as gateways[${JSON.stringify(first)}] does`,
+      );
+    }
+  }
+
+  return problems;
+}
+
 function domainProblems(config: unknown): readonly string[] {
   if (!isRecord(config))
     return ["configuration: invalid type, must be an object"];
@@ -387,7 +430,7 @@ function domainProblems(config: unknown): readonly string[] {
     (field) => field,
   );
 
-  const { name, description, routes } = config;
+  const { name, description, gateways, routes } = config;
 
   if (typeof name !== "string") {
     problems.push("name: invalid type, must be a string");
@@ -397,6 +440,7 @@ function domainProblems(config: unknown): readonly string[] {
 
   problems.push(
     ...optionalStringProblems("description", description, descriptionProblem),
+    ...gatewaysProblems(gateways),
   );
 
   if (!isRecord(routes)) {

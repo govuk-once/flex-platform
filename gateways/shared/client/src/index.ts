@@ -10,6 +10,7 @@ export type {
   ContractOperation,
   ContractOperations,
   GatewayClient,
+  GatewayClientFactory,
   OperationName,
 } from "./client.ts";
 export type { InvocationFailure } from "./context.ts";

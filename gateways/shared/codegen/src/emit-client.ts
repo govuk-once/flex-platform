@@ -69,9 +69,26 @@ export function mockClientFactoryName(gatewayId: string): string {
   return clientFactoryName(gatewayId).replace(/^create/, "createMock");
 }
 
+// A factory as both entries export it: a function that creates the client with `create`, carrying
+// the gateway's id, which a domain's configuration reads. `extra` follows the operations.
+const factory = (
+  name: string,
+  id: string,
+  operations: readonly string[],
+  create: string,
+  extra = "",
+) => `export const ${name}: GatewayClientFactory<Operations, ${JSON.stringify(id)}> = Object.assign(
+  () => ${create}<Operations>(${JSON.stringify(id)}, ${JSON.stringify(operations)}${extra}),
+  { gatewayId: ${JSON.stringify(id)} } as const,
+);
+`;
+
 const entryModule = (id: string, operations: readonly string[]) => `
 // The client for gateway ${JSON.stringify(id)}: its call contract, and a client typed by it.
-import { createGatewayClient, type GatewayClient } from "${CLIENT_PACKAGE}";
+import {
+  createGatewayClient,
+  type GatewayClientFactory,
+} from "${CLIENT_PACKAGE}";
 
 import type { Operations } from "./${CONTRACT_MODULE}";
 
@@ -80,18 +97,15 @@ export type * from "./${CONTRACT_MODULE}";
 /**
  * A client for the gateway ${JSON.stringify(id)}, with a function for each of its operations. It invokes the
  * gateway's function, named from its id and the environment \`FLEX_ENVIRONMENT\` names, in the
- * caller's own account and region.
+ * caller's own account and region. It carries the gateway's id as \`gatewayId\`.
  */
-export function ${clientFactoryName(id)}(): GatewayClient<Operations> {
-  return createGatewayClient<Operations>(${JSON.stringify(id)}, ${JSON.stringify(operations)});
-}
-`;
+${factory(clientFactoryName(id), id, operations, "createGatewayClient")}`;
 
 // The mock is the deployed mock's handler, read from the files codegen wrote for it, so the two
 // answer from the same fixtures, the same configuration and the same validators.
 const mockModule = (id: string, operations: readonly string[]) => `
 // The in-process mock of gateway ${JSON.stringify(id)}, for a domain's unit tests.
-import type { GatewayClient } from "${CLIENT_PACKAGE}";
+import type { GatewayClientFactory } from "${CLIENT_PACKAGE}";
 import { createMockGatewayClient } from "${CLIENT_PACKAGE}/mock";
 import { createInProcessGateway } from "${IN_PROCESS_MOCK}";
 
@@ -101,19 +115,16 @@ import { meta, validators } from "../${RUNTIME_DIR}/${VALIDATORS_DIR}/${VALIDATO
 // From the package's own entry, by its name, so the contract is declared once, in its index.
 import type { Operations } from "${clientPackageName(id)}";
 
+// Built once, as the deployed mock's handler is, and shared by every client the factory creates.
+const gateway = createInProcessGateway({ config, fixtures, validators, meta });
+
 /**
  * A client for the gateway ${JSON.stringify(id)} that answers in this process, from the gateway's fixtures,
  * as its deployed mock does. It invokes nothing and needs no environment. Its calls are made in a
- * caller context, as the client's are, and the caller token must choose this gateway's mock.
+ * caller context, as the client's are, and the caller token must choose this gateway's mock. It
+ * carries the gateway's id as \`gatewayId\`, as the client's function does.
  */
-export function ${mockClientFactoryName(id)}(): GatewayClient<Operations> {
-  return createMockGatewayClient<Operations>(
-    ${JSON.stringify(id)},
-    ${JSON.stringify(operations)},
-    createInProcessGateway({ config, fixtures, validators, meta }),
-  );
-}
-`;
+${factory(mockClientFactoryName(id), id, operations, "createMockGatewayClient", ", gateway")}`;
 
 // Writes the client's entry points beside the contract they re-export.
 export async function emitClient(

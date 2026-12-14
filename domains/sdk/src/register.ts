@@ -1,3 +1,5 @@
+import type { GatewayClientsOf } from "./types.ts";
+
 // Never a key a domain uses. It keeps the empty interface below from accepting any object.
 declare const UNREGISTERED: unique symbol;
 
@@ -28,3 +30,10 @@ export type RegisteredRoutes = Register extends {
   : Record<never, never>;
 
 export type RegisteredRouteKey = Extract<keyof RegisteredRoutes, string>;
+
+// An empty record before a domain registers, or for one that calls no gateway.
+export type RegisteredGateways = Register extends {
+  readonly domain: { readonly gateways?: infer Gateways };
+}
+  ? GatewayClientsOf<NonNullable<Gateways>>
+  : Record<never, never>;

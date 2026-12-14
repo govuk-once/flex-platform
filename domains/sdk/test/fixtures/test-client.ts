@@ -2,10 +2,10 @@
 // network: the caller step, routing, validation and the checks on what a handler returns. It
 // sends a caller token as the Frontdoor would, unsigned, since a domain never verifies one.
 
-import { CALLER_TOKEN_HEADER, MEDIA_TYPE_JSON } from "../../src/http.ts";
+import { CALLER_TOKEN_HEADER } from "../../src/http.ts";
 import { createApp } from "../../src/runtime/app.ts";
+import { appFetch, type Verbs, verbs } from "../../src/testing/send.ts";
 import type { DomainConfig } from "../../src/types.ts";
-import { toAppRequest } from "./app-request.ts";
 import type { LogLine } from "./captured-logs.ts";
 import { captureLogs } from "./captured-logs.ts";
 
@@ -23,20 +23,12 @@ export interface TestClientOptions {
   readonly remainingTimeMs?: number;
 }
 
-// Functions rather than methods, so a test can take one from the client and call it alone.
-export interface TestClient {
-  readonly get: (path: string) => Promise<Response>;
-  readonly delete: (path: string) => Promise<Response>;
-  readonly post: (path: string, body?: unknown) => Promise<Response>;
-  readonly put: (path: string, body?: unknown) => Promise<Response>;
-  readonly patch: (path: string, body?: unknown) => Promise<Response>;
+export interface TestClient extends Verbs {
   /** Sends a request as it is, with the caller token added unless it has one. */
   readonly fetch: (request: Request) => Promise<Response>;
   /** Every line the domain has written, oldest first. */
   readonly lines: readonly LogLine[];
 }
-
-const ORIGIN = "https://domain.example";
 
 const DEFAULT_CALLER: TestCaller = {
   pairwiseId: "test-user",
@@ -63,47 +55,17 @@ export function createTestClient(
 ): TestClient {
   const { lines, destination } = captureLogs();
 
-  const app = createApp(domain, { destination });
+  const send = appFetch(createApp(domain, { destination }), remainingTimeMs);
 
   const token = unsignedCallerToken({ ...DEFAULT_CALLER, ...caller });
 
-  // The first request is cold, as a function's first is when the request starts it.
-  let first = true;
-
-  const fetch = async (request: Request) => {
+  const fetch = (request: Request) => {
     if (!request.headers.has(CALLER_TOKEN_HEADER)) {
       request.headers.set(CALLER_TOKEN_HEADER, token);
     }
 
-    const appRequest = await toAppRequest(request);
-
-    const coldStart = first;
-
-    first = false;
-
-    return app.handle(() => appRequest, { remainingTimeMs, coldStart });
+    return send(request);
   };
 
-  const send = (method: string, path: string, body?: unknown) =>
-    fetch(
-      new Request(new URL(path, ORIGIN), {
-        method,
-        ...(body === undefined
-          ? {}
-          : {
-              body: JSON.stringify(body),
-              headers: { "content-type": MEDIA_TYPE_JSON },
-            }),
-      }),
-    );
-
-  return {
-    get: (path) => send("GET", path),
-    delete: (path) => send("DELETE", path),
-    post: (path, body) => send("POST", path, body),
-    put: (path, body) => send("PUT", path, body),
-    patch: (path, body) => send("PATCH", path, body),
-    fetch,
-    lines,
-  };
+  return { ...verbs(fetch), fetch, lines };
 }

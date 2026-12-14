@@ -349,6 +349,7 @@ async function readInput(
 }
 
 interface HandlerContext {
+  readonly gateways: Readonly<Record<string, object>>;
   readonly token: string;
   readonly mockGateways: readonly string[];
   readonly traceId: string | undefined;
@@ -363,6 +364,7 @@ async function runHandler(
   route: CompiledRoute,
   input: HandlerInput,
   {
+    gateways,
     token,
     mockGateways,
     traceId,
@@ -383,7 +385,9 @@ async function runHandler(
 
   try {
     settled = await runBeforeDeadline(deadline, (signal) =>
-      withCallerContext(caller, () => route.handler({ ...input, signal, log })),
+      withCallerContext(caller, () =>
+        route.handler({ ...input, signal, log, gateways }),
+      ),
     );
   } catch (error: unknown) {
     if (error instanceof GatewayInvocationError) {
@@ -587,6 +591,15 @@ export function createApp(
 
   const matchRoute = routeMatcher(routes);
 
+  // One client for each gateway, made once and shared by every request. A client reads its
+  // environment on its first call, not as it is made.
+  const gateways = Object.fromEntries(
+    Object.entries(domain.gateways ?? {}).map(([name, create]) => [
+      name,
+      create(),
+    ]),
+  );
+
   async function respond(
     request: AppRequest,
     { callerToken, traceId, receivedAt, deadline, fields }: RequestContext,
@@ -664,6 +677,7 @@ export function createApp(
       if (Date.now() >= deadline) return passedBeforeHandler();
 
       return runHandler(route, read.input, {
+        gateways,
         token,
         mockGateways,
         traceId,
