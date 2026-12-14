@@ -1,12 +1,9 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 
+import type { FunctionUrlEvent } from "@repo/lambda-function";
 import type { Fetcher } from "aws-jwt-verify/https";
 
-import type {
-  CiConfig,
-  CiTesting,
-  FunctionUrlEvent,
-} from "../src/function/types.ts";
+import type { CiConfig, CiTesting } from "../src/function/types.ts";
 
 export const ISSUER = "https://token.actions.githubusercontent.com";
 
