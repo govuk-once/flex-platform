@@ -1,8 +1,8 @@
 import type { JSONSchema } from "@repo/gateway-core";
-import { asStringList } from "@repo/utils/as-string-list";
 import { isRecord } from "@repo/utils/is-record";
 import { stringsIn } from "@repo/utils/strings-in";
 
+import { declaredTypes } from "./declared-types.ts";
 import { docComment, documentationOf, type Documented } from "./doc-comment.ts";
 import { isIdentifier } from "./output.ts";
 
@@ -332,16 +332,6 @@ function cloneComposition(composition: Composition): Composition {
     unions: [...composition.unions],
     types: composition.types,
   };
-}
-
-// Ajv accepts OpenAPI's `nullable` beside a type and validates null against it, so a contract
-// that left it out would reject a value the gateway takes.
-function declaredTypes(schema: JSONSchema): readonly string[] | undefined {
-  const declared = asStringList(schema.type);
-  if (declared === undefined) return undefined;
-  return schema.nullable === true && !declared.includes("null")
-    ? [...declared, "null"]
-    : declared;
 }
 
 // Every integer is a number, so the two overlap and the narrower one wins; the rest of the JSON
