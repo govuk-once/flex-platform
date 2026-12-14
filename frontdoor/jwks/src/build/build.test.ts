@@ -45,6 +45,19 @@ describe("buildJwksFunction", () => {
     expect(stdout).toBe("function");
   });
 
+  it("refuses to load without its region", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "jwks-"));
+    directories.push(directory);
+    writeFileSync(path.join(directory, "index.js"), buildJwksFunction(CONFIG));
+
+    await expect(
+      execFile(process.execPath, ["-e", 'require("./index.js")'], {
+        cwd: directory,
+        env: {},
+      }),
+    ).rejects.toThrow("Environment variable AWS_REGION must be set");
+  });
+
   it("refuses a config that names no table", () => {
     expect(() => buildJwksFunction({ publicKeysTable: "" })).toThrow(
       "The JWKS function needs the table of public keys it reads",
