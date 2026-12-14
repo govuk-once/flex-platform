@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@repo/infra-constructs": "workspace:*",
+    "@repo/platform-contract": "workspace:*",
     "aws-cdk-lib": "2.278.0",
     "constructs": "10.8.1"
   },

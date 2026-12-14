@@ -48,15 +48,15 @@ export const infraConstructs = defineConfig(
 
 /**
  * For a section's `infra/` package, such as `frontdoor/infra` with section `frontdoor`: it may
- * import `@repo/infra-constructs`, `@repo/utils` and its own section's `@repo/<section>-`
- * packages, and no other section's, nor the app.
+ * import `@repo/infra-constructs`, `@repo/utils`, `@repo/platform-contract` and its own section's
+ * `@repo/<section>-` packages, and no other section's, nor the app.
  */
 export function sectionInfra(section: string) {
   return defineConfig(
     ...base,
     restrictWorkspaceImports(
-      ["infra-constructs$", "utils/", `${section}-`],
-      `A section's infrastructure may import @repo/infra-constructs, @repo/utils and its own section's packages (@repo/${section}-*). Another section's names reach it as props, from infra/app.`,
+      ["infra-constructs$", "utils/", "platform-contract/", `${section}-`],
+      `A section's infrastructure may import @repo/infra-constructs, @repo/utils, @repo/platform-contract and its own section's packages (@repo/${section}-*). Another section's names reach it as props, from infra/app.`,
     ),
   );
 }

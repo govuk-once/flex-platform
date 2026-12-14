@@ -1,4 +1,8 @@
 import {
+  CALLER_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+} from "@repo/platform-contract/headers";
+import {
   afterAll,
   afterEach,
   beforeEach,
@@ -18,7 +22,6 @@ import {
 import { unsignedCallerToken } from "../../test/fixtures/test-client.ts";
 import { defineDomain } from "../define-domain.ts";
 import type { Handler } from "../handler.ts";
-import { CALLER_TOKEN_HEADER, CORRELATION_ID_HEADER } from "../http.ts";
 import * as logging from "../runtime/logging.ts";
 import type { ProxyEvent } from "./event.ts";
 import { createLambdaHandler } from "./handler.ts";

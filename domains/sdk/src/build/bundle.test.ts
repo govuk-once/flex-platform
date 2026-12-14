@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { CALLER_TOKEN_HEADER } from "@repo/platform-contract/headers";
 import type * as esbuild from "esbuild";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { unsignedCallerToken } from "../../test/fixtures/test-client.ts";
-import { CALLER_TOKEN_HEADER } from "../http.ts";
 import { bundleFunction } from "./bundle.ts";
 
 const execFile = promisify(execFileCb);

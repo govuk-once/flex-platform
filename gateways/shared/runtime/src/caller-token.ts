@@ -16,8 +16,8 @@ import { createPublicKey, verify } from "node:crypto";
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
 import { DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
+import { isKeyId } from "@repo/platform-contract/key-id";
 import { loggableErrorName } from "@repo/utils/loggable-error-name";
-import { ownValue } from "@repo/utils/own-value";
 import type { Env } from "@repo/utils/required-env";
 import { requiredEnv } from "@repo/utils/required-env";
 import { startTimer } from "@repo/utils/start-timer";
@@ -26,9 +26,9 @@ import { AWS_REQUEST_HANDLER } from "./aws-request-handler.ts";
 import { logCacheLoad } from "./cache-timing.ts";
 import {
   checkLifetime,
+  claimOf,
   CLOCK_TOLERANCE_SECONDS,
   invalid,
-  KEY_ID,
   readCaller,
   readKeyId,
   readPayload,
@@ -112,8 +112,7 @@ export function createCallerTokenVerifier(
     if (!verify(null, signed, key.key, signature)) throw invalid("signature");
 
     const payload = readPayload(jws.payload);
-    if (ownValue(payload, "aud") !== options.audience)
-      throw invalid("audience");
+    if (claimOf(payload, "aud") !== options.audience) throw invalid("audience");
 
     checkKeyWindow(checkLifetime(payload, now() / 1000), key);
 
@@ -179,7 +178,7 @@ function parseKeyItems(items: readonly KeyItem[]): Map<string, CallerTokenKey> {
   for (const item of items) {
     const kid = item.keyId?.S;
     if (kid === VERSION_ITEM) continue;
-    if (kid === undefined || !KEY_ID.test(kid)) {
+    if (kid === undefined || !isKeyId(kid)) {
       throw new KeysRefused("item_without_key_id");
     }
     if (item.revokedAt !== undefined) {

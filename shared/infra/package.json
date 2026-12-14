@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@repo/infra-constructs": "workspace:*",
+    "@repo/platform-contract": "workspace:*",
     "@repo/shared-ci": "workspace:*",
     "@repo/shared-common": "workspace:*",
     "@repo/shared-release": "workspace:*",

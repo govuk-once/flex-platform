@@ -7,7 +7,7 @@
 // kept as the time the current key stops. Readers hold both keys before then, so every reader
 // switches at that moment without a read.
 
-import { keyIdFor } from "@repo/frontdoor-shared";
+import { keyIdFor } from "@repo/platform-contract/key-id";
 
 import type { KeyPolicy } from "./policy.ts";
 import {

@@ -1,6 +1,7 @@
+import { SEALED_VALUE_MAX_LENGTH } from "@repo/platform-contract/headers";
 import { describe, expect, it } from "vitest";
 
-import { SEALED_VALUE_MAX_LENGTH, sealedValueParts } from "./sealed-value.ts";
+import { sealedValueParts } from "./sealed-value.ts";
 
 describe("sealedValueParts", () => {
   it("gives the five parts of a compact JWE", () => {

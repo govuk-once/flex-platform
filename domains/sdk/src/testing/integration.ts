@@ -7,6 +7,11 @@
 
 import { createHash } from "node:crypto";
 
+import {
+  CI_TOKEN_HEADER,
+  CORRELATION_ID_HEADER,
+  MOCK_GATEWAYS_HEADER,
+} from "@repo/platform-contract/headers";
 import { heldValue } from "@repo/utils/held-value";
 import { isRecord } from "@repo/utils/is-record";
 import { printable } from "@repo/utils/printable";
@@ -23,14 +28,6 @@ const TOKEN_REQUEST_TOKEN = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
 
 // As the release action holds the address to it: https, a host, and a path.
 const API_ADDRESS = /^https:\/\/[a-z0-9.-]+(?:\/[\w.~-]+)+$/;
-
-// The header the pipeline API takes the job's token in. Not `authorization`, which CloudFront
-// replaces with its own signature for the API.
-const CI_TOKEN_HEADER = "x-flex-ci-token";
-
-// The header in which a test user lists the gateways whose mocks answer their request, as the
-// Frontdoor reads it.
-const MOCK_GATEWAYS_HEADER = "x-flex-mock-gateways";
 
 const API_TIMEOUT_MS = 30_000;
 
@@ -79,7 +76,7 @@ const answerOf = (response: Response): Promise<unknown> =>
 // the platform's logs of it. Each is printable, since a proxy on the way may have written it.
 async function refusal(what: string, response: Response): Promise<Error> {
   const message = stringField(await answerOf(response), "message");
-  const trace = response.headers.get("x-correlation-id");
+  const trace = response.headers.get(CORRELATION_ID_HEADER);
   return new Error(
     printable(
       [

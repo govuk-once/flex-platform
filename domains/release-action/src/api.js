@@ -3,6 +3,8 @@
 
 import { createHash } from "node:crypto";
 
+import { CI_TOKEN_HEADER, CORRELATION_ID_HEADER } from "./rules.js";
+
 export const API_TIMEOUT_MS = 30_000;
 
 /** The answer didn't come, or wasn't the API's. Asking again may get one. */
@@ -36,9 +38,7 @@ export async function request(options, resource, body) {
   const asked = {
     ...(body !== undefined && { method: "POST", body }),
     headers: {
-      // Not `Authorization`: CloudFront signs the request for the API, and that header holds
-      // its signature.
-      "x-flex-ci-token": token,
+      [CI_TOKEN_HEADER]: token,
       ...(body !== undefined && {
         "content-type": "application/json",
         // CloudFront can't hash a body, so it signs the hash it is given.
@@ -68,7 +68,7 @@ export async function request(options, resource, body) {
 export async function refusal(response) {
   // An answer that isn't JSON isn't the API's: it is CloudFront's, or the web ACL's.
   const message = line(field(await answerOf(response), "message"));
-  const trace = line(response.headers.get("x-correlation-id"));
+  const trace = line(response.headers.get(CORRELATION_ID_HEADER));
   return [
     `The pipeline API answered ${response.status}`,
     message === undefined ? "" : `: ${message}`,

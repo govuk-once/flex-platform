@@ -11,7 +11,7 @@
 import { createPublicKey } from "node:crypto";
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
-import { isKeyId } from "@repo/frontdoor-shared";
+import { isKeyId } from "@repo/platform-contract/key-id";
 import { heldValue } from "@repo/utils/held-value";
 import { sortedNames } from "@repo/utils/sorted-names";
 

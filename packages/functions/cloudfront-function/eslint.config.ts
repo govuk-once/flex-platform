@@ -6,5 +6,8 @@ import { defineConfig } from "eslint/config";
 export default defineConfig(...base, {
   files: ["src/function/**/*.ts"],
   ignores: ["**/*.test.ts"],
-  ...cloudfrontFunction(["@repo/cloudfront-js-utils"]),
+  ...cloudfrontFunction([
+    "@repo/cloudfront-js-utils",
+    "@repo/platform-contract",
+  ]),
 });
