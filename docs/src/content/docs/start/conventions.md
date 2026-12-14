@@ -13,7 +13,10 @@ change you are making.
 
   | Where | What |
   |---|---|
-  | `packages/` | The shared TypeScript, ESLint and Vitest configuration. `@repo/release`, which releases the published packages. Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils`. `@repo/cloudfront-function`, which builds a CloudFront Function and holds what is particular to one, such as its event's types. `@repo/lambda-function`, which does the same for a Lambda function the platform deploys: its build, the check of an issuer's tokens, the role's credentials, and the fields its log lines take from Lambda's context |
+  | `packages/config/` | The shared TypeScript, ESLint and Vitest configuration |
+  | `packages/lib/` | Two sets of generic functions, `@repo/utils` and `@repo/cloudfront-js-utils` |
+  | `packages/functions/` | `@repo/cloudfront-function`, which builds a CloudFront Function and holds what is particular to one, such as its event's types. `@repo/lambda-function`, which does the same for a Lambda function the platform deploys: its build, the check of an issuer's tokens, the role's credentials, and the fields its log lines take from Lambda's context |
+  | `packages/release` | `@repo/release`, which releases the published packages |
   | `gateways/` | Gateway code. What gateways share is in `gateways/shared/` |
   | `frontdoor/` | Frontdoor code. What its functions share is in `frontdoor/shared/` |
   | `domains/` | The domain SDK, in `domains/sdk`, the GitHub action a domain's pipeline releases with, in `domains/release-action`, and the one it tests the deployed domain with, in `domains/test-action`. A domain's own code is in its team's repository |
