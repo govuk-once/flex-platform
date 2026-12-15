@@ -20,7 +20,7 @@ change you are making.
   | `gateways/` | Gateway code. What gateways share is in `gateways/shared/` |
   | `frontdoor/` | Frontdoor code. What its functions share is in `frontdoor/shared/` |
   | `shared/` | The shared account's code: the pipeline API, the release workers and the CloudFront Function in front of the API. What they share is in `shared/common/` |
-  | `domains/` | The domain SDK, in `domains/sdk`, the GitHub action a domain's pipeline releases with, in `domains/release-action`, and the one it tests the deployed domain with, in `domains/test-action`. A domain's own code is in its team's repository |
+  | `domains/` | The domain SDK, in `domains/sdk`, the GitHub actions a domain's pipeline releases with and asks what a release would do with, in `domains/release-action`, and the one it tests the deployed domain with, in `domains/test-action`. A domain's own code is in its team's repository |
   | A section's own `infra/`, such as `frontdoor/infra` | That section's CDK constructs. The shared account's are in `shared/infra` |
   | `infra/constructs` | Constructs every section uses |
   | `infra/app` | The CDK app |

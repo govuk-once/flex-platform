@@ -17,8 +17,10 @@ promotes from `staging`. Only the repository that a domain's definition names ca
 In an environment that publishes, the domain's pipeline [uploads a bundle](#uploading-a-bundle) and
 then [asks for its release](#releasing-a-bundle). It does both through the
 [pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api). [The release action](#the-release-action) does this for
-a GitHub Actions job, in one step. Promotion, which takes released code from one environment to the
-next, is planned.
+a GitHub Actions job, in one step. A pipeline can first
+[ask what a release would do](#asking-what-a-release-would-do), and [the plan action](#the-plan-action)
+does that in one step too. Promotion, which takes released code from one environment to the next, is
+planned.
 
 This page is what a domain's pipeline does. How the platform carries a release out is in
 [The release pipeline](/flex-platform/domains/release-pipeline/).
@@ -130,7 +132,8 @@ from [the action's history](https://github.com/govuk-once/flex-platform/commits/
 ### Changing the action
 
 The runner downloads this repository at the pinned commit and runs `src/main.js` as it is. It
-installs nothing and builds nothing. So:
+installs nothing and builds nothing. [The plan action](#the-plan-action) is in the same package,
+and runs `src/plan-main.js` the same way. So:
 
 - **The action is JavaScript,** the one package here that is. Its types are in comments, and
   `tsc` checks them.
@@ -140,6 +143,68 @@ installs nothing and builds nothing. So:
 
 A pinned action keeps calling the pipeline API as it did when it was pinned. So a change to the
 API's requests or answers must leave every commit of the action that a domain still pins working.
+
+## The plan action
+
+A second action, in `domains/release-action/plan`, asks
+[what a release would do](#asking-what-a-release-would-do) and releases nothing. Its job runs in no
+GitHub environment, so a pull request can run it, and so can a job that decides whether the release
+job starts:
+
+```yaml
+plan:
+  runs-on: ubuntu-latest
+  permissions:
+    contents: read
+    id-token: write
+  outputs:
+    outcome: ${{ steps.plan.outputs.outcome }}
+  steps:
+    # Check out and build first, as the release job does.
+    - id: plan
+      uses: govuk-once/flex-platform/domains/release-action/plan@<a commit's full SHA>
+      with:
+        domain: example
+        environment: development
+
+release:
+  needs: plan
+  if: needs.plan.outputs.outcome == 'release'
+  environment: development
+  # The rest of the release job.
+```
+
+The action needs the permission `id-token: write` and no other. It builds nothing, and reads the
+bundle and its [version](#versions) from the workspace as the release action does.
+[Pin it to a commit](#pinning-the-action) as the release action is pinned.
+
+| Input | Default | Holds |
+|---|---|---|
+| `domain` | Required | The domain, as config names it |
+| `environment` | Required | The platform's environment to ask about. The job's token names none, so the workflow says |
+| `api` | `https://production.flex-shared.once.service.gov.uk/ci` | The pipeline API's address, as the release action's `api` |
+| `bundle` | `dist/bundle.zip` | The bundle's path in the workspace |
+
+| Output | Holds |
+|---|---|
+| `outcome` | `release`, `live`, `held` or `superseded`. See [the outcomes](#asking-what-a-release-would-do) |
+| `version` | The version asked about |
+| `sha256` | The bundle's SHA-256, in lowercase hex |
+| `live-version` | The version that is live in the environment. Not set when the platform records none |
+
+The step succeeds whatever the outcome, and the workflow decides what each one means for it. It
+fails only when it can't reach the API, or the API refuses the request. It writes one line to the
+job's summary, such as:
+
+```
+example 1.4.2 would be released to development, over 1.4.1
+example 1.4.2 is already live in development
+example 1.4.0 would not be released to development: 1.4.0 is already another bundle. Raising the version releases it
+example 1.3.0 would not be released to development: 1.4.1 is live
+```
+
+The action posts no comment. A pipeline that wants one on a pull request gathers each domain's
+outputs and posts it itself.
 
 ## Versions
 

@@ -2,7 +2,7 @@
   "name": "@repo/domain-release-action",
   "version": "0.0.0",
   "private": true,
-  "description": "The GitHub action a domain's pipeline releases its code with.",
+  "description": "The GitHub actions a domain's pipeline releases its code with, and asks what a release would do with.",
   "type": "module",
   "scripts": {
     "lint": "eslint src/ test/",

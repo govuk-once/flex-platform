@@ -15,8 +15,8 @@ export class Unavailable extends Error {}
  *
  * @typedef {object} Options
  * @property {string} api The pipeline API's address, `https://<the stage's shared zone>/ci`.
- * @property {string} environment The platform's environment, which the job's GitHub environment
- *   is named for.
+ * @property {string} environment The platform's environment. A release's is the one the job's
+ *   GitHub environment is named for. A plan's is the one the workflow asks about.
  * @property {string} domain
  * @property {() => Promise<string>} token Answers the job's token. See `jobTokens`.
  * @property {typeof fetch} [fetch] Replaces the network in tests.
