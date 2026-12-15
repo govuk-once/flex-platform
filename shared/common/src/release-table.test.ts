@@ -15,7 +15,11 @@ import {
   VERSION_ID,
 } from "../test/release-fixtures.ts";
 import { type Answer, answering } from "../test/stub-aws.ts";
-import { createReleaseTable, recordOf } from "./release-table.ts";
+import {
+  createLiveVersionFinder,
+  createReleaseTable,
+  recordOf,
+} from "./release-table.ts";
 
 const TABLE = "shared-releases";
 
@@ -278,6 +282,77 @@ describe("createReleaseTable", () => {
       ),
     ).rejects.toThrow(ConditionalCheckFailedException);
   });
+});
+
+describe("createLiveVersionFinder", () => {
+  function finder(answer: Answer) {
+    const client = new DynamoDBClient({ region: "eu-west-2" });
+    const sent = answering(client, answer);
+    return { find: createLiveVersionFinder(client, TABLE), sent };
+  }
+
+  it("answers the version of the newest release recorded released, reading newest first", async () => {
+    const { find, sent } = finder(() => ({
+      Items: [{ version: { S: VERSION } }, { version: { S: "1.4.1" } }],
+    }));
+
+    await expect(find("development", "example")).resolves.toBe(VERSION);
+    expect(sent).toEqual([
+      {
+        command: "QueryCommand",
+        input: {
+          TableName: TABLE,
+          KeyConditionExpression: "#target = :target",
+          FilterExpression: "#status = :released",
+          ProjectionExpression: "#version",
+          ExpressionAttributeNames: {
+            "#target": "target",
+            "#status": "status",
+            "#version": "version",
+          },
+          ExpressionAttributeValues: {
+            ":target": { S: "development/example" },
+            ":released": { S: "released" },
+          },
+          ScanIndexForward: false,
+          ConsistentRead: true,
+          Limit: 25,
+        },
+      },
+    ]);
+  });
+
+  // The filter is applied to what a page read, so a page of releases that failed holds none.
+  it("reads on from a page that holds none", async () => {
+    const pages = [
+      { Items: [], LastEvaluatedKey: ITEM_KEY },
+      { Items: [{ version: { S: "1.4.1" } }] },
+    ];
+    const { find, sent } = finder(() => pages.shift() ?? {});
+
+    await expect(find("development", "example")).resolves.toBe("1.4.1");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.input).toHaveProperty("ExclusiveStartKey", ITEM_KEY);
+  });
+
+  it("is undefined where no release is recorded released", async () => {
+    const { find, sent } = finder(() => ({ Items: [] }));
+
+    await expect(find("development", "example")).resolves.toBeUndefined();
+    expect(sent).toHaveLength(1);
+  });
+
+  // Recorded before releases had versions, or holding anything that isn't one.
+  it.each([{}, { version: { S: "v1.4.2" } }, { version: { N: "1" } }])(
+    "passes over a release whose version is %j",
+    async (item) => {
+      const { find } = finder(() => ({
+        Items: [item, { version: { S: "1.4.0" } }],
+      }));
+
+      await expect(find("development", "example")).resolves.toBe("1.4.0");
+    },
+  );
 });
 
 describe("recordOf", () => {

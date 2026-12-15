@@ -6,6 +6,7 @@ import {
 import type { ScanStatus } from "@repo/shared-common";
 import type { ReleaseRecord } from "@repo/shared-common/release-table";
 
+import type { Plan } from "./plan.ts";
 import type { SignedUpload } from "./sign-upload.ts";
 
 // The CloudFront Function's own 401, for a token that is missing or fails verification.
@@ -129,6 +130,23 @@ export function releaseStatus(
       ...(scanStatus !== undefined && { scanStatus }),
       ...(record.runId !== undefined && { runId: record.runId }),
       ...(record.commit !== undefined && { commit: record.commit }),
+    },
+    NO_STORE,
+  );
+}
+
+// What a release would do, as the tables have it now, which the next release changes.
+export function releasePlan(traceId: string, plan: Plan): FunctionUrlResult {
+  return json(
+    200,
+    traceId,
+    {
+      environment: plan.environment,
+      domain: plan.domain,
+      version: plan.version,
+      sha256: plan.sha256,
+      outcome: plan.outcome,
+      ...(plan.liveVersion !== undefined && { liveVersion: plan.liveVersion }),
     },
     NO_STORE,
   );

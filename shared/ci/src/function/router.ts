@@ -1,9 +1,10 @@
-// The API's routes, each a method, a path and the handler that answers it. Every route is a
-// pipeline's, for an environment and a domain, which its path names, and takes the same
-// authorisation: the API finds a request's route only once its token verifies, and runs the
-// route's handler only once the pipeline is allowed for the path's environment and domain. So no
-// handler checks either, and no route can leave them out. A caller of another kind belongs to
-// another function, under another path.
+// The API's routes, each a method, a path, the jobs it answers and the handler that answers it.
+// Every route is a pipeline's, for an environment and a domain, which its path names, and takes
+// the same authorisation: the API finds a request's route only once its token verifies, and runs
+// the route's handler only once the pipeline is allowed for the path's environment and domain. So
+// no handler checks either, and no route can leave them out. Each route says which of the
+// repository's jobs it answers, and none is taken to answer them all. A caller of another kind
+// belongs to another function, under another path.
 
 import type {
   FunctionUrlEvent,
@@ -14,7 +15,7 @@ import {
   routeMatcher,
 } from "@repo/utils/route-matcher";
 
-import type { ReleaseTarget } from "./authorise.ts";
+import type { ReleaseTarget, RouteJob } from "./authorise.ts";
 import type { CiOptions } from "./options.ts";
 import type { OutcomeDetails, RequestLine } from "./telemetry.ts";
 import type { Pipeline } from "./token.ts";
@@ -42,6 +43,8 @@ export interface RouteDefinition {
   readonly method: string;
   /** The path, with each parameter one whole segment in braces, such as `{domain}`. */
   readonly path: string;
+  /** Which of the repository's jobs the route answers. */
+  readonly job: RouteJob;
   readonly handle: RouteHandler;
 }
 

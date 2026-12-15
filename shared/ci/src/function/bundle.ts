@@ -1,4 +1,4 @@
-// What a pipeline says of the bundle it is about to upload, or asks to release.
+// What a pipeline says of the bundle it is about to upload, asks to release, or asks about.
 
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
 import type { FunctionUrlEvent } from "@repo/lambda-function";
@@ -66,6 +66,25 @@ export function releaseOf(event: FunctionUrlEvent): Release | BundleFault {
   return { version };
 }
 
+/** A bundle a pipeline asks about, and the version it would release it as. */
+export interface Planned {
+  readonly version: string;
+  readonly sha256: string;
+}
+
+// `{ "version": "<major.minor.patch>", "sha256": "<64 hex digits>" }`, and nothing else, for the
+// same reason.
+export function planOf(event: FunctionUrlEvent): Planned | BundleFault {
+  const fields = fieldsOf(event, PLAN_FIELDS);
+  if (fields === "body") return fields;
+
+  const version = fields.get("version");
+  if (!isVersion(version)) return "version";
+  const sha256 = fields.get("sha256");
+  if (!isSha256(sha256)) return "sha256";
+  return { version, sha256 };
+}
+
 const UPLOAD_FIELDS: ReadonlySet<string> = new Set([
   "version",
   "sha256",
@@ -73,6 +92,8 @@ const UPLOAD_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 const RELEASE_FIELDS: ReadonlySet<string> = new Set(["version"]);
+
+const PLAN_FIELDS: ReadonlySet<string> = new Set(["version", "sha256"]);
 
 function isVersion(value: unknown): value is string {
   return typeof value === "string" && isBundleVersion(value);

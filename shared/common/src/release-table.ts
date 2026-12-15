@@ -12,8 +12,10 @@ import {
   type DynamoDBClient,
   GetItemCommand,
   PutItemCommand,
+  QueryCommand,
   UpdateItemCommand,
 } from "@aws-sdk/client-dynamodb";
+import { isBundleVersion } from "@repo/utils/is-bundle-version";
 
 import { isReleaseId } from "./release-id.ts";
 import {
@@ -315,6 +317,68 @@ export function createReleaseTable(
         }),
       );
     },
+  };
+}
+
+/**
+ * The version the table says is on `live` for a domain in an environment, or `undefined` when it
+ * records none there.
+ */
+export type FindLiveVersion = (
+  environment: string,
+  domain: string,
+) => Promise<string | undefined>;
+
+// How many releases one read looks through. The newest is nearly always the one released.
+const LIVE_PAGE = 25;
+
+/**
+ * Finds the version on `live` as the table records it: the version of the newest release recorded
+ * `released`. The worker refuses a release asked for before the one on `live`, so the newest one
+ * released is the one that last set it. A release recorded before releases had versions isn't
+ * read, as it isn't anywhere else.
+ *
+ * Lambda says what is live, and the table follows it. So the answer is behind for as long as a
+ * release that moved `live` isn't yet recorded, and is for telling a pipeline what a release
+ * would do, never for deciding one.
+ */
+export function createLiveVersionFinder(
+  client: DynamoDBClient,
+  tableName: string,
+): FindLiveVersion {
+  return async (environment, domain) => {
+    let from: Record<string, AttributeValue> | undefined;
+    do {
+      const { Items = [], LastEvaluatedKey } = await client.send(
+        new QueryCommand({
+          TableName: tableName,
+          KeyConditionExpression: "#target = :target",
+          // Applied to what a page read, so a page may hold none and the next still may.
+          FilterExpression: "#status = :released",
+          ProjectionExpression: "#version",
+          ExpressionAttributeNames: {
+            "#target": "target",
+            "#status": "status",
+            "#version": "version",
+          },
+          ExpressionAttributeValues: {
+            ":target": { S: releaseTarget(environment, domain) },
+            ":released": { S: "released" },
+          },
+          // An ID sorts by when its release was asked for, so this is newest first.
+          ScanIndexForward: false,
+          ConsistentRead: true,
+          Limit: LIVE_PAGE,
+          ...(from !== undefined && { ExclusiveStartKey: from }),
+        }),
+      );
+      for (const item of Items) {
+        const version = item.version?.S;
+        if (version !== undefined && isBundleVersion(version)) return version;
+      }
+      from = LastEvaluatedKey;
+    } while (from !== undefined);
+    return undefined;
   };
 }
 

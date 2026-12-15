@@ -131,6 +131,7 @@ describe("CiFunction", () => {
       "dynamodb:PutItem",
       "dynamodb:GetItem",
       "dynamodb:PutItem",
+      "dynamodb:Query",
       "dynamodb:UpdateItem",
       "cognito-idp:AdminCreateUser",
       "cognito-idp:AdminSetUserPassword",
@@ -188,7 +189,7 @@ describe("CiFunction", () => {
     expect(JSON.stringify(template.toJSON())).not.toContain('"s3:ListBucket"');
   });
 
-  it("may record a release in the release table, change one and read one, and in no other table", () => {
+  it("may record a release in the release table, change one, read one and query them, and in no other table", () => {
     const template = Template.fromStack(build().stack);
 
     template.hasResourceProperties("AWS::IAM::Role", {
@@ -201,6 +202,7 @@ describe("CiFunction", () => {
                 Action: [
                   "dynamodb:GetItem",
                   "dynamodb:PutItem",
+                  "dynamodb:Query",
                   "dynamodb:UpdateItem",
                 ],
                 Resource: TABLE_ARN,

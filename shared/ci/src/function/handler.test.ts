@@ -61,6 +61,9 @@ const releases = new Map<string, ReleaseRecord>();
 // can't be read.
 const scans = new Map<string, ScanStatus | "refused">();
 
+// The version the release table says is on `live`, by its environment and domain.
+const live = new Map<string, string>();
+
 const VERSION_ID = "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY";
 
 const RELEASES = "/ci/environments/development/domains/example/releases";
@@ -70,6 +73,19 @@ const RELEASE_ID = "0196a8f0-2c00-7000-8000-000000000000";
 const RELEASE_BODY = JSON.stringify({ version: VERSION });
 
 const TEST_USERS = "/ci/environments/development/domains/example/test-users";
+
+const PLANS = "/ci/environments/development/domains/example/plans";
+
+const PLAN_BODY = JSON.stringify({ version: VERSION, sha256: BUNDLE.sha256 });
+
+// A job of the registered repository's that runs in no GitHub environment, as a pull request's
+// does.
+const NO_ENVIRONMENT = {
+  "x-flex-ci-token": token({ payload: { environment: undefined } }),
+};
+
+const OTHER_SHA256 =
+  "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae";
 
 // A release the table holds, as it was asked for, and once it went live.
 const ASKED: ReleaseRecord = {
@@ -145,6 +161,8 @@ function handler(documents?: Record<string, unknown>) {
         ? Promise.reject(new TypeError("SYNTHETIC"))
         : Promise.resolve(scan);
     },
+    findLiveVersion: (environment, domain) =>
+      Promise.resolve(live.get(`${environment}/${domain}`)),
     testing: createTestingLookup(CONFIG),
     createTestUsers: (testing, domain, count) => {
       made.push({ testing, domain, count });
@@ -218,6 +236,7 @@ describe("createCiHandler", () => {
     artefacts.clear();
     releases.clear();
     scans.clear();
+    live.clear();
     made.length = 0;
     vi.spyOn(console, "log").mockImplementation((line: string) => {
       logged.push(JSON.parse(line) as LogLine);
@@ -867,6 +886,248 @@ describe("createCiHandler", () => {
     ).resolves.toMatchObject({ statusCode: 403 });
     expect(queued).toEqual([]);
   });
+
+  it("answers a job in no GitHub environment what a release would do, changing nothing", async () => {
+    const { handle } = handler();
+    live.set("development/example", "1.4.1");
+
+    await expect(
+      handle(
+        functionUrlEvent({
+          path: PLANS,
+          headers: NO_ENVIRONMENT,
+          body: PLAN_BODY,
+        }),
+      ),
+    ).resolves.toEqual({
+      statusCode: 200,
+      headers: {
+        "content-type": "application/json",
+        "x-correlation-id": TRACE_ID,
+        "cache-control": "no-store",
+      },
+      body: JSON.stringify({
+        ...TARGET,
+        version: VERSION,
+        sha256: BUNDLE.sha256,
+        outcome: "release",
+        liveVersion: "1.4.1",
+      }),
+    });
+    expect(logged).toEqual([
+      {
+        level: "INFO",
+        message: "telemetry",
+        ...REQUEST_IDS,
+        ...TARGET,
+        telemetry: {
+          event: "ci_plan",
+          details: {
+            ...TIMINGS,
+            ...CALLER,
+            version: VERSION,
+            key: KEY,
+            plan: "release",
+            liveVersion: "1.4.1",
+          },
+        },
+      },
+    ]);
+    expect(artefacts.size).toBe(0);
+    expect(signed).toEqual([]);
+    expect(queued).toEqual([]);
+    expect(made).toEqual([]);
+  });
+
+  it("answers a plan with no live version where the table records none", async () => {
+    const { handle } = handler();
+
+    const response = await handle(
+      functionUrlEvent({
+        path: PLANS,
+        headers: NO_ENVIRONMENT,
+        body: PLAN_BODY,
+      }),
+    );
+
+    expect(JSON.parse(response.body ?? "")).toEqual({
+      ...TARGET,
+      version: VERSION,
+      sha256: BUNDLE.sha256,
+      outcome: "release",
+    });
+    expect(logged[0]?.telemetry.details).not.toHaveProperty("liveVersion");
+  });
+
+  it.each([
+    // The version names another bundle, which comes before anything `live` holds.
+    ["held", OTHER_SHA256, "9.0.0"],
+    ["held", OTHER_SHA256, undefined],
+    ["superseded", BUNDLE.sha256, "1.4.3"],
+    ["superseded", undefined, "1.10.0"],
+    ["live", BUNDLE.sha256, VERSION],
+    // Recorded, and never released: its last release may have failed.
+    ["release", BUNDLE.sha256, "1.4.1"],
+    ["release", undefined, "1.4.1"],
+  ])(
+    "plans %s for a version recorded as %s where live holds %s",
+    async (outcome, recorded, liveVersion) => {
+      const { handle } = handler();
+      if (recorded !== undefined) {
+        artefacts.set(`example/${VERSION}`, {
+          domain: "example",
+          version: VERSION,
+          sha256: recorded,
+        });
+      }
+      if (liveVersion !== undefined) {
+        live.set("development/example", liveVersion);
+      }
+
+      const response = await handle(
+        functionUrlEvent({ path: PLANS, body: PLAN_BODY }),
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body ?? "")).toMatchObject({ outcome });
+      expect(logged[0]?.telemetry.details).toMatchObject({ plan: outcome });
+    },
+  );
+
+  it("answers 409 to a plan in an environment that takes its code by promotion, as a release is", async () => {
+    const { handle } = handler();
+
+    await expect(
+      handle(
+        functionUrlEvent({
+          path: "/ci/environments/staging/domains/example/plans",
+          headers: NO_ENVIRONMENT,
+          body: PLAN_BODY,
+        }),
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 409,
+      body: body("This environment takes no releases", "client_error"),
+    });
+    expect(logged[0]?.telemetry).toEqual({
+      event: "ci_plan_not_accepted",
+      details: { ...TIMINGS, ...CALLER },
+    });
+  });
+
+  it.each([
+    ["body", null],
+    ["body", "not json"],
+    // An upload's body: a plan takes no size.
+    ["body", JSON.stringify(UPLOAD)],
+    ["version", JSON.stringify({ sha256: BUNDLE.sha256 })],
+    ["version", JSON.stringify({ version: "v1.4.2", sha256: BUNDLE.sha256 })],
+    ["sha256", JSON.stringify({ version: VERSION })],
+    [
+      "sha256",
+      JSON.stringify({
+        version: VERSION,
+        sha256: BUNDLE.sha256.toUpperCase(),
+      }),
+    ],
+  ])(
+    "answers 400 to a plan whose %s is no bundle's, looking nothing up",
+    async (reason, sent) => {
+      const { handle } = handler();
+      live.set("development/example", "1.4.1");
+
+      await expect(
+        handle(functionUrlEvent({ path: PLANS, body: sent })),
+      ).resolves.toMatchObject({
+        statusCode: 400,
+        body: body("Bad request", "client_error"),
+      });
+      expect(logged[0]?.telemetry).toEqual({
+        event: "ci_plan_invalid",
+        details: { ...TIMINGS, ...CALLER, reason },
+      });
+    },
+  );
+
+  it.each([
+    [
+      "repository",
+      PLANS,
+      token({
+        payload: { environment: undefined, repository_id: "700000002" },
+      }),
+    ],
+    [
+      "owner",
+      PLANS,
+      token({
+        payload: { environment: undefined, repository_owner_id: "90000002" },
+      }),
+    ],
+    [
+      "domain-not-hosted",
+      "/ci/environments/development/domains/elsewhere/plans",
+      token({ payload: { environment: undefined } }),
+    ],
+    [
+      "environment-unknown",
+      "/ci/environments/production/domains/example/plans",
+      token({ payload: { environment: undefined } }),
+    ],
+  ])(
+    "answers 403 to a plan by a pipeline refused as %s, telling it nothing",
+    async (reason, path, sent) => {
+      const { handle } = handler();
+      live.set("development/example", "1.4.1");
+      live.set("development/elsewhere", "1.4.1");
+
+      await expect(
+        handle(
+          functionUrlEvent({
+            path,
+            headers: { "x-flex-ci-token": sent },
+            body: PLAN_BODY,
+          }),
+        ),
+      ).resolves.toMatchObject({
+        statusCode: 403,
+        body: body("Forbidden", "auth_error"),
+      });
+      expect(logged[0]?.telemetry.details).toMatchObject({ reason });
+    },
+  );
+
+  // Only the plan answers a job outside the environment: every other route acts there.
+  it.each([
+    ["POST", "/ci/environments/development/domains/example/uploads"],
+    ["POST", RELEASES],
+    ["GET", `${RELEASES}/${RELEASE_ID}`],
+    ["POST", TEST_USERS],
+  ])(
+    "answers 403 to a job in no GitHub environment for %s %s",
+    async (method, path) => {
+      const { handle } = handler();
+      uploaded();
+      releases.set(`development/example/${RELEASE_ID}`, RECORD);
+
+      await expect(
+        handle(
+          functionUrlEvent({
+            method,
+            path,
+            headers: NO_ENVIRONMENT,
+            body: method === "GET" ? null : RELEASE_BODY,
+          }),
+        ),
+      ).resolves.toMatchObject({ statusCode: 403 });
+      expect(logged[0]?.telemetry.details).toMatchObject({
+        reason: "environment-claim",
+      });
+      expect(signed).toEqual([]);
+      expect(queued).toEqual([]);
+      expect(made).toEqual([]);
+    },
+  );
 
   it.each([[undefined], [""]])(
     "answers 401 to a request whose token is %j, without fetching any keys",

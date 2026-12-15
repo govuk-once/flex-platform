@@ -28,6 +28,9 @@ export type CiEventName =
   | "ci_release_queued"
   | "ci_release_status"
   | "ci_release_status_unknown"
+  | "ci_plan_not_accepted"
+  | "ci_plan_invalid"
+  | "ci_plan"
   | "ci_test_users_not_accepted"
   | "ci_test_users_invalid"
   | "ci_test_users_created"
@@ -67,6 +70,10 @@ export interface OutcomeDetails {
   readonly status?: string;
   /** What GuardDuty has tagged the release's bundle. */
   readonly scanStatus?: string;
+  /** What a release would do, as the plan answered. */
+  readonly plan?: string;
+  /** The version the release table says is on `live`. */
+  readonly liveVersion?: string;
   /** How many test users were made. */
   readonly count?: number;
 }
