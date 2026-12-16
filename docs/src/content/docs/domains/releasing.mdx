@@ -17,8 +17,10 @@ promotes from `staging`. Only the repository that a domain's definition names ca
 In an environment that publishes, the domain's pipeline [uploads a bundle](#uploading-a-bundle) and
 then [asks for its release](#releasing-a-bundle). It does both through the
 [pipeline API](/flex-platform/domains/release-pipeline/#the-pipeline-api). [The release action](#the-release-action) does this for
-a GitHub Actions job, in one step. Promotion, which takes released code from one environment to the
-next, is planned.
+a GitHub Actions job, in one step. A pipeline can first
+[ask what a release would do](#asking-what-a-release-would-do), and [the plan action](#the-plan-action)
+does that in one step too. Promotion, which takes released code from one environment to the next, is
+planned.
 
 This page is what a domain's pipeline does. How the platform carries a release out is in
 [The release pipeline](/flex-platform/domains/release-pipeline/).
@@ -30,7 +32,9 @@ This page is what a domain's pipeline does. How the platform carries a release o
 - The repository has a GitHub environment named for each of the platform's environments it
   releases to. A job reaches the pipeline API for an environment only when it runs in the GitHub
   environment of that name. The repository's own protection rules for it decide which jobs may.
-  See [what the API checks](/flex-platform/domains/release-pipeline/#what-the-api-checks).
+  See [what the API checks](/flex-platform/domains/release-pipeline/#what-the-api-checks). The one
+  exception is [asking what a release would do](#asking-what-a-release-would-do), which any job of
+  the repository's may.
 
 The pipeline holds no AWS credentials. A job proves which repository it runs in with the token
 GitHub issues it. The job asks for the token with the API's address, `https://<shared zone>/ci`, as
@@ -128,7 +132,8 @@ from [the action's history](https://github.com/govuk-once/flex-platform/commits/
 ### Changing the action
 
 The runner downloads this repository at the pinned commit and runs `src/main.js` as it is. It
-installs nothing and builds nothing. So:
+installs nothing and builds nothing. [The plan action](#the-plan-action) is in the same package,
+and runs `src/plan-main.js` the same way. So:
 
 - **The action is JavaScript,** the one package here that is. Its types are in comments, and
   `tsc` checks them.
@@ -138,6 +143,68 @@ installs nothing and builds nothing. So:
 
 A pinned action keeps calling the pipeline API as it did when it was pinned. So a change to the
 API's requests or answers must leave every commit of the action that a domain still pins working.
+
+## The plan action
+
+A second action, in `domains/release-action/plan`, asks
+[what a release would do](#asking-what-a-release-would-do) and releases nothing. Its job runs in no
+GitHub environment, so a pull request can run it, and so can a job that decides whether the release
+job starts:
+
+```yaml
+plan:
+  runs-on: ubuntu-latest
+  permissions:
+    contents: read
+    id-token: write
+  outputs:
+    outcome: ${{ steps.plan.outputs.outcome }}
+  steps:
+    # Check out and build first, as the release job does.
+    - id: plan
+      uses: govuk-once/flex-platform/domains/release-action/plan@<a commit's full SHA>
+      with:
+        domain: example
+        environment: development
+
+release:
+  needs: plan
+  if: needs.plan.outputs.outcome == 'release'
+  environment: development
+  # The rest of the release job.
+```
+
+The action needs the permission `id-token: write` and no other. It builds nothing, and reads the
+bundle and its [version](#versions) from the workspace as the release action does.
+[Pin it to a commit](#pinning-the-action) as the release action is pinned.
+
+| Input | Default | Holds |
+|---|---|---|
+| `domain` | Required | The domain, as config names it |
+| `environment` | Required | The platform's environment to ask about. The job's token names none, so the workflow says |
+| `api` | `https://production.flex-shared.once.service.gov.uk/ci` | The pipeline API's address, as the release action's `api` |
+| `bundle` | `dist/bundle.zip` | The bundle's path in the workspace |
+
+| Output | Holds |
+|---|---|
+| `outcome` | `release`, `live`, `held` or `superseded`. See [the outcomes](#asking-what-a-release-would-do) |
+| `version` | The version asked about |
+| `sha256` | The bundle's SHA-256, in lowercase hex |
+| `live-version` | The version that is live in the environment. Not set when the platform records none |
+
+The step succeeds whatever the outcome, and the workflow decides what each one means for it. It
+fails only when it can't reach the API, or the API refuses the request. It writes one line to the
+job's summary, such as:
+
+```
+example 1.4.2 would be released to development, over 1.4.1
+example 1.4.2 is already live in development
+example 1.4.0 would not be released to development: 1.4.0 is already another bundle. Raising the version releases it
+example 1.3.0 would not be released to development: 1.4.1 is live
+```
+
+The action posts no comment. A pipeline that wants one on a pull request gathers each domain's
+outputs and posts it itself.
 
 ## Versions
 
@@ -364,6 +431,68 @@ hash and never replaced, and nothing in the platform scans it again. So uploadin
 finds the bundle already there, and every release of it is refused the same way, under any
 version. To release, change the code so the build makes a different zip, and upload it under a new
 [version](#versions), because the old version names the old bundle for good.
+
+## Asking what a release would do
+
+A pipeline asks what releasing a bundle as a version would do in an environment, without releasing
+it:
+
+```http
+POST /ci/environments/<environment>/domains/<domain>/plans
+content-type: application/json
+x-flex-ci-token: <the job's token>
+x-amz-content-sha256: <this body's SHA-256>
+
+{
+  "version": "<the version, such as 1.4.2>",
+  "sha256": "<the zip's SHA-256, in lowercase hex>"
+}
+```
+
+The API answers 200, with `cache-control: no-store`:
+
+```json
+{
+  "environment": "<environment>",
+  "domain": "<domain>",
+  "version": "<the version>",
+  "sha256": "<the zip's SHA-256>",
+  "outcome": "release",
+  "liveVersion": "1.4.1"
+}
+```
+
+`liveVersion` is the version the platform records as live in that environment. An answer leaves it
+out where the platform records none. `outcome` is the first of these that applies, in the order a
+release would meet them:
+
+| `outcome` | What the platform records | What a release would do |
+|---|---|---|
+| `held` | The version names another bundle | Fail at the upload, with `This version is already a different bundle`. Raising the version releases the code |
+| `superseded` | A later version is live | Be refused as [`superseded`](#releasing-one-at-a-time) |
+| `live` | This version is live | Publish nothing new and leave `live` where it is, unless the configuration the platform sets has changed |
+| `release` | An earlier version is live, or none | Upload the bundle, if the platform doesn't hold it, and move `live` |
+
+A plan changes nothing: it claims no version, signs no upload and queues no release. So the API
+answers any job of the domain's repository, in a GitHub environment or not. Every other
+[check](/flex-platform/domains/release-pipeline/#what-the-api-checks) is made as for a release, and
+a refusal is the same 403. In an environment that doesn't publish, the API answers as it would a
+release, with a 409, `This environment takes no releases`.
+
+A pipeline uses a plan in two places:
+
+- **On a pull request,** to show which domains its merge would release. A domain whose code and
+  version are as they were answers `live`. One whose code changed under the same version answers
+  `held`, so the pull request shows that merging it releases nothing until the version is raised.
+- **On `main`,** to start a domain's release job only where the outcome is `release`. A merge that
+  doesn't raise a domain's version then releases nothing and fails nothing. A version whose last
+  release failed answers `release` again, so the next run tries it.
+
+A pipeline that releases only on `release` never releases a version that is already live. So a
+change to the configuration the platform sets reaches its domain with the domain's next version.
+
+A plan is what the platform's records say when it is asked, and a release still decides for itself.
+See [what a plan reads](/flex-platform/domains/release-pipeline/#what-a-plan-reads).
 
 ## Releasing one at a time
 

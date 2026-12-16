@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { INPUTS } from "../src/inputs.js";
+import { INPUTS, PLAN_INPUTS } from "../src/inputs.js";
+import { PLAN_OUTPUTS } from "../src/plan-run.js";
 import { OUTPUTS } from "../src/run.js";
 
 const read = (file: string) =>
@@ -10,10 +11,10 @@ const read = (file: string) =>
 
 const SOURCES = readdirSync(new URL("../src/", import.meta.url));
 
-// The names declared under a top-level key of `action.yml`, such as `inputs`: each is a line
+// The names declared under a top-level key of an action's file, such as `inputs`: each is a line
 // indented once and ending in a colon.
-function declared(section: string): string[] {
-  const lines = read("action.yml").split("\n");
+function declared(file: string, section: string): string[] {
+  const lines = read(file).split("\n");
   const start = lines.indexOf(`${section}:`);
   expect(start).toBeGreaterThan(-1);
   const end = lines.findIndex(
@@ -70,7 +71,31 @@ describe("the action", () => {
   });
 
   it("declares the inputs it reads and the outputs it writes", () => {
-    expect(declared("inputs")).toEqual([...INPUTS]);
-    expect(declared("outputs")).toEqual([...OUTPUTS]);
+    expect(declared("action.yml", "inputs")).toEqual([...INPUTS]);
+    expect(declared("action.yml", "outputs")).toEqual([...OUTPUTS]);
+  });
+});
+
+// A second action in the same package, in a folder of its own, so that it shares the first's
+// sources. Its entry point is named from that folder.
+describe("the plan action", () => {
+  it("starts at the entry point plan/action.yml names, on the runner's own Node", () => {
+    const action = read("plan/action.yml");
+
+    expect(action).toMatch(/^ {2}using: node24$/m);
+    expect(action).toMatch(/^ {2}main: \.\.\/src\/plan-main\.js$/m);
+    expect(SOURCES).toContain("plan-main.js");
+  });
+
+  it("declares the inputs it reads and the outputs it writes", () => {
+    expect(declared("plan/action.yml", "inputs")).toEqual([...PLAN_INPUTS]);
+    expect(declared("plan/action.yml", "outputs")).toEqual([...PLAN_OUTPUTS]);
+  });
+
+  // The job's token names no environment, so the workflow says which to ask about. A release
+  // takes none: it can't ask for an environment its token doesn't name.
+  it("is the only action that takes an environment", () => {
+    expect(declared("plan/action.yml", "inputs")).toContain("environment");
+    expect(declared("action.yml", "inputs")).not.toContain("environment");
   });
 });

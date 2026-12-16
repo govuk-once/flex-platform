@@ -87,7 +87,12 @@ describe("ReleaseTable", () => {
             ),
             deny(
               "DenyPipelineApiAllButItsWork",
-              ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+              [
+                "dynamodb:GetItem",
+                "dynamodb:PutItem",
+                "dynamodb:Query",
+                "dynamodb:UpdateItem",
+              ],
               { ArnLike: { "aws:PrincipalArn": [RECORDER] } },
             ),
             deny(

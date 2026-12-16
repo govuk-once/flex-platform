@@ -1,6 +1,6 @@
-// What the workflow gives the action. `action.yml` declares each input and its default, and the
-// runner passes each one as an environment variable, `INPUT_<NAME>`, with the default filled in.
-// So no default is written here.
+// What the workflow gives each action. An action's `action.yml` declares each input and its
+// default, and the runner passes each one as an environment variable, `INPUT_<NAME>`, with the
+// default filled in. So no default is written here.
 
 import { isPlatformName } from "./rules.js";
 
@@ -28,10 +28,60 @@ export const INPUTS = /** @type {const} */ ([
 const API_ADDRESS = /^https:\/\/[a-z0-9.-]+(?:\/[\w.~-]+)+$/;
 
 /**
+ * What the workflow gives the plan action, which `plan/action.yml` declares.
+ *
+ * @typedef {object} PlanInputs
+ * @property {string} domain
+ * @property {string} environment The platform's environment to ask about. The job's token names
+ *   none, since the job runs in no GitHub environment.
+ * @property {string} api
+ * @property {string} bundle The bundle's path, from the workspace.
+ */
+
+/** The inputs `plan/action.yml` declares, which a test holds it to. */
+export const PLAN_INPUTS = /** @type {const} */ ([
+  "domain",
+  "environment",
+  "api",
+  "bundle",
+]);
+
+/**
  * @param {Env} env
  * @returns {Inputs}
  */
 export function readInputs(env) {
+  const shared = bundleInputs(env);
+  const wait = input(env, "wait-minutes");
+  if (!/^[1-9]\d?$/.test(wait)) {
+    throw new Error(
+      "`wait-minutes` must be a whole number of minutes, from 1 to 99",
+    );
+  }
+  return { ...shared, waitMs: Number(wait) * 60_000 };
+}
+
+/**
+ * @param {Env} env
+ * @returns {PlanInputs}
+ */
+export function readPlanInputs(env) {
+  const shared = bundleInputs(env);
+  const environment = input(env, "environment");
+  if (!isPlatformName(environment)) {
+    throw new Error(
+      "`environment` must be the platform's environment to ask about, such as `development`",
+    );
+  }
+  return { ...shared, environment };
+}
+
+// What both actions take: the domain, the API and the bundle.
+/**
+ * @param {Env} env
+ * @returns {{ readonly domain: string, readonly api: string, readonly bundle: string }}
+ */
+function bundleInputs(env) {
   const domain = input(env, "domain");
   if (!isPlatformName(domain)) {
     throw new Error(
@@ -50,23 +100,12 @@ export function readInputs(env) {
       "`bundle` must be the bundle's path, such as dist/bundle.zip",
     );
   }
-  const wait = input(env, "wait-minutes");
-  if (!/^[1-9]\d?$/.test(wait)) {
-    throw new Error(
-      "`wait-minutes` must be a whole number of minutes, from 1 to 99",
-    );
-  }
-  return {
-    domain,
-    api,
-    bundle,
-    waitMs: Number(wait) * 60_000,
-  };
+  return { domain, api, bundle };
 }
 
 /**
  * @param {Env} env
- * @param {(typeof INPUTS)[number]} name
+ * @param {(typeof INPUTS)[number] | (typeof PLAN_INPUTS)[number]} name
  * @returns {string}
  */
 function input(env, name) {

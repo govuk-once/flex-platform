@@ -1,3 +1,5 @@
+import type { FindLiveVersion } from "@repo/shared-common/release-table";
+
 import type { ClaimVersion, FindArtefact } from "./artefacts.ts";
 import type { Authorise, Publishes } from "./authorise.ts";
 import type {
@@ -22,6 +24,7 @@ export interface CiOptions {
   readonly queueRelease: QueueRelease;
   readonly findRelease: FindRelease;
   readonly findScan: FindScan;
+  readonly findLiveVersion: FindLiveVersion;
   readonly testing: TestingLookup;
   readonly createTestUsers: CreateTestUsers;
   /** The time now, in milliseconds. */

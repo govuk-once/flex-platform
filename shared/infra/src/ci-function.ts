@@ -70,7 +70,8 @@ export interface CiFunctionProps {
  * a signature carries no more than the signer's own permission. It may never read a bundle, only
  * the tags of one, which hold what GuardDuty's scan found. It may record each version a pipeline
  * uploads and read one back, look for a bundle by listing its key, to release only one that was
- * uploaded, put a release on the release worker's queue, and read how a release went. Where an
+ * uploaded, put a release on the release worker's queue, read how a release went, and find the
+ * newest release recorded released, to answer what a release would do. Where an
  * environment trusts test users, it may make them in the stage's test user pool.
  *
  * The URL admits CloudFront alone from outside the account (see `cloudFrontFunctionUrl`). The
@@ -155,8 +156,8 @@ export class CiFunction extends Construct {
           actions: ARTEFACT_RECORDER_ACTIONS,
           resources: [props.artefactTable.arn],
         }),
-        // To record each release, to record one the queue wouldn't take as refused, and to
-        // answer how one went.
+        // To record each release, to record one the queue wouldn't take as refused, to answer
+        // how one went, and to find the newest one released, for what a release would do.
         new PolicyStatement({
           actions: RELEASE_RECORDER_ACTIONS,
           resources: [props.releaseTable.arn],

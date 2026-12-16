@@ -3,31 +3,21 @@
 //
 // Running it again for the same version and code is no failure: each step finds its work done.
 
-import path from "node:path";
-
 import { readInputs } from "./inputs.js";
 import { releaseBundle } from "./release.js";
 import { waitForRelease } from "./status.js";
-import { jobEnvironment, jobTokens } from "./token.js";
+import {
+  builtBundle,
+  exitCode,
+  requirePinned,
+  stepTokens,
+  writeOutput,
+} from "./step.js";
+import { jobEnvironment } from "./token.js";
 import { uploadBundle } from "./upload.js";
-import { bundleVersion } from "./version.js";
 
 /** @import { Options } from "./api.js" */
-/** @import { Env } from "./inputs.js" */
-
-/**
- * What the action reaches outside itself through, which a test replaces.
- *
- * @typedef {object} Io
- * @property {Env} env
- * @property {(file: string) => Buffer} readFile Throws when there is no such file.
- * @property {(file: string, text: string) => void} appendFile
- * @property {(line: string) => void} print Writes a line to the step's output, which the runner
- *   reads for commands.
- * @property {typeof fetch} [fetch]
- * @property {() => number} [now]
- * @property {(ms: number) => Promise<void>} [sleep]
- */
+/** @import { Io } from "./step.js" */
 
 /** The outputs `action.yml` declares, which a test holds it to. */
 export const OUTPUTS = /** @type {const} */ ([
@@ -40,30 +30,14 @@ export const OUTPUTS = /** @type {const} */ ([
 
 const ASK_EVERY_MS = 5000;
 
-// Beside the bundle, where `flex build` writes the version it built.
-const VERSION_FILE = "version";
-
-// A commit, in full. A branch or a tag can be moved to other code, and a job that runs this
-// action can release the domain.
-const COMMIT = /^[0-9a-f]{40}$/;
-
 /**
  * Runs the action, and answers the step's exit code.
  *
  * @param {Io} io
  * @returns {Promise<number>}
  */
-export async function run(io) {
-  try {
-    await release(io);
-    return 0;
-  } catch (error) {
-    // The message alone, never the rest of the error.
-    const message =
-      error instanceof Error ? error.message : "The release failed";
-    io.print(`::error::${escaped(message)}`);
-    return 1;
-  }
+export function run(io) {
+  return exitCode(io, release, "The release failed");
 }
 
 /**
@@ -72,39 +46,14 @@ export async function run(io) {
  */
 async function release(io) {
   const { env } = io;
-  if (!COMMIT.test(env.GITHUB_ACTION_REF ?? "")) {
-    throw new Error(
-      "Pin this action to a commit, as `uses: govuk-once/flex-platform/domains/release-action@<the commit's full SHA>`. It doesn't run from a branch or a tag",
-    );
-  }
+  // A job that runs this action can release the domain.
+  requirePinned(env, "domains/release-action");
   const inputs = readInputs(env);
-  const workspace = env.GITHUB_WORKSPACE ?? ".";
-  const bundlePath = path.resolve(workspace, inputs.bundle);
-  const bundle = read(
-    io,
-    bundlePath,
-    "The workspace has no bundle at the path `bundle` names. Build it before this step, with `flex build`",
-  );
-  const version = bundleVersion(
-    read(
-      io,
-      path.join(path.dirname(bundlePath), VERSION_FILE),
-      "The bundle has no `version` file beside it. Build both before this step, with `flex build`",
-    ).toString("utf8"),
-  );
+  const { bundle, version } = builtBundle(io, inputs.bundle);
 
   const network = io.fetch !== undefined && { fetch: io.fetch };
   const clock = io.now !== undefined && { now: io.now };
-  const token = jobTokens({
-    api: inputs.api,
-    tokenRequestUrl: variable(env, "ACTIONS_ID_TOKEN_REQUEST_URL"),
-    tokenRequestToken: variable(env, "ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
-    secret: (value) => {
-      io.print(`::add-mask::${escaped(value)}`);
-    },
-    ...network,
-    ...clock,
-  });
+  const token = stepTokens(io, inputs.api);
   const { api, domain } = inputs;
   const environment = await jobEnvironment(token);
   /** @type {Options} */
@@ -168,55 +117,10 @@ async function release(io) {
 
 /**
  * @param {Io} io
- * @param {string} file
- * @param {string} missing What to say when the file can't be read.
- * @returns {Buffer}
- */
-function read(io, file, missing) {
-  try {
-    return io.readFile(file);
-  } catch {
-    throw new Error(missing);
-  }
-}
-
-/**
- * @param {Env} env
- * @param {string} name
- * @returns {string}
- */
-function variable(env, name) {
-  const value = env[name];
-  if (value === undefined || value === "") {
-    throw new Error(
-      "The job can't ask GitHub for its token. Give the job the permission `id-token: write`",
-    );
-  }
-  return value;
-}
-
-// Every value written is a version, a hash, an ID or a short code, each held to its form before
-// it gets here, so none can hold a line break and start an output of its own.
-/**
- * @param {Io} io
  * @param {(typeof OUTPUTS)[number]} name
  * @param {string} value
  * @returns {void}
  */
 function output(io, name, value) {
-  if (io.env.GITHUB_OUTPUT !== undefined) {
-    io.appendFile(io.env.GITHUB_OUTPUT, `${name}=${value}\n`);
-  }
-}
-
-// How the runner takes a command's value, so that no value ends the command's line.
-/**
- * @param {string} value
- * @returns {string}
- */
-function escaped(value) {
-  return value
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
+  writeOutput(io, name, value);
 }

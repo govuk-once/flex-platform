@@ -1,0 +1,41 @@
+name: Plan a Flex domain's release
+description: >-
+  Asks the Flex platform what releasing a domain's bundle as its version would do, and releases
+  nothing.
+
+inputs:
+  domain:
+    description: The domain to ask about, as the platform's config names it.
+    required: true
+  environment:
+    description: >-
+      The platform's environment to ask about, such as `development`. The job needs no GitHub
+      environment.
+    required: true
+  api:
+    description: >-
+      The pipeline API's address, which is also the audience of the job's token. The default is
+      platform-prod's.
+    default: https://production.flex-shared.once.service.gov.uk/ci
+  bundle:
+    description: >-
+      The bundle to ask about, from the workspace. The default is where `flex build` writes it.
+      The version asked about is the one in the `version` file beside it, which `flex build`
+      writes too.
+    default: dist/bundle.zip
+
+outputs:
+  outcome:
+    description: >-
+      What a release would do: `release`, `live` when the version is already live, `held` when
+      the version already names another bundle, or `superseded` when a later version is live.
+  version:
+    description: The version asked about.
+  sha256:
+    description: The bundle's SHA-256, in lowercase hex.
+  live-version:
+    description: The version that is live in the environment. Not set when the platform records none.
+
+runs:
+  using: node24
+  main: ../src/plan-main.js

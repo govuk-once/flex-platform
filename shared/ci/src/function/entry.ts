@@ -2,7 +2,10 @@
 // config.
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { credentialsFromEnvironment } from "@repo/lambda-function";
-import { createReleaseTable } from "@repo/shared-common/release-table";
+import {
+  createLiveVersionFinder,
+  createReleaseTable,
+} from "@repo/shared-common/release-table";
 
 import { createArtefactFinder, createVersionClaim } from "./artefacts.ts";
 import { createAuthoriser, createPublishCheck } from "./authorise.ts";
@@ -19,10 +22,8 @@ import type { CiConfig } from "./types.ts";
 
 declare const CI_CONFIG: CiConfig;
 
-const releases = createReleaseTable(
-  new DynamoDBClient({ region: CI_CONFIG.uploads.region }),
-  CI_CONFIG.releases.table,
-);
+const dynamo = new DynamoDBClient({ region: CI_CONFIG.uploads.region });
+const releases = createReleaseTable(dynamo, CI_CONFIG.releases.table);
 
 export const handler = createCiHandler({
   verifyToken: createTokenVerifier(CI_CONFIG),
@@ -47,6 +48,7 @@ export const handler = createCiHandler({
   }),
   findRelease: (key) => releases.get(key),
   findScan: createScanFinder(CI_CONFIG.uploads),
+  findLiveVersion: createLiveVersionFinder(dynamo, CI_CONFIG.releases.table),
   testing: createTestingLookup(CI_CONFIG),
   // The stage's test user pool is in the shared account's region, as the function is.
   createTestUsers: createTestUserMaker({ region: CI_CONFIG.uploads.region }),

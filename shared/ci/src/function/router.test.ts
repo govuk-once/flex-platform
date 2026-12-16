@@ -7,7 +7,7 @@ const handle: RouteDefinition["handle"] = () =>
   Promise.reject(new Error("unused"));
 
 function route(method: string, path: string): RouteDefinition {
-  return { method, path, handle };
+  return { method, path, job: "in-environment", handle };
 }
 
 const router = createRouter(ROUTES);
@@ -16,6 +16,7 @@ describe("createRouter", () => {
   it.each([
     ["uploads", 0],
     ["releases", 1],
+    ["plans", 4],
   ])(
     "finds the %s route, with the environment and the domain its path names",
     (last, index) => {
@@ -54,6 +55,16 @@ describe("createRouter", () => {
         ]),
       },
     });
+  });
+
+  // Any job of the domain's repository reaches such a route, a pull request's among them. So a
+  // route added to this list is one that changes nothing.
+  it("answers a job outside the path's GitHub environment only for a plan", () => {
+    expect(
+      ROUTES.filter(({ job }) => job !== "in-environment").map(
+        ({ method, path }) => `${method} ${path}`,
+      ),
+    ).toEqual(["POST /ci/environments/{environment}/domains/{domain}/plans"]);
   });
 
   it.each([

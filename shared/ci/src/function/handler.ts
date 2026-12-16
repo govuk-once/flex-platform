@@ -122,18 +122,18 @@ export function createCiHandler(
   };
 }
 
-// Whether the pipeline may act on the path's environment and domain. The router holds every
-// route's path to naming both, so each is there.
+// Whether the pipeline may act on the path's environment and domain, as a job the route answers.
+// The router holds every route's path to naming both, so each is there.
 function authorisedTarget(
   options: CiOptions,
   pipeline: Pipeline,
-  { params }: MatchedRoute,
+  { route, params }: MatchedRoute,
 ) {
   const target = {
     environment: heldValue(params, "environment"),
     domain: heldValue(params, "domain"),
   };
-  const refusal = options.authorise(pipeline, target);
+  const refusal = options.authorise(pipeline, target, route.job);
   return refusal === undefined ? target : { refusal };
 }
 

@@ -94,17 +94,19 @@ request, in order, it:
 2. **Finds the route.** It answers a path that matches no route with a 404. It answers a route's
    path with a method the route doesn't take with a 405, and an `Allow` header naming the methods
    it does take. Both come after the token, so a caller without one learns nothing of the routes.
-   There are four:
+   There are five:
    - `POST /ci/environments/<environment>/domains/<domain>/uploads`
    - `POST /ci/environments/<environment>/domains/<domain>/releases`
    - `GET /ci/environments/<environment>/domains/<domain>/releases/<release ID>`
    - `POST /ci/environments/<environment>/domains/<domain>/test-users`
+   - `POST /ci/environments/<environment>/domains/<domain>/plans`
 
-   Each route is a method, a path and its handler, in `shared/ci/src/function/routes/`. Every
-   route's path names an environment and a domain, and the router refuses to start with one that
-   doesn't.
-3. **Decides whether this pipeline may act on that domain there.** The decision is the same for
-   every route, so no route can leave it out. A caller of another kind gets a function of its own.
+   Each route is a method, a path, the jobs it answers and its handler, in
+   `shared/ci/src/function/routes/`. Every route's path names an environment and a domain, and the
+   router refuses to start with one that doesn't.
+3. **Decides whether this pipeline may act on that domain there.** The decision is made before any
+   route's handler runs, so no route can leave it out. A caller of another kind gets a function of
+   its own.
    Anyone with a GitHub repository can have GitHub sign a token for the API's address. So a
    verified token says only which repository's pipeline is calling. The pipeline is allowed if:
    - the stage has the environment, and the environment hosts the domain;
@@ -117,13 +119,18 @@ request, in order, it:
      passed. So a domain's repository has a GitHub environment named for each of the platform's
      environments it releases to. It decides there which jobs may reach each one.
 
+   A plan is the one route that leaves the last check out. It answers any job of the domain's
+   repository, such as a pull request's, because it [changes nothing](#what-a-plan-reads). Each
+   route says which jobs it answers, none answers them all unless it says so, and a test lists the
+   routes that do.
+
    Nothing is decided by the token's `sub`, whose format a repository's admin can change. The API
    answers a refusal with a 403, the same whatever the reason. So a pipeline learns nothing of which
    environments and domains exist, or which repository a domain belongs to.
-4. **Checks the environment publishes,** for an upload or a release. New code enters a stage only
-   where an environment's `release` is `"publish"`. Anywhere else, the API answers with a 409,
-   `This environment takes no uploads` or `This environment takes no releases`. The pipeline is
-   allowed, so the API tells it why. For test users, it checks instead that the environment
+4. **Checks the environment publishes,** for an upload, a release or a plan. New code enters a
+   stage only where an environment's `release` is `"publish"`. Anywhere else, the API answers with
+   a 409, `This environment takes no uploads` or `This environment takes no releases`. A plan gets
+   the answer a release would. The pipeline is allowed, so the API tells it why. For test users, it checks instead that the environment
    trusts them, and answers a 409, `This environment has no test users`, where it doesn't.
 5. **Reads the body.** It reads the body only now, for a pipeline that is allowed. Each body holds
    nothing else, and the API answers anything else with a 400.
@@ -132,12 +139,15 @@ request, in order, it:
      It holds a [version](/flex-platform/domains/releasing/#versions), and a size from 1 byte to 250 MB, the most Lambda unzips a
      function's code to.
    - For a release, the body is `{ "version": "<major.minor.patch>" }`.
+   - For a plan, the body is
+     `{ "version": "<major.minor.patch>", "sha256": "<64 lowercase hex digits>" }`.
    - For test users, the body is `{ "count": <1 to 5> }`.
 6. **Acts on the request.** For an upload, it claims the version, signs the upload, and answers 200
    with [where to send the bundle](/flex-platform/domains/releasing/#uploading-a-bundle). For a release, it queues the release of a
    bundle that was uploaded, and answers 202. See [releasing a bundle](/flex-platform/domains/releasing/#releasing-a-bundle). For a
    `GET` of a release, it answers with [how the release went](/flex-platform/domains/releasing/#how-a-release-went). For test users, it makes
-   them and answers 201. See [test users](#test-users).
+   them and answers 201. See [test users](#test-users). For a plan, it answers 200 with
+   [what a release would do](/flex-platform/domains/releasing/#asking-what-a-release-would-do).
 
 `buildCiFunction` bakes these into the function when the stage is synthesized:
 
@@ -165,10 +175,32 @@ run, and the commit the job runs for. Each route adds more:
 - A release's status adds the release's ID, once it has a release ID's form, and where the table
   has the release.
 - A request for test users adds how many were made.
+- A plan's line adds the version, the bundle's key, the outcome, and the live version when the
+  release table records one.
 
 The function never logs the token, the address it signed an upload for, or a test user's name or
 token. It never logs anything a
 repository's admin can write, such as the repository's name or an environment's.
+
+### What a plan reads
+
+A plan answers [what a release would do](/flex-platform/domains/releasing/#asking-what-a-release-would-do)
+from two reads, and writes nothing:
+
+- the version, from the [artefacts table](#the-artefacts-table), for the bundle it names;
+- the newest release recorded `released` for the domain in the environment, from the
+  [release table](#the-release-table). Its version is the live version.
+
+The API can't read `live`: only the release worker assumes a domain's deploy role. The newest
+release recorded `released` is the one that last set `live`, because the worker
+[refuses a release](#the-order-of-releases) asked for before the one on `live`. A release recorded
+before releases had versions isn't read, so where the table holds only those there is no live
+version.
+
+Lambda says what is live, and the table follows it. So from when a release moves `live` until the
+worker records it, a plan still answers with the version before. A plan decides nothing. The
+upload still refuses a version that names another bundle, and the worker still refuses a release
+`live` is ahead of, each as a release happens.
 
 ### Test users
 
@@ -385,7 +417,8 @@ worker releases what the table records under that key. Three rules hold this tog
 
 - **Only the API records a release, and nothing changes what it asked for.** The table's
   [policy](/flex-platform/infrastructure/building-blocks/#a-tables-policy) denies:
-  - the API's role, `shared-ci`, everything but getting, putting and updating an item;
+  - the API's role, `shared-ci`, everything but getting, putting and updating an item, and
+    querying a domain's releases in an environment, which is [what a plan reads](#what-a-plan-reads);
   - the workers' roles, `shared-release-worker` and `shared-release-dead-letter-worker`, everything
     but getting and updating an item;
   - anyone else everything but managing the table.
