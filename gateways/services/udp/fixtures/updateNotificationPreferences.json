@@ -9,5 +9,43 @@
         }
       }
     }
-  }
+  },
+  "cases": [
+    {
+      "when": {
+        "payload": {
+          "data": {
+            "consentStatus": "denied"
+          }
+        }
+      },
+      "outcome": "ok",
+      "data": {
+        "data": {
+          "consentStatus": "denied",
+          "pushId": {
+            "$caller": "pushId"
+          }
+        }
+      }
+    },
+    {
+      "when": {
+        "payload": {
+          "data": {
+            "consentStatus": "unknown"
+          }
+        }
+      },
+      "outcome": "ok",
+      "data": {
+        "data": {
+          "consentStatus": "unknown",
+          "pushId": {
+            "$caller": "pushId"
+          }
+        }
+      }
+    }
+  ]
 }
