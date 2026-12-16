@@ -1,3 +1,4 @@
+export { choosableAnswers } from "./answers.ts";
 export { answerAs, CALLER_REFERENCE } from "./caller.ts";
 export { createMockExecutor, matches } from "./executor.ts";
 export type {

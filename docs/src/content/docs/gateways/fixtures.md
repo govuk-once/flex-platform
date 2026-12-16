@@ -6,7 +6,8 @@ description: What a gateway's mock is, the fixtures it answers from, and how to 
 Every gateway has a mock beside it. The mock is the gateway's own runtime with a different
 executor. Instead of calling the upstream, it answers each call from the gateway's fixtures. A
 caller meets the same envelope, the same validation and the same codes from the mock as from the
-gateway, but never a timeout, a rate limit or an upstream that is down, unless a fixture says so.
+gateway, but never a timeout, a rate limit or an upstream that is down, unless a fixture says so or
+the caller [chose it](#choosing-an-answer).
 
 Codegen builds the mock's bundle in `.gen/mock/`. Where an environment has test users, the
 gateway's stack deploys it as
@@ -27,7 +28,8 @@ gateway runs. Only the execution step is different:
 - It sets the fields of the [secure bindings](/flex-platform/gateways/configuration/#secure-bindings)
   from the caller token, so an input that already carries one is `INVALID_INPUT`.
 - In place of the driver, `createMockExecutor` from `@repo/gateway-mock` answers from the
-  operation's fixture. It reads no secret and calls no upstream.
+  operation's fixture, or as the caller [chose](#choosing-an-answer). It reads no secret and calls
+  no upstream.
 - The runtime validates the answer against the outcome's schema, and validates any `meta`, as it
   does a driver's.
 - It writes the gateway's [log lines](/flex-platform/gateways/logging/), with the same fields, so it
@@ -108,6 +110,8 @@ for it, such as `fixtures/getIdentity.json`:
 
 - `default` is the answer when no case matches. Every fixture has one.
 - `cases` is optional. The mock tries the cases in order and answers with the first that matches.
+- `answers` is optional. It holds answers by name, for a test to [choose](#choosing-an-answer). No
+  input reaches one.
 - An answer is either an `outcome` with its `data`, or an `error`. Write `data` out even for an
   outcome that holds nothing, such as `"data": null`, so the file says what the mock answers.
 - `error` is a code the execution step raises: `NOT_FOUND`, `RATE_LIMITED`,
@@ -127,7 +131,46 @@ the same place. `null` matches only a field that holds `null`, never a missing o
 
 A field bound to the caller token, such as UDP's `requestingServiceUserId`, always holds the
 caller's own value. So a case that matches on one is reached only by a caller whose token holds
-that value. Match on a field the caller chooses where you can.
+that value. Match on a field the caller chooses where you can. Where there is none, a test
+[chooses the answer](#choosing-an-answer) instead.
+
+### Choosing an answer
+
+A test user can choose what an operation answers, whatever its input. For each operation, the choice
+is one of:
+
+- **An error code,** any that a fixture's `error` may give. The fixture needs nothing for it, so a
+  test can meet every failure of every operation.
+- **The name of an answer** in the operation's `answers`, for one that holds data:
+
+```json title="fixtures/getNotificationPreferences.json"
+{
+  "default": {
+    "outcome": "ok",
+    "data": {
+      "data": { "consentStatus": "accepted", "pushId": { "$caller": "pushId" } }
+    }
+  },
+  "answers": {
+    "mock-no-push-id": {
+      "outcome": "ok",
+      "data": { "data": { "consentStatus": "accepted" } }
+    }
+  }
+}
+```
+
+A name is `mock-` and then lowercase words joined with hyphens. Name an answer for what the upstream
+says, not for the domain's use of it, because every domain tests against the same fixtures.
+
+A chosen answer comes before every case and the default. An operation with no choice answers as it
+always does. The mock still takes each step before the answer, so an input the gateway would refuse
+is refused.
+
+The choice reaches the mock in the caller token, as
+[`mockAnswers`](/flex-platform/frontdoor/lambda-edge/#choosing-answers). The mock answers
+`UNAUTHENTICATED` to every call whose token chooses an operation or an answer it doesn't have. It
+doesn't fall back to the default, so a test never passes on an answer it didn't choose.
 
 ### Answering as the caller
 
@@ -163,7 +206,7 @@ pnpm --filter @repo/gateway-service-example fixtures --operation getTopics  # th
   field the schema declares, optional ones included, so you delete what you don't want rather than
   find what is missing.
 - It never writes over a fixture unless you name its operation with `--operation`. That replaces
-  the fixture's `default` and keeps its `cases`.
+  the fixture's `default` and keeps its `cases` and `answers`.
 - The same schemas always generate the same data, so a run on unchanged schemas changes no file.
 - It fails if data it wrote doesn't pass its outcome's schema, which can happen with a schema such
   as one with overlapping `oneOf` branches. It writes the data anyway, for you to fix.
@@ -192,6 +235,7 @@ Codegen checks the fixtures against the latest schemas after its
 - Every `error` is one of the codes above.
 - Every `meta` name is one the gateway declares, and its value passes its validator.
 - Every field `when` names is one the input declares, so no case is one that no input can reach.
+- Every name in `answers` has the form above, and its answer passes the same checks as any other.
 
 The outcome schemas are loose. Deriving
 [opens their objects and drops their bounds](/flex-platform/drivers/openapi-rest/deriving-schemas/#inputs-and-outcomes-are-converted-differently),

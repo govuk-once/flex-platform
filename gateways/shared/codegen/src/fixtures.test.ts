@@ -196,6 +196,42 @@ describe("fixtureProblems", () => {
     ]);
   });
 
+  it("holds each named answer to what a default is held to", () => {
+    expect(
+      problems({
+        default: { outcome: "no_content", data: null },
+        answers: {
+          "mock-named": { outcome: "ok", data: { id: { $caller: "pushId" } } },
+          "mock-failing": { error: "UPSTREAM_ERROR" },
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      problems({
+        default: { outcome: "no_content", data: null },
+        answers: {
+          "mock-a": { outcome: "ok", data: {} },
+          "mock-b": { error: "INTERNAL" },
+          "mock-c": { when: { id: "a" }, error: "NOT_FOUND" },
+          "mock-d": null,
+          NOT_FOUND: { error: "NOT_FOUND" },
+        },
+      }),
+    ).toEqual([
+      "answers.mock-a.data is not what outcome \"ok\" may hold: / must have required property 'id'",
+      "answers.mock-b.error is not a code the execution step raises: NOT_FOUND, RATE_LIMITED, UPSTREAM_CONTRACT_VIOLATION, UPSTREAM_ERROR, UPSTREAM_REJECTED, UPSTREAM_TIMEOUT, UPSTREAM_UNAVAILABLE",
+      'answers.mock-c has "when", which it cannot',
+      "answers.mock-d is not an object",
+      'answers has "NOT_FOUND", which is not an answer\'s name: "mock-" and then lowercase words joined with hyphens',
+    ]);
+    expect(
+      problems({
+        default: { outcome: "no_content", data: null },
+        answers: ["mock-a"],
+      }),
+    ).toEqual(["answers is not an object"]);
+  });
+
   it("refuses a field a fixture does not have", () => {
     expect(
       problems({

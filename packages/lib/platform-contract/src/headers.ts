@@ -23,10 +23,16 @@ export const SEALED_VALUE_MAX_LENGTH = 4096;
 export const UNSEALED_HEADER = "x-flex-unsealed";
 
 /**
- * The header in which a test user lists the gateways whose mocks answer their request: the
- * gateways' ids, separated by commas.
+ * The header in which a test user lists the gateways whose mocks answer their request, and any
+ * answers they chose, as `mockGatewaysHeader` in `@repo/platform-contract/mock-answers` writes it.
  */
 export const MOCK_GATEWAYS_HEADER = "x-flex-mock-gateways";
+
+/**
+ * The longest choice of mocks the Frontdoor reads, in characters. It refuses a longer one, so the
+ * caller token that holds the choice stays within the length a gateway reads.
+ */
+export const MOCK_GATEWAYS_MAX_LENGTH = 1024;
 
 /**
  * The header a pipeline sends its token in to the pipeline API, as the token alone, with no

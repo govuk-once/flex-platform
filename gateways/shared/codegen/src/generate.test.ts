@@ -20,6 +20,7 @@ import { promisify } from "node:util";
 
 import type * as DynamoDB from "@aws-sdk/client-dynamodb";
 import type { EnvelopeResponse } from "@repo/gateway-core";
+import { FIXTURE_ERROR_CODES } from "@repo/gateway-mock";
 import { GatewayError } from "@repo/gateway-runtime";
 import { type OutputOptions, rolldown, type RolldownOptions } from "rolldown";
 import ts from "typescript";
@@ -918,6 +919,32 @@ describe("the generated gateway", () => {
       });
     });
 
+    it("answers as the caller token chooses, by a code or a named answer", async () => {
+      const choosing = (createUser: string) =>
+        call(
+          "createUser",
+          { payload: { email: "a@b.test" } },
+          {
+            mockGateways: ["fixture"],
+            mockAnswers: { fixture: { createUser } },
+          },
+        );
+
+      await expect(mock(choosing("mock-named"), context)).resolves.toEqual({
+        ok: true,
+        outcome: "created",
+        data: { id: "mock-named" },
+      });
+      await expect(mock(choosing("UPSTREAM_ERROR"), context)).resolves.toEqual({
+        ok: false,
+        error: { code: "UPSTREAM_ERROR" },
+      });
+      await expect(mock(choosing("mock-other"), context)).resolves.toEqual({
+        ok: false,
+        error: { code: "UNAUTHENTICATED" },
+      });
+    });
+
     it("refuses what the gateway refuses, before any fixture is read", async () => {
       await expect(
         mock(chosen("createUser", { payload: {} }), context),
@@ -1103,6 +1130,11 @@ export const ids: readonly ["fixture", "fixture"] = [
   createFixtureClient.gatewayId,
   createMockFixtureClient.gatewayId,
 ];
+// The mock's carries what a test may choose: a code, or a name its fixture holds.
+type Choosable = (typeof createMockFixtureClient.answers)["createUser"][number];
+export const choices: readonly Choosable[] = ["NOT_FOUND", "mock-named"];
+// @ts-expect-error the fixture names no such answer
+export const unnamed: Choosable = "mock-other";
 
 export async function created(email: string): Promise<string | undefined> {
   const response: CreateUserResponse = await fixture.createUser({
@@ -1282,6 +1314,7 @@ export const named = () => createFixtureClient({ functionName: "other" });
         const [chosen, other, unchosen] = JSON.parse(process.argv[1]);
         console.log(JSON.stringify([
           createMockFixtureClient.gatewayId,
+          createMockFixtureClient.answers,
           await called(chosen, "a@b.test"),
           await called(chosen, "taken@example.test"),
           // JSON leaves out the field, as it would going to the gateway.
@@ -1306,6 +1339,7 @@ export const named = () => createFixtureClient({ functionName: "other" });
 
       expect(JSON.parse(stdout)).toEqual([
         "fixture",
+        { createUser: [...FIXTURE_ERROR_CODES, "mock-named"] },
         {
           ok: true,
           outcome: "created",

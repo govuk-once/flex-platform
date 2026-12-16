@@ -15,6 +15,7 @@ import {
   type GatewayFixtures,
   type OperationFixture,
 } from "@repo/gateway-mock";
+import { isMockAnswerName } from "@repo/platform-contract/mock-answers";
 import { isRecord } from "@repo/utils/is-record";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
@@ -177,7 +178,11 @@ export function fixtureProblems(
   compiled: CompiledValidators,
 ): string[] {
   if (!isRecord(value)) return ["is not an object"];
-  const problems = unknownKeys(value, ["default", "cases"], "the fixture");
+  const problems = unknownKeys(
+    value,
+    ["default", "cases", "answers"],
+    "the fixture",
+  );
 
   if (Object.hasOwn(value, "default")) {
     answerProblems(operation, value.default, "default", compiled, problems);
@@ -188,19 +193,45 @@ export function fixtureProblems(
   if (Object.hasOwn(value, "cases")) {
     if (Array.isArray(value.cases)) {
       value.cases.forEach((candidate: unknown, index) => {
-        answerProblems(
-          operation,
-          candidate,
-          `cases[${index}]`,
-          compiled,
-          problems,
-        );
+        const where = `cases[${index}]`;
+        answerProblems(operation, candidate, where, compiled, problems, [
+          "when",
+        ]);
+        if (isRecord(candidate)) {
+          caseProblems(operation, candidate, where, compiled, problems);
+        }
       });
     } else {
       problems.push("cases is not a list");
     }
   }
+
+  if (Object.hasOwn(value, "answers")) {
+    namedProblems(operation, value.answers, compiled, problems);
+  }
   return problems;
+}
+
+// The answers a test chooses by name.
+function namedProblems(
+  operation: string,
+  answers: unknown,
+  compiled: CompiledValidators,
+  problems: string[],
+): void {
+  if (!isRecord(answers)) {
+    problems.push("answers is not an object");
+    return;
+  }
+  for (const [name, answer] of Object.entries(answers)) {
+    if (isMockAnswerName(name)) {
+      answerProblems(operation, answer, `answers.${name}`, compiled, problems);
+    } else {
+      problems.push(
+        `answers has ${JSON.stringify(name)}, which is not an answer's name: "mock-" and then lowercase words joined with hyphens`,
+      );
+    }
+  }
 }
 
 function unknownKeys(
@@ -213,24 +244,23 @@ function unknownKeys(
     .map((key) => `${where} has ${JSON.stringify(key)}, which it cannot`);
 }
 
-// An answer: an outcome with its data, or an error. A case is an answer with `when`.
+// An answer: an outcome with its data, or an error. `more` names what else it may hold here.
 function answerProblems(
   operation: string,
   answer: unknown,
   where: string,
   compiled: CompiledValidators,
   problems: string[],
+  more: readonly string[] = [],
 ): void {
-  const isCase = where !== "default";
   if (!isRecord(answer)) {
     problems.push(`${where} is not an object`);
     return;
   }
-  const { schemas } = compiled;
   problems.push(
     ...unknownKeys(
       answer,
-      ["outcome", "data", "error", "meta", ...(isCase ? ["when"] : [])],
+      ["outcome", "data", "error", "meta", ...more],
       where,
     ),
   );
@@ -248,22 +278,29 @@ function answerProblems(
   if (Object.hasOwn(answer, "meta")) {
     metaProblems(answer.meta, `${where}.meta`, compiled, problems);
   }
+}
 
-  if (isCase) {
-    const operationSchemas = schemas.operations[operation];
-    if (!Object.hasOwn(answer, "when")) {
-      problems.push(`${where} has no when, the inputs it answers`);
-    } else if (!isRecord(answer.when)) {
-      problems.push(`${where}.when is not an object`);
-    } else if (operationSchemas !== undefined) {
-      whenProblems(
-        answer.when,
-        operationSchemas.input,
-        `${where}.when`,
-        schemas,
-        problems,
-      );
-    }
+// What a case holds beside its answer: the inputs it is for.
+function caseProblems(
+  operation: string,
+  candidate: Readonly<Record<string, unknown>>,
+  where: string,
+  { schemas }: CompiledValidators,
+  problems: string[],
+): void {
+  const operationSchemas = schemas.operations[operation];
+  if (!Object.hasOwn(candidate, "when")) {
+    problems.push(`${where} has no when, the inputs it answers`);
+  } else if (!isRecord(candidate.when)) {
+    problems.push(`${where}.when is not an object`);
+  } else if (operationSchemas !== undefined) {
+    whenProblems(
+      candidate.when,
+      operationSchemas.input,
+      `${where}.when`,
+      schemas,
+      problems,
+    );
   }
 }
 

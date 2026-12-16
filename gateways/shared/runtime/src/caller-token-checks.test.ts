@@ -52,7 +52,32 @@ describe("readUnverifiedCaller", () => {
       tokenId: "request-1",
       domain: "domain-a",
       mockGateways: ["udp"],
+      mockAnswers: {},
     });
+  });
+
+  it("gives the answers a test user chose from a mock they chose", () => {
+    const mockAnswers = { udp: { getUser: "NOT_FOUND" } };
+
+    expect(
+      read(token({ mockGateways: ["uns", "udp"], mockAnswers })).mockAnswers,
+    ).toEqual(mockAnswers);
+  });
+
+  // None of these is a choice as the edge signs one.
+  it.each([
+    ["that isn't an object", "udp"],
+    ["that is a list", [{ getUser: "NOT_FOUND" }]],
+    ["with no gateway", {}],
+    ["from a gateway whose mock they didn't choose", { uns: { a: "A" } }],
+    ["with no answer for a gateway", { udp: {} }],
+    ["whose gateway holds no object", { udp: "NOT_FOUND" }],
+    ["with an answer that isn't a string", { udp: { getUser: 7 } }],
+    ["with an empty answer", { udp: { getUser: "" } }],
+  ])("refuses a choice of answers %s", (_case, mockAnswers) => {
+    expect(refusal(token({ mockGateways: ["udp"], mockAnswers })).message).toBe(
+      "Caller token refused: claim mockAnswers",
+    );
   });
 
   // What needs the edge's key: there is none in a domain's unit tests.

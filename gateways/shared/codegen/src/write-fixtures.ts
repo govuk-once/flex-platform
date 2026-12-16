@@ -26,7 +26,7 @@ import { loadVersions, SchemaStoreError } from "./schema-store.ts";
 // operation from the start. The data is generated from the latest schemas and is plainly
 // synthetic: the people who know the upstream edit it into what the upstream would say, and add
 // the cases. So this never runs during generation, and never writes over a fixture unless asked
-// to, by name, which replaces that fixture's default and keeps its cases.
+// to, by name, which replaces that fixture's default and keeps its cases and named answers.
 
 export interface WrittenFixture {
   readonly operation: string;
@@ -137,7 +137,7 @@ async function writeFixture(
     },
   });
 
-  // A fixture written before keeps everything but its default: its cases are a person's work.
+  // A fixture written before keeps everything but its default: the rest is a person's work.
   const before = hasFixture ? await readFixtureFile(dir, operation) : {};
   if (!isRecord(before)) {
     throw new ProblemsError(`Cannot write ${fixturePath(operation)}:`, [

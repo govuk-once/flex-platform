@@ -2,6 +2,8 @@
 // compact JWS. Each of the three takes the token's lifetime, its algorithm and the names of its
 // claims from here, so a change to any of them reaches all three or fails to compile.
 
+import type { MockAnswers } from "./mock-answers.ts";
+
 /** How long the edge signs a token for, in seconds. A gateway refuses one that claims longer. */
 export const CALLER_TOKEN_TTL_SECONDS = 60;
 
@@ -44,6 +46,8 @@ export interface CallerTokenPayload {
   readonly jti: string;
   /** The gateways whose mocks a test user chose, by id. Signed only with one in it. */
   readonly mockGateways?: readonly string[];
+  /** The answers they chose from those mocks. Signed only with one in it. */
+  readonly mockAnswers?: MockAnswers;
 }
 
 /** The name of a claim in the token's payload. */

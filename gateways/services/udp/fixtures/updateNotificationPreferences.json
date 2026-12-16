@@ -47,5 +47,18 @@
         }
       }
     }
-  ]
+  ],
+  "answers": {
+    "mock-unknown-consent": {
+      "outcome": "ok",
+      "data": {
+        "data": {
+          "consentStatus": "withdrawn",
+          "pushId": {
+            "$caller": "pushId"
+          }
+        }
+      }
+    }
+  }
 }

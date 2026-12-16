@@ -15,7 +15,9 @@ import {
   type CallerTokenHeader,
 } from "@repo/platform-contract/caller-token";
 import { isKeyId } from "@repo/platform-contract/key-id";
+import type { MockAnswers } from "@repo/platform-contract/mock-answers";
 import { isFrontdoorRequestId } from "@repo/utils/is-frontdoor-request-id";
+import { isRecord } from "@repo/utils/is-record";
 import { ownValue } from "@repo/utils/own-value";
 
 import { GatewayError } from "./errors.ts";
@@ -44,6 +46,11 @@ export interface VerifiedCaller {
    * Empty for every other caller. A gateway's mock answers only a caller who chose it.
    */
   readonly mockGateways: readonly string[];
+  /**
+   * The answers they chose from those mocks, by gateway and then by operation. Empty for every other
+   * caller. Only a gateway's mock reads it.
+   */
+  readonly mockAnswers: MockAnswers;
 }
 
 export type VerifyCallerToken = (
@@ -167,11 +174,14 @@ export function readCaller(payload: Record<string, unknown>): VerifiedCaller {
     claims[claim] = value;
   }
 
+  const mockGateways = readMockGateways(payload);
+
   return {
     claims: claims as SecureClaims,
     tokenId,
     domain,
-    mockGateways: readMockGateways(payload),
+    mockGateways,
+    mockAnswers: readMockAnswers(payload, mockGateways),
   };
 }
 
@@ -188,6 +198,35 @@ function readMockGateways(payload: Record<string, unknown>): readonly string[] {
     throw invalid("claim mockGateways");
   }
   return value as string[];
+}
+
+// Absent for every caller but a test user who chose answers. The edge signs it only with an answer
+// in it, each from a gateway whose mock they chose, so anything else wasn't signed as the edge signs.
+function readMockAnswers(
+  payload: Record<string, unknown>,
+  mockGateways: readonly string[],
+): MockAnswers {
+  const value = claimOf(payload, "mockAnswers");
+  if (value === undefined) return {};
+  const held = isRecord(value) ? Object.entries(value) : [];
+  if (
+    held.length === 0 ||
+    !held.every(
+      ([id, answers]) => mockGateways.includes(id) && isChoice(answers),
+    )
+  ) {
+    throw invalid("claim mockAnswers");
+  }
+  return value as MockAnswers;
+}
+
+// An answer for at least one operation.
+function isChoice(value: unknown): boolean {
+  const answers = isRecord(value) ? Object.values(value) : [];
+  return (
+    answers.length > 0 &&
+    answers.every((answer) => typeof answer === "string" && answer.length > 0)
+  );
 }
 
 /**

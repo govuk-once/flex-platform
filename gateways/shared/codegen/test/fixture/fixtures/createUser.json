@@ -15,5 +15,8 @@
       "outcome": "created",
       "data": { "id": "mock-alice" }
     }
-  ]
+  ],
+  "answers": {
+    "mock-named": { "outcome": "created", "data": { "id": "mock-named" } }
+  }
 }

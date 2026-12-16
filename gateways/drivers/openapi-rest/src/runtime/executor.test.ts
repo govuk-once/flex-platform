@@ -1350,6 +1350,7 @@ describe("through the runtime handler", () => {
           tokenId: "request-id",
           domain: "domain-a",
           mockGateways: [],
+          mockAnswers: {},
         }),
       logger: createLogger(config.id, "development"),
     });

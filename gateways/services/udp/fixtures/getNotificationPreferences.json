@@ -9,5 +9,15 @@
         }
       }
     }
+  },
+  "answers": {
+    "mock-no-push-id": {
+      "outcome": "ok",
+      "data": {
+        "data": {
+          "consentStatus": "accepted"
+        }
+      }
+    }
   }
 }

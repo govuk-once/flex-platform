@@ -1,4 +1,4 @@
-import type { ErrorCode, MetaValue } from "@repo/gateway-core";
+import type { MetaValue } from "@repo/gateway-core";
 
 // A gateway's fixtures: what its mock answers each operation with, in place of the upstream.
 // Codegen reads them from the gateway's `fixtures/` directory, one file for each operation, and
@@ -10,6 +10,10 @@ import type { ErrorCode, MetaValue } from "@repo/gateway-core";
  * before it produce their own codes from the request, in the mock as in the gateway, so a fixture
  * cannot name `INVALID_INPUT`, `OPERATION_NOT_FOUND`, `UNAUTHENTICATED` or a secure code.
  * `INTERNAL` is a bug, not an answer.
+ *
+ * Written without `satisfies`, so its declaration can be written from this module alone, as a
+ * gateway's client package bundles it. The executor, which raises them, fails to compile for one
+ * that is no error code.
  */
 export const FIXTURE_ERROR_CODES = [
   "NOT_FOUND",
@@ -19,7 +23,7 @@ export const FIXTURE_ERROR_CODES = [
   "UPSTREAM_REJECTED",
   "UPSTREAM_TIMEOUT",
   "UPSTREAM_UNAVAILABLE",
-] as const satisfies readonly ErrorCode[];
+] as const;
 
 export type FixtureErrorCode = (typeof FIXTURE_ERROR_CODES)[number];
 
@@ -53,10 +57,14 @@ export type FixtureCase = FixtureAnswer & {
   readonly when: Readonly<Record<string, unknown>>;
 };
 
-/** One operation's file: its cases, tried in order, and the answer when none matches. */
+/**
+ * One operation's file: its cases, tried in order, and the answer when none matches. `answers` are
+ * the ones no input reaches, by name, for a test to choose.
+ */
 export interface OperationFixture {
   readonly default: FixtureAnswer;
   readonly cases?: readonly FixtureCase[];
+  readonly answers?: Readonly<Record<string, FixtureAnswer>>;
 }
 
 /** Every operation's fixture, by the operation's name. */

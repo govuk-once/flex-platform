@@ -3,6 +3,7 @@ import { generateKeyPairSync, type KeyObject, verify } from "node:crypto";
 import { type DynamoDBClient, ScanCommand } from "@aws-sdk/client-dynamodb";
 import { DecryptCommand, type KMSClient } from "@aws-sdk/client-kms";
 import { privateKeyItem } from "@repo/key-tables/private-keys-table";
+import type { MockAnswers } from "@repo/platform-contract/mock-answers";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import {
@@ -374,6 +375,30 @@ describe("createCallerTokenSigner", () => {
       mockGateways: ["udp", "dvla"],
     });
     expect(await payload([])).not.toHaveProperty("mockGateways");
+  });
+
+  it("signs the answers a test user chose, and adds the claim only when there is one", async () => {
+    const sign = createCallerTokenSigner({
+      loadKey,
+      derivePushId: () => Promise.resolve("push-id"),
+      audience: "flex:sandbox:gateways",
+      now: () => NOW,
+    });
+    const payload = async (mockAnswers: MockAnswers) => {
+      const token = await sign({
+        pairwiseId: "pairwise-id",
+        domain: "domain-a",
+        jti: "request-id",
+        mockGateways: ["udp"],
+        mockAnswers,
+      });
+      return decode(token.split(".")[1] ?? "");
+    };
+
+    expect(await payload({ udp: { getUser: "NOT_FOUND" } })).toMatchObject({
+      mockAnswers: { udp: { getUser: "NOT_FOUND" } },
+    });
+    expect(await payload({})).not.toHaveProperty("mockAnswers");
   });
 
   it("signs nothing without the caller's push ID", async () => {

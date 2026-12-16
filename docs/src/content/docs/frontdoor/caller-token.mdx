@@ -26,6 +26,7 @@ The token is a compact JWS, signed with EdDSA over Ed25519:
 | `iat`, `exp` | When it was signed, and a minute later |
 | `jti` | CloudFront's ID for the request, so the domain's lines and each gateway call trace to the request that made them |
 | `mockGateways` | Only for a test user who [chose mock gateways](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways): the gateways' ids. Absent for anyone else |
+| `mockAnswers` | Only for a test user who [chose answers](/flex-platform/frontdoor/lambda-edge/#choosing-answers) from those mocks: for each gateway's id, the answer to each operation chosen. Absent for anyone else |
 
 Apart from the domain it was routed to, the token holds nothing of the request itself: not its
 method, path or host. The gateway never sees the request, only what the domain sends it. Within its
@@ -125,7 +126,9 @@ a value from the token:
 - `domain` is a name of the form the Frontdoor's config gives a domain;
 - each claim, `pairwiseId`, `service` and `pushId`, is a string that isn't empty. Only the
   token's own properties are read;
-- `mockGateways`, if the token has it, is a list of at least one string that isn't empty.
+- `mockGateways`, if the token has it, is a list of at least one string that isn't empty;
+- `mockAnswers`, if the token has it, holds at least one gateway, each of them in `mockGateways` and
+  each with at least one operation, whose answer is a string that isn't empty.
 
 A token that passes is then held to its [choice of mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways).
 A gateway's mock refuses a token whose `mockGateways` doesn't name the gateway, so a real user is

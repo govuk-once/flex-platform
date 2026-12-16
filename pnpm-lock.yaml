@@ -856,6 +856,9 @@ importers:
       '@repo/gateway-schema':
         specifier: workspace:*
         version: link:../schema
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../../packages/lib/platform-contract
       '@repo/rolldown-config':
         specifier: workspace:*
         version: link:../../../packages/config/rolldown-config
