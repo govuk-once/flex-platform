@@ -187,9 +187,11 @@ describe("a sealed value", () => {
     ["a changed IV", (sealed) => withPart(sealed, 2, flipped)],
     ["a changed ciphertext", (sealed) => withPart(sealed, 3, flipped)],
     ["a changed tag", (sealed) => withPart(sealed, 4, flipped)],
+    // Its last byte, not its first: a first byte of zero can go without changing the number RSA
+    // decrypts, and the library then unseals the value.
     [
       "an encrypted key a byte short",
-      (sealed) => withPart(sealed, 1, (part) => part.subarray(1)),
+      (sealed) => withPart(sealed, 1, (part) => part.subarray(0, -1)),
     ],
     [
       "an encrypted key a byte long",
