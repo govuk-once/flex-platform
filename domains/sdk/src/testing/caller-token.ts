@@ -13,6 +13,7 @@ import {
   type CallerTokenPayload,
 } from "@repo/platform-contract/caller-token";
 import { keyIdFor } from "@repo/platform-contract/key-id";
+import type { MockAnswers } from "@repo/platform-contract/mock-answers";
 
 // Ed25519's, which the gateway checks the length of.
 const SIGNATURE = Buffer.alloc(64).toString("base64url");
@@ -27,10 +28,12 @@ export interface TokenCaller {
   readonly domain: string;
   /** The ids of the gateways whose mocks answer them. */
   readonly mockGateways: readonly string[];
+  /** The answers the test chose from those mocks. */
+  readonly mockAnswers: MockAnswers;
 }
 
 export function testCallerToken(
-  { name, domain, mockGateways }: TokenCaller,
+  { name, domain, mockGateways, mockAnswers }: TokenCaller,
   now = Date.now(),
 ): string {
   const iat = Math.floor(now / 1000);
@@ -51,8 +54,9 @@ export function testCallerToken(
     exp: iat + CALLER_TOKEN_TTL_SECONDS,
     jti: randomUUID(),
     domain,
-    // The edge signs the claim only with a gateway in it.
+    // The edge signs each of these only with something in it.
     ...(mockGateways.length > 0 ? { mockGateways } : {}),
+    ...(Object.keys(mockAnswers).length > 0 ? { mockAnswers } : {}),
   };
 
   return [segment(header), segment(payload), SIGNATURE].join(".");

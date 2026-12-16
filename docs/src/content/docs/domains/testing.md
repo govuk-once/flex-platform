@@ -70,10 +70,57 @@ the Frontdoor sends one:
 - `service` is `app`;
 - `domain` is the domain's `name`;
 - `mockGateways` names every mocked gateway, so each mock answers;
+- `mockAnswers` holds any answers the test [chose](#choosing-an-answer);
 - `iat` and `exp` give it a minute's life from when it is sent;
 - its signature is one of the right length, which nothing checks. A unit test has no key.
 
 A test asserts on what the domain answers, never on a caller's IDs, which the platform sets.
+
+## Choosing an answer
+
+A mock answers from its gateway's fixtures. To test what the domain does with another answer, such as
+a failure, choose it with `answering`:
+
+```ts
+const firstVisit = client.answering({
+  udp: { getNotificationPreferences: "NOT_FOUND" },
+});
+
+it("creates the caller's record on their first visit", async () => {
+  expect((await firstVisit.get("/v1/users/me")).status).toBe(200);
+});
+
+it("says when the record can't be created", async () => {
+  const rejected = firstVisit.answering({
+    udp: { createUser: "UPSTREAM_REJECTED" },
+  });
+
+  expect((await rejected.get("/v1/users/me")).status).toBe(502);
+});
+```
+
+It takes, for each gateway by the name the domain gives it, the answer to each operation you choose
+one for. An answer is one of:
+
+- **an error code** that a call to the gateway can fail with, such as `NOT_FOUND` or
+  `UPSTREAM_TIMEOUT`. Every operation takes [any of them](/flex-platform/gateways/fixtures/#fixtures);
+- **the name of an answer** in the operation's fixture, such as `mock-no-push-id`, for one that holds
+  data. The test can't give data of its own. If you need an answer no fixture has, add it to the
+  [gateway's fixtures](/flex-platform/gateways/fixtures/#choosing-an-answer).
+
+The types list what each operation takes. `answering` throws for anything else, with every problem it
+finds, and for more answers than fit in the 1,024 characters the
+[Frontdoor takes](/flex-platform/frontdoor/lambda-edge/#choosing-answers).
+
+It returns a new client, and the one it is called on still answers as it did, so one test's choice
+never reaches another. The new client:
+
+- keeps the caller, and `as` keeps the answers;
+- keeps the answers already chosen, and replaces one for the same operation;
+- gives the chosen answer to every call of that operation, whatever its input. An operation with none
+  answers from its fixture.
+
+It works the same in process and [against the deployed domain](#against-the-deployed-domain).
 
 ## Requests
 
@@ -98,7 +145,7 @@ ways. A domain's other tests, such as those of its own logic, keep any other nam
   text it is given.
 
 In such a file, a test changes what the domain does only through the harness: the mocks, the
-callers and the request. A mock of the test's own, such as `vi.mock` of one of the domain's
+answers it chooses, the callers and the request. A mock of the test's own, such as `vi.mock` of one of the domain's
 modules, fake timers or a stubbed variable, reaches the domain in process, but never the deployed
 function. Against the deployed domain, the test would fail, or pass without testing what it
 says. A test that needs one is a unit test, in a file with any other name.
@@ -174,7 +221,8 @@ none. A client has at most five callers, `default` included, in process too, so 
 there can run here. A token lasts an hour, the pool's default, and the client doesn't refresh one.
 
 Each request goes to `<Frontdoor>/app/<domain>/<path>`, with the caller's token as
-`authorization`. It names the mocked gateways in `x-flex-mock-gateways`, so the
+`authorization`. It names the mocked gateways in `x-flex-mock-gateways`, with any answers the test
+chose, so the
 [Frontdoor chooses their mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways), and
 leaves the header out for a domain that declares no gateway. The path and query are the test's.
 The origin is always the Frontdoor's, so a token is never sent anywhere else, and a redirect is

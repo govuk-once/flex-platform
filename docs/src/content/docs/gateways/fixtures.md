@@ -136,8 +136,9 @@ that value. Match on a field the caller chooses where you can. Where there is no
 
 ### Choosing an answer
 
-A test user can choose what an operation answers, whatever its input. For each operation, the choice
-is one of:
+A test user can choose what an operation answers, whatever its input. A domain's tests do it with
+the test harness's [`answering`](/flex-platform/domains/testing/#choosing-an-answer). For each
+operation, the choice is one of:
 
 - **An error code,** any that a fixture's `error` may give. The fixture needs nothing for it, so a
   test can meet every failure of every operation.

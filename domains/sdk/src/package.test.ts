@@ -86,12 +86,27 @@ import domain from "./domain.ts";
 import { createStoreClient } from "./store.ts";
 
 // A stand-in for a gateway's mock, which a client package's \`./mock\` exports.
-const createMockStoreClient = createStoreClient;
+const createMockStoreClient = Object.assign(() => createStoreClient(), {
+  gatewayId: createStoreClient.gatewayId,
+  answers: { getTodo: ["NOT_FOUND", "mock-empty"] },
+} as const);
 
-export const response = createTestClient(domain, {
+const client = createTestClient(domain, {
   gateways: { store: createMockStoreClient },
   callers: ["bob"],
-}).then((client) => client.as("bob").get("/v1/todos"));
+});
+
+export const response = client.then((created) =>
+  created
+    .as("bob")
+    .answering({ store: { getTodo: "mock-empty" } })
+    .get("/v1/todos"),
+);
+
+export const unanswerable = client.then((created) =>
+  // @ts-expect-error the mock has no such answer
+  created.answering({ store: { getTodo: "mock-other" } }),
+);
 
 // @ts-expect-error every gateway the domain declares needs its mock
 export const unmocked = createTestClient(domain);
