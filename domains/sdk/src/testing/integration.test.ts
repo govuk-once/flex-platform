@@ -153,8 +153,10 @@ describe("frontdoorFetch", () => {
       fetch,
     );
 
-    await verbs(fetchAs("bob")).put("/v1/items/1?full=true", { a: 1 });
-    await verbs(fetchAs("carol")).get("/v1/me");
+    await verbs(fetchAs("bob", {})).put("/v1/items/1?full=true", { a: 1 });
+    await verbs(fetchAs("carol", { store: { getItem: "NOT_FOUND" } })).get(
+      "/v1/me",
+    );
 
     const [, , [url, init] = [], [, carols] = []] = fetch.mock.calls;
     assert.isDefined(init);
@@ -166,8 +168,10 @@ describe("frontdoorFetch", () => {
     expect(headers.get("x-flex-mock-gateways")).toBe("store,audit");
     expect(headers.get("content-type")).toBe("application/json");
     expect(bodyText(init)).toBe('{"a":1}');
-    expect(new Headers(carols?.headers).get("authorization")).toBe(
-      "Bearer SYNTHETIC_TOKEN_2",
+    const carolsHeaders = new Headers(carols?.headers);
+    expect(carolsHeaders.get("authorization")).toBe("Bearer SYNTHETIC_TOKEN_2");
+    expect(carolsHeaders.get("x-flex-mock-gateways")).toBe(
+      "store;getItem=NOT_FOUND,audit",
     );
   });
 
@@ -182,7 +186,7 @@ describe("frontdoorFetch", () => {
     );
     fetch.mockResolvedValueOnce(json({ code: "refused" }, 403));
 
-    const response = await verbs(fetchAs("default")).get("/v1/me");
+    const response = await verbs(fetchAs("default", {})).get("/v1/me");
 
     const [, init] = fetch.mock.lastCall ?? [];
     expect(new Headers(init?.headers).has("x-flex-mock-gateways")).toBe(false);
@@ -200,7 +204,7 @@ describe("frontdoorFetch", () => {
       fetch,
     );
 
-    await verbs(fetchAs("default")).get("//elsewhere.test/v1/me");
+    await verbs(fetchAs("default", {})).get("//elsewhere.test/v1/me");
 
     expect(fetch.mock.lastCall?.[0].origin).toBe(FRONTDOOR);
   });

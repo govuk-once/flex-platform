@@ -13,7 +13,12 @@ const read = (token: string) => readUnverifiedCaller(token, () => NOW);
 describe("testCallerToken", () => {
   it("passes the checks a gateway's mock makes, as the caller it names", () => {
     const token = testCallerToken(
-      { name: "bob", domain: "example", mockGateways: ["store", "audit"] },
+      {
+        name: "bob",
+        domain: "example",
+        mockGateways: ["store", "audit"],
+        mockAnswers: { store: { getItem: "NOT_FOUND" } },
+      },
       NOW,
     );
 
@@ -22,20 +27,20 @@ describe("testCallerToken", () => {
       tokenId: expect.any(String) as unknown,
       domain: "example",
       mockGateways: ["store", "audit"],
-      mockAnswers: {},
+      mockAnswers: { store: { getItem: "NOT_FOUND" } },
     });
   });
 
-  // The edge signs the claim only with a gateway in it, and a gateway refuses an empty one.
-  it("leaves out the mocks a caller chose when there are none", () => {
+  // The edge signs each claim only with something in it, and a gateway refuses an empty one.
+  it("leaves out the mocks and the answers a caller chose when there are none", () => {
     const token = testCallerToken(
-      { name: "bob", domain: "example", mockGateways: [] },
+      { name: "bob", domain: "example", mockGateways: [], mockAnswers: {} },
       NOW,
     );
 
     expect(read(token).mockGateways).toEqual([]);
-    expect(jwtSegmentObject(token.split(".")[1] ?? "")).not.toHaveProperty(
-      "mockGateways",
-    );
+    const payload = jwtSegmentObject(token.split(".")[1] ?? "");
+    expect(payload).not.toHaveProperty("mockGateways");
+    expect(payload).not.toHaveProperty("mockAnswers");
   });
 });

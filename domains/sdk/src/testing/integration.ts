@@ -14,6 +14,10 @@ import {
   CORRELATION_ID_HEADER,
   MOCK_GATEWAYS_HEADER,
 } from "@repo/platform-contract/headers";
+import {
+  type MockAnswers,
+  mockGatewaysHeader,
+} from "@repo/platform-contract/mock-answers";
 import { heldValue } from "@repo/utils/held-value";
 import { isRecord } from "@repo/utils/is-record";
 import { printable } from "@repo/utils/printable";
@@ -32,6 +36,9 @@ const TOKEN_REQUEST_TOKEN = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
 const API_ADDRESS = /^https:\/\/[a-z0-9.-]+(?:\/[\w.~-]+)+$/;
 
 const API_TIMEOUT_MS = 30_000;
+
+/** Sends a test's requests as the caller of this name, with the answers the test chose. */
+export type FetchAs = (caller: string, mockAnswers: MockAnswers) => Fetch;
 
 /** `fetch`, as the harness calls it: always with an address and its options. */
 export type FetchUrl = (url: URL, init: RequestInit) => Promise<Response>;
@@ -181,7 +188,8 @@ async function testUsers(
 
 /**
  * Asks for a new test user for each caller, then gives a `Fetch` for each that sends a test's
- * request to `/app/<domain>/<path>` at the Frontdoor, as them, choosing `mockGateways`.
+ * request to `/app/<domain>/<path>` at the Frontdoor, as them, choosing `mockGateways` and the
+ * answers it is given.
  */
 export async function frontdoorFetch(
   settings: IntegrationSettings,
@@ -189,7 +197,7 @@ export async function frontdoorFetch(
   callers: ReadonlySet<string>,
   mockGateways: readonly string[],
   fetch: FetchUrl,
-): Promise<(caller: string) => Fetch> {
+): Promise<FetchAs> {
   const names = [...callers];
   const { frontdoor, tokens } = await testUsers(
     settings,
@@ -203,11 +211,14 @@ export async function frontdoorFetch(
     names.map((name, at) => [name, tokens[at] ?? ""] as const),
   );
 
-  return (caller) => async (request) => {
+  return (caller, mockAnswers) => async (request) => {
     const headers = new Headers(request.headers);
     headers.set("authorization", `Bearer ${heldValue(tokenOf, caller)}`);
     if (mockGateways.length > 0) {
-      headers.set(MOCK_GATEWAYS_HEADER, mockGateways.join(","));
+      headers.set(
+        MOCK_GATEWAYS_HEADER,
+        mockGatewaysHeader(mockGateways, mockAnswers),
+      );
     }
 
     // Only the path and query are the test's: written after "/app/<domain>", they can't name
