@@ -66,6 +66,18 @@ export const UNS = {
     ],
     privateApiArns: ["arn:aws:execute-api:eu-west-2:674663567518:fyh0x3pti5"],
   },
+  FLEX_PLATFORM_STAGING: {
+    id: "uns",
+    hostnames: ["l0bfajr87f.execute-api.eu-west-2.amazonaws.com"],
+    placement: "isolated",
+    secret:
+      "arn:aws:secretsmanager:eu-west-2:228546881614:secret:uns-stg/flex-evo/consumer/179512357753-QisaKH",
+    target: null,
+    roleArns: [
+      "arn:aws:iam::228546881614:role/uns-stg-iamr-flex-evo-invoker-179512357753",
+    ],
+    privateApiArns: ["arn:aws:execute-api:eu-west-2:228546881614:l0bfajr87f"],
+  },
   FLEX_DOMAIN_DEV: {
     id: "uns",
     hostnames: ["fyh0x3pti5.execute-api.eu-west-2.amazonaws.com"],
@@ -77,5 +89,17 @@ export const UNS = {
       "arn:aws:iam::674663567518:role/uns-dev-iamr-flex-evo-invoker-168789041282",
     ],
     privateApiArns: ["arn:aws:execute-api:eu-west-2:674663567518:fyh0x3pti5"],
+  },
+  FLEX_DOMAIN_STAGING: {
+    id: "uns",
+    hostnames: ["l0bfajr87f.execute-api.eu-west-2.amazonaws.com"],
+    placement: "isolated",
+    secret:
+      "arn:aws:secretsmanager:eu-west-2:228546881614:secret:uns-stg/flex-evo/consumer/187157282680-elqz9f",
+    target: null,
+    roleArns: [
+      "arn:aws:iam::228546881614:role/uns-stg-iamr-flex-evo-invoker-187157282680",
+    ],
+    privateApiArns: ["arn:aws:execute-api:eu-west-2:228546881614:l0bfajr87f"],
   },
 } satisfies Record<string, GatewayConfig>;
