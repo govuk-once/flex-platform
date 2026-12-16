@@ -1,5 +1,6 @@
 import type { DriverContext, DriverLogFields } from "@repo/gateway-core";
 import { GatewayError } from "@repo/gateway-runtime/errors";
+import type { ChosenAnswers } from "@repo/gateway-runtime/handler";
 import { assert, describe, expect, it } from "vitest";
 
 import { createMockExecutor, matches } from "./executor.ts";
@@ -53,6 +54,17 @@ const FIXTURES: GatewayFixtures = {
         data: { id: "mock-alice-without-tags" },
       },
     ],
+    answers: {
+      "mock-renamed": {
+        outcome: "ok",
+        data: { id: { $caller: "pairwiseId" } },
+        meta: { requestId: "mock-request-renamed" },
+      },
+      "mock-busy": {
+        error: "RATE_LIMITED",
+        meta: { requestId: "mock-request-busy" },
+      },
+    },
   },
   deleteUser: { default: { outcome: "no_content", data: null } },
   getMe: {
@@ -97,7 +109,14 @@ describe("matches", () => {
 });
 
 describe("createMockExecutor", () => {
-  const execute = createMockExecutor(FIXTURES);
+  const mock = createMockExecutor(FIXTURES);
+
+  const execute = (
+    ctx: DriverContext,
+    operation: string,
+    input: unknown,
+    chosen: ChosenAnswers = {},
+  ) => mock(ctx, operation, input, chosen);
 
   it("answers with the default when no case matches", async () => {
     const { ctx, logs } = context();
@@ -174,6 +193,56 @@ describe("createMockExecutor", () => {
 
     assert.instanceOf(failure, GatewayError);
     expect(failure.code).toBe("INTERNAL");
+  });
+
+  it("answers as the caller chose, over a case the input matches", async () => {
+    const { ctx, meta, logs } = context();
+    const missing = { payload: { id: "mock-missing" } };
+
+    expect(
+      await execute(ctx, "getUser", missing, { getUser: "mock-renamed" }),
+    ).toEqual({ outcome: "ok", data: { id: "mock-pairwise-id" } });
+    expect(meta).toEqual([["requestId", "mock-request-renamed"]]);
+    expect(logs).toEqual([
+      ["Answered from fixtures", { fixture: "chosen", answer: "mock-renamed" }],
+    ]);
+  });
+
+  it("raises an error the caller chose, by its code or by the name of one", async () => {
+    const failure = (getUser: string) =>
+      execute(context().ctx, "getUser", {}, { getUser }).catch(
+        (error: unknown) => error,
+      );
+
+    // No fixture of the operation's gives this code.
+    expect(await failure("UPSTREAM_TIMEOUT")).toMatchObject({
+      code: "UPSTREAM_TIMEOUT",
+    });
+    expect(await failure("mock-busy")).toMatchObject({ code: "RATE_LIMITED" });
+  });
+
+  it("answers an operation the caller chose nothing for as it always does", async () => {
+    expect(
+      await execute(context().ctx, "deleteUser", {}, { getUser: "NOT_FOUND" }),
+    ).toEqual({ outcome: "no_content", data: null });
+  });
+
+  it.each<[string, ChosenAnswers]>([
+    ["a name the operation's fixture doesn't hold", { getUser: "mock-other" }],
+    ["a code no fixture may give", { getUser: "INVALID_INPUT" }],
+    ["a name every object inherits", { getUser: "constructor" }],
+    ["an operation the gateway doesn't have", { getOther: "NOT_FOUND" }],
+    ["an operation every object inherits", { toString: "NOT_FOUND" }],
+    ["another operation's answer", { deleteUser: "mock-renamed" }],
+  ])("refuses a choice of %s, whatever is called", async (_case, chosen) => {
+    const { ctx, logs } = context();
+    const failure: unknown = await execute(ctx, "getUser", {}, chosen).catch(
+      (error: unknown) => error,
+    );
+
+    assert.instanceOf(failure, GatewayError);
+    expect(failure.code).toBe("UNAUTHENTICATED");
+    expect(logs).toEqual([]);
   });
 
   it("fails as a bug for an operation with no fixture", async () => {

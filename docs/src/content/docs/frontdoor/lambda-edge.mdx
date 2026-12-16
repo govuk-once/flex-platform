@@ -237,6 +237,8 @@ any that fails without forwarding the request:
 | Has a token that the environment's test user pool, `testing.userIssuer`, didn't sign | 403 |
 | Sends the header more than once | 400 |
 | Has an empty entry, or names a gateway the environment doesn't have, or one twice | 400 |
+| Is longer than 1,024 characters | 400 |
+| Chooses an [answer](#choosing-answers) that isn't of the form below, or two for one operation | 400 |
 
 A choice from anyone but a test user is refused rather than ignored, so nobody believes a mock
 answered them when it didn't. Each refusal is logged as `origin_request_mock_gateways_rejected`,
@@ -249,6 +251,22 @@ of each gateway the token names. Each mock refuses a caller whose token doesn't 
 gateway refuses a caller whose token names its mock. So a real user is never answered by a mock,
 even through a domain's mistake, and a test user is never answered by an upstream they chose to
 mock.
+
+### Choosing answers
+
+A test user can also [choose what a mock answers](/flex-platform/gateways/fixtures/#choosing-an-answer).
+After a gateway's id, the header gives `;<operation>=<answer>` for each operation chosen:
+
+```http
+x-flex-mock-gateways: udp;getNotificationPreferences=NOT_FOUND;createUser=UPSTREAM_REJECTED, dvla
+```
+
+So only a mock the request chose can be given an answer, and only a test user can give one. An answer
+is an error code or the name of an answer in the operation's fixture. Lambda@Edge checks its form
+alone, because it knows no gateway's operations. The mock refuses one it doesn't have.
+
+Lambda@Edge signs the answers into the caller token as `mockAnswers`. Only the mock reads them: a
+domain passes them on with the token.
 
 ## Signing
 
@@ -305,7 +323,8 @@ Lambda@Edge. A domain passes it on to the gateways it calls. It says who the req
 - `pairwiseId`, the verified access token's `username`;
 - `service`, the service the caller uses;
 - `pushId`, the ID their notifications are pushed to;
-- `mockGateways`, the [mocks a test user chose](#choosing-mock-gateways), if they chose any.
+- `mockGateways`, the [mocks a test user chose](#choosing-mock-gateways), if they chose any;
+- `mockAnswers`, the [answers they chose](#choosing-answers) from those mocks, if they chose any.
 
 Its `domain` is the domain Lambda@Edge [routed](#routing) the request to, a name from the
 Frontdoor's config. Its `jti` is CloudFront's ID for the request, so the domain's lines and each

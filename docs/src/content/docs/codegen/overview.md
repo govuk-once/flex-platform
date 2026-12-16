@@ -81,7 +81,8 @@ packages has no two exports of the same name.
 
 The package's `./mock` exports one function too, named the same way, such as
 `createMockUdpClient`. It creates a client of the same type, which the gateway's mock answers in
-the domain's own process. See [in a domain's unit tests](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests).
+the domain's own process. The function carries, as `answers`, every answer a test may
+[choose](/flex-platform/gateways/fixtures/#choosing-an-answer) for each operation. See [in a domain's unit tests](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests).
 
 The function takes nothing. It creates a
 [gateway client](/flex-platform/domains/calling-gateways/) for the gateway's function. The

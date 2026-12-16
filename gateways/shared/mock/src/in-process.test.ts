@@ -164,6 +164,37 @@ describe("createInProcessGateway", () => {
     });
   });
 
+  it("answers as the token chooses from this gateway, and no other's choice", async () => {
+    const choosing = (mockAnswers: object) =>
+      token({ mockGateways: ["fixture", "other"], mockAnswers });
+
+    expect(
+      await mock()(
+        "getProfile",
+        {},
+        choosing({ fixture: { getProfile: "UPSTREAM_TIMEOUT" } }),
+      ),
+    ).toEqual({ ok: false, error: { code: "UPSTREAM_TIMEOUT" } });
+    expect(
+      await mock()(
+        "getTopic",
+        {},
+        choosing({ other: { getTopic: "NOT_FOUND" } }),
+      ),
+    ).toEqual({ ok: true, outcome: "ok", data: { topic: "default" } });
+  });
+
+  it("validates the input before a chosen answer, as before any", async () => {
+    const chosen = token({
+      mockAnswers: { fixture: { getTopic: "NOT_FOUND" } },
+    });
+
+    expect(await mock()("getTopic", { name: 1 }, chosen)).toEqual({
+      ok: false,
+      error: { code: "INVALID_INPUT" },
+    });
+  });
+
   it("refuses an input that sets a bound field, as the gateway does", async () => {
     expect(
       await mock()("getProfile", { userId: "someone-else" }, token()),

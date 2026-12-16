@@ -133,6 +133,7 @@ describe("createCallerTokenVerifier", () => {
       tokenId: "SYNTHETIC_REQUEST_ID",
       domain: "domain-a",
       mockGateways: [],
+      mockAnswers: {},
     });
   });
 

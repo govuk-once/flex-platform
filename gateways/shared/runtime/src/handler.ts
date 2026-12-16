@@ -14,6 +14,7 @@ import type {
 import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { isScalar } from "@repo/utils/is-scalar";
+import { ownValue } from "@repo/utils/own-value";
 import { startTimer } from "@repo/utils/start-timer";
 
 import { logCacheLoadsTo } from "./cache-timing.ts";
@@ -39,6 +40,19 @@ import type {
   GatewayEvent,
 } from "./telemetry.ts";
 
+/** The answers a test user chose from this gateway's mock, by operation. */
+export type ChosenAnswers = Readonly<Record<string, string>>;
+
+/**
+ * What the handler runs an operation with: a driver's `ExecuteFn`, or a mock's, which also takes the
+ * answers the caller chose. They are an argument of their own, not part of the context, so the
+ * driver contract says nothing of mocks. A gateway refuses a caller who chose its mock, so a driver
+ * is only ever passed none.
+ */
+export type HandlerExecuteFn = (
+  ...args: [...Parameters<ExecuteFn>, chosen: ChosenAnswers]
+) => ReturnType<ExecuteFn>;
+
 export interface OperationValidators {
   readonly input: Validator;
   readonly outcomes: Readonly<Record<string, Validator>>;
@@ -53,7 +67,7 @@ export interface HandlerDeps<TOps extends AnyOperations = AnyOperations> {
   // A validator for each thing the gateway may report about an exchange beside its result, by
   // the name it is reported under. Left out by a gateway that reports nothing.
   readonly meta?: Readonly<Record<string, Validator>>;
-  readonly execute: ExecuteFn;
+  readonly execute: HandlerExecuteFn;
   // Verifies the caller token, before anything else is done for the call.
   readonly verifyCallerToken: VerifyCallerToken;
   // Where the handler logs: `createLogger(config.id, environment)` when deployed.
@@ -390,7 +404,12 @@ export function createHandler<const TOps extends AnyOperations>(
       );
 
       const result = await logCacheLoadsTo(operationLogger, () =>
-        deps.execute(ctx, envelope.operation, input),
+        deps.execute(
+          ctx,
+          envelope.operation,
+          input,
+          ownValue(caller.mockAnswers, config.id) ?? {},
+        ),
       );
 
       // Step 8: Validate outcome

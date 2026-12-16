@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./answers": "./src/answers.ts",
     "./in-process": "./src/in-process.ts"
   },
   "scripts": {

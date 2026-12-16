@@ -158,6 +158,7 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
           domain: route.domain,
           jti: config.requestId,
           mockGateways: mocks.gatewayIds,
+          mockAnswers: mocks.answers,
         }),
         sealed === undefined ? undefined : options.unseal(sealed),
       ]);

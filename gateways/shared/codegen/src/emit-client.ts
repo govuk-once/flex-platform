@@ -3,12 +3,14 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { assertGatewayId } from "@repo/gateway-core";
+import type { GatewayFixtures } from "@repo/gateway-mock";
 import {
   declarations,
   externalTo,
   manifestPlugin,
   PACKAGE_OUTPUT,
 } from "@repo/rolldown-config";
+import { sortedEntries } from "@repo/utils/sorted-entries";
 import { sortedNames } from "@repo/utils/sorted-names";
 import { rolldown } from "rolldown";
 
@@ -45,6 +47,8 @@ import {
 const CLIENT_PACKAGE = "@govuk-once/flex-gateway-client";
 const SHARED_TYPES = "@repo/gateway-core";
 const IN_PROCESS_MOCK = "@repo/gateway-mock/in-process";
+// Apart from the mock, whose types reach the runtime's: the package's declarations hold these.
+const MOCK_ANSWERS = "@repo/gateway-mock/answers";
 
 // Resolved as this package resolves them, so a gateway needs neither as a dependency of its own.
 const require = createRequire(import.meta.url);
@@ -74,19 +78,49 @@ export function mockClientFactoryName(gatewayId: string): string {
   return clientFactoryName(gatewayId).replace(/^create/, "createMock");
 }
 
+// What a factory carries beside the gateway's id: its type, and the fields that hold it.
+interface Carried {
+  readonly type: string;
+  readonly fields: string;
+}
+
+const NOTHING_MORE: Carried = { type: "", fields: "" };
+
 // A factory as both entries export it: a function that creates the client with `create`, carrying
-// the gateway's id, which a domain's configuration reads. `extra` follows the operations.
+// the gateway's id, which a domain's configuration reads. The mock's carries more.
 const factory = (
   name: string,
   id: string,
-  operations: readonly string[],
   create: string,
-  extra = "",
-) => `export const ${name}: GatewayClientFactory<Operations, ${JSON.stringify(id)}> = Object.assign(
-  () => ${create}<Operations>(${JSON.stringify(id)}, ${JSON.stringify(operations)}${extra}),
-  { gatewayId: ${JSON.stringify(id)} } as const,
+  carried: Carried = NOTHING_MORE,
+) => `export const ${name}: GatewayClientFactory<Operations, ${JSON.stringify(id)}>${carried.type} = Object.assign(
+  () => ${create},
+  { gatewayId: ${JSON.stringify(id)}${carried.fields} } as const,
 );
 `;
+
+const createCall = (
+  create: string,
+  id: string,
+  operations: readonly string[],
+  extra = "",
+) =>
+  `${create}<Operations>(${JSON.stringify(id)}, ${JSON.stringify(operations)}${extra})`;
+
+// The names of the answers each operation's fixture holds, as a type: an operation with none is left
+// out. Each name is written as a string literal, as every value that reaches generated code is.
+const namedAnswersType = (fixtures: GatewayFixtures) =>
+  `{ ${sortedEntries(fixtures)
+    .map(
+      ([operation, { answers = {} }]) =>
+        [operation, sortedNames(Object.keys(answers))] as const,
+    )
+    .filter(([, names]) => names.length > 0)
+    .map(
+      ([operation, names]) =>
+        `readonly ${JSON.stringify(operation)}: ${names.map((name) => JSON.stringify(name)).join(" | ")};`,
+    )
+    .join(" ")} }`;
 
 const entryModule = (id: string, operations: readonly string[]) => `
 // The client for gateway ${JSON.stringify(id)}: its call contract, and a client typed by it.
@@ -104,14 +138,19 @@ export type * from "./${CONTRACT_MODULE}";
  * gateway's function, named from its id and the environment \`FLEX_ENVIRONMENT\` names, in the
  * caller's own account and region. It carries the gateway's id as \`gatewayId\`.
  */
-${factory(clientFactoryName(id), id, operations, "createGatewayClient")}`;
+${factory(clientFactoryName(id), id, createCall("createGatewayClient", id, operations))}`;
 
 // The mock is the deployed mock's handler, read from the files codegen wrote for it, so the two
 // answer from the same fixtures, the same configuration and the same validators.
-const mockModule = (id: string, operations: readonly string[]) => `
+const mockModule = (
+  id: string,
+  operations: readonly string[],
+  fixtures: GatewayFixtures,
+) => `
 // The in-process mock of gateway ${JSON.stringify(id)}, for a domain's unit tests.
 import type { GatewayClientFactory } from "${CLIENT_PACKAGE}";
 import { createMockGatewayClient } from "${CLIENT_PACKAGE}/mock";
+import { type ChoosableAnswers, choosableAnswers } from "${MOCK_ANSWERS}";
 import { createInProcessGateway } from "${IN_PROCESS_MOCK}";
 
 import config from "../${MOCK_DIR}/${MOCK_CONFIG_MODULE}";
@@ -120,6 +159,9 @@ import { meta, validators } from "../${RUNTIME_DIR}/${VALIDATORS_DIR}/${VALIDATO
 // From the package's own entry, by its name, so the contract is declared once, in its index.
 import type { Operations } from "${clientPackageName(id)}";
 
+// The answers the gateway's fixtures name, by operation.
+type NamedAnswers = ${namedAnswersType(fixtures)};
+
 // Built once, as the deployed mock's handler is, and shared by every client the factory creates.
 const gateway = createInProcessGateway({ config, fixtures, validators, meta });
 
@@ -127,14 +169,24 @@ const gateway = createInProcessGateway({ config, fixtures, validators, meta });
  * A client for the gateway ${JSON.stringify(id)} that answers in this process, from the gateway's fixtures,
  * as its deployed mock does. It invokes nothing and needs no environment. Its calls are made in a
  * caller context, as the client's are, and the caller token must choose this gateway's mock. It
- * carries the gateway's id as \`gatewayId\`, as the client's function does.
+ * carries the gateway's id as \`gatewayId\`, as the client's function does, and as \`answers\` every
+ * answer a test may choose for each operation.
  */
-${factory(mockClientFactoryName(id), id, operations, "createMockGatewayClient", ", gateway")}`;
+${factory(
+  mockClientFactoryName(id),
+  id,
+  createCall("createMockGatewayClient", id, operations, ", gateway"),
+  {
+    type: " & { readonly answers: ChoosableAnswers<Operations, NamedAnswers> }",
+    fields: ", answers: choosableAnswers<Operations, NamedAnswers>(fixtures)",
+  },
+)}`;
 
 // Writes the client's entry points beside the contract they re-export.
 export async function emitClient(
   gatewayId: string,
   operations: readonly string[],
+  fixtures: GatewayFixtures,
   clientDir: string,
 ): Promise<void> {
   const sorted = sortedNames(operations);
@@ -146,7 +198,7 @@ export async function emitClient(
   await writeGenerated(
     clientDir,
     CLIENT_MOCK_MODULE,
-    await formatSource(mockModule(gatewayId, sorted), "typescript"),
+    await formatSource(mockModule(gatewayId, sorted, fixtures), "typescript"),
   );
 }
 
@@ -222,6 +274,7 @@ export async function bundleClient(
       alias: {
         [SHARED_TYPES]: require.resolve(SHARED_TYPES),
         [IN_PROCESS_MOCK]: require.resolve(IN_PROCESS_MOCK),
+        [MOCK_ANSWERS]: require.resolve(MOCK_ANSWERS),
       },
     },
     plugins: [

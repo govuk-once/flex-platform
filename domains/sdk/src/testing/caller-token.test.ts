@@ -22,6 +22,7 @@ describe("testCallerToken", () => {
       tokenId: expect.any(String) as unknown,
       domain: "example",
       mockGateways: ["store", "audit"],
+      mockAnswers: {},
     });
   });
 

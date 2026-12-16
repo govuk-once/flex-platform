@@ -47,7 +47,8 @@ export const handler = (event, context) =>
 
 `createHandler` reaches no AWS service and writes no log of its own. What does is passed to it:
 the executor, the caller token's verifier and the logger. So the mock's entry passes its own
-executor, and a [client package's mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests)
+executor, which the handler also gives the answers the caller
+[chose](/flex-platform/gateways/fixtures/#choosing-an-answer), and a [client package's mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests)
 passes a verifier and a logger that need neither AWS nor pino.
 
 This module is the same for every gateway. The driver comes with the configuration and builds its

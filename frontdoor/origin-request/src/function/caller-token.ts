@@ -142,7 +142,7 @@ async function decrypt(
 /** The claims a request gives the signer. It sets the rest itself. */
 export type CallerTokenClaims = Pick<
   CallerTokenPayload,
-  "pairwiseId" | "domain" | "jti" | "mockGateways"
+  "pairwiseId" | "domain" | "jti" | "mockGateways" | "mockAnswers"
 >;
 
 export type SignCallerToken = (claims: CallerTokenClaims) => Promise<string>;
@@ -170,7 +170,13 @@ export function createCallerTokenSigner(
   options: CallerTokenSignerOptions,
 ): SignCallerToken {
   const now = options.now ?? Date.now;
-  return async ({ pairwiseId, domain, jti, mockGateways = [] }) => {
+  return async ({
+    pairwiseId,
+    domain,
+    jti,
+    mockGateways = [],
+    mockAnswers = {},
+  }) => {
     // Together, so a cold start waits for the slower of the two reads, not for both.
     const [{ kid, key }, pushId] = await Promise.all([
       options.loadKey(),
@@ -194,6 +200,7 @@ export function createCallerTokenSigner(
       exp: iat + CALLER_TOKEN_TTL_SECONDS,
       jti,
       ...(mockGateways.length > 0 && { mockGateways }),
+      ...(Object.keys(mockAnswers).length > 0 && { mockAnswers }),
     };
     const input = `${base64url(header)}.${base64url(payload)}`;
     const signature = sign(null, Buffer.from(input), key).toString("base64url");

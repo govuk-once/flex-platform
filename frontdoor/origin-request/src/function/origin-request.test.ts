@@ -1,3 +1,4 @@
+import { mockGatewaysHeader } from "@repo/platform-contract/mock-answers";
 import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -292,8 +293,45 @@ describe("createOriginRequestHandler", () => {
         domain: "udp",
         jti: REQUEST_ID,
         mockGateways: ["udp", "dvla"],
+        mockAnswers: {},
       });
       expect(forwarded.headers["x-flex-mock-gateways"]).toBeUndefined();
+    });
+
+    it("signs the answers chosen from each mock, as the test harness writes them", async () => {
+      const answers = {
+        udp: { getUser: "NOT_FOUND", getTopics: "mock-no-topics" },
+      };
+
+      await handler()(
+        choosing(TEST_ISSUER, mockGatewaysHeader(["dvla", "udp"], answers)),
+      );
+
+      expect(signCallerToken).toHaveBeenLastCalledWith({
+        pairwiseId: "pairwise-id",
+        domain: "udp",
+        jti: REQUEST_ID,
+        mockGateways: ["dvla", "udp"],
+        mockAnswers: answers,
+      });
+    });
+
+    it("takes whitespace around each part of a choice", async () => {
+      await handler()(
+        choosing(
+          TEST_ISSUER,
+          "udp ; getUser=NOT_FOUND ;getTopics=RATE_LIMITED , dvla",
+        ),
+      );
+
+      expect(signCallerToken).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mockGateways: ["udp", "dvla"],
+          mockAnswers: {
+            udp: { getUser: "NOT_FOUND", getTopics: "RATE_LIMITED" },
+          },
+        }),
+      );
     });
 
     it("signs no choice for a request that makes none", async () => {
@@ -304,6 +342,7 @@ describe("createOriginRequestHandler", () => {
         domain: "udp",
         jti: REQUEST_ID,
         mockGateways: [],
+        mockAnswers: {},
       });
     });
 
@@ -335,6 +374,14 @@ describe("createOriginRequestHandler", () => {
       ["unknown_gateway", ["udb"]],
       ["unknown_gateway", ["UDP"]],
       ["duplicate_gateway", ["udp,dvla,udp"]],
+      ["too_long", [`udp${" ".repeat(1022)}`]],
+      ["malformed_answer", ["udp;"]],
+      ["malformed_answer", ["udp;getUser"]],
+      ["malformed_answer", ["udp;getUser=NOT_FOUND=x"]],
+      ["malformed_answer", ["udp;getUser=someone@example.test"]],
+      ["malformed_answer", ["udp;get-user=NOT_FOUND"]],
+      ["duplicate_answer", ["udp;getUser=NOT_FOUND;getUser=NOT_FOUND"]],
+      ["unknown_gateway", ["udb;getUser=NOT_FOUND"]],
     ])("refuses a choice that is %s with a 400", async (reason, values) => {
       const response = asResponse(
         await handler()(choosing(TEST_ISSUER, ...values)),

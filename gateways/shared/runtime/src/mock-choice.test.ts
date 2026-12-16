@@ -13,6 +13,7 @@ const caller = (mockGateways: readonly string[]): VerifiedCaller => ({
   tokenId: "request-1",
   domain: "domain-a",
   mockGateways,
+  mockAnswers: {},
 });
 
 const verifying = (kind: GatewayKind, verified: VerifiedCaller) =>

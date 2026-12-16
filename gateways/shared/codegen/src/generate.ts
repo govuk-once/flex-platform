@@ -89,6 +89,11 @@ export async function generate(gatewayDir: string): Promise<void> {
       ]),
     ),
   });
-  await emitClient(config.id, Object.keys(schemas.operations), clientDir);
+  await emitClient(
+    config.id,
+    Object.keys(schemas.operations),
+    fixtures,
+    clientDir,
+  );
   await bundleClient(config.id, latest.version, clientDir);
 }

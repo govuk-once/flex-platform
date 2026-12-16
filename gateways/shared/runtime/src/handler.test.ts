@@ -57,6 +57,7 @@ const stubVerifyCallerToken: HandlerDeps["verifyCallerToken"] = (token) => {
     tokenId: "request-1",
     domain: "domain-a",
     mockGateways: [],
+    mockAnswers: {},
   });
 };
 
@@ -507,10 +508,12 @@ describe("createHandler", () => {
       const resp = await handler(envelope({ input: { other: 1 } }));
 
       expect(resp.ok).toBe(true);
-      expect(execute).toHaveBeenCalledWith(expect.anything(), "ping", {
-        other: 1,
-        userId: "user-me",
-      });
+      expect(execute).toHaveBeenCalledWith(
+        expect.anything(),
+        "ping",
+        { other: 1, userId: "user-me" },
+        {},
+      );
     });
 
     it("validates the input with the bound field set", async () => {
