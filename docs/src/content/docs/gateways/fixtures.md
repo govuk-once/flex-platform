@@ -36,10 +36,10 @@ gateway runs. Only the execution step is different:
 ### It keeps nothing
 
 The input is validated, checked against the bindings and matched against the
-[cases](#matching-a-case), but it never changes an answer. An update answers with its fixture,
-whatever it was sent, and a read after it answers with its own fixture, not with what the update
-wrote. So a test against the mock checks the shape of each answer and the codes it can meet, not
-that a write is read back.
+[cases](#matching-a-case), so it can choose an answer, but nothing of it is copied into one or kept.
+An update answers from its own fixture, and a read after it answers from the read's, not with what
+the update wrote. So a test against the mock checks the shape of each answer and the codes it can
+meet, not that a write is read back.
 
 The mock never imports `gateway.config.ts`. That would bring the driver and any custom handlers
 into its bundle, and the mock runs neither. Codegen writes what the runtime reads from the
