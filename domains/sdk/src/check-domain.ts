@@ -9,7 +9,8 @@
 //
 // A handler is checked only to be a function. The route it was typed for exists only in the
 // types, which hold it there. A call is checked to name a declared gateway: whether the gateway
-// has the operation is checked by createApp, which has the clients.
+// has the operation is checked by createApp, which has the clients, and by the types, which also
+// hold the call's input and data to the operation's.
 
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { PAYLOAD_FIELD } from "@repo/platform-contract/payload-field";

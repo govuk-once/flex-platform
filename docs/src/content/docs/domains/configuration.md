@@ -251,6 +251,20 @@ Data the response's schema refuses is answered with a 502, not the 500 a handler
 because the gateway's data is at fault and not the domain's code. See
 [A request, in order](/flex-platform/domains/requests/#a-request-in-order).
 
+The compiler holds the route to the operation's contract:
+
+- `call` must be written out, and name an operation of a gateway the domain declares. An editor
+  offers each one as it is typed, from the declared gateways' types alone;
+- the input it builds must be the operation's, with no extra field. A field nested inside
+  `payload` that the operation doesn't take is not caught: the gateway refuses the call as
+  `INVALID_INPUT`, and a [test](/flex-platform/domains/testing/) against the gateway's mock shows
+  it;
+- the response's schema may only read fields the data has, of the same base type. It may be
+  stricter than the contract, such as an enum where the contract has a string, and checks that as
+  the data arrives. The compiler compares fields up to eight levels deep, each object and each
+  array counting as one, so a recursive schema compiles, and the schema checks what is deeper;
+- a response's schema is refused for an operation that answers with no data.
+
 A response schema that converts the data must end in a `.pipe(...)` to the schema of what is
 sent, so the [OpenAPI document](/flex-platform/domains/openapi-document/#how-it-describes-a-schema)
 can describe it:
