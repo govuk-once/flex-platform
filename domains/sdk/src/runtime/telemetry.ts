@@ -52,6 +52,11 @@ interface EventDetails {
     readonly operation: string | undefined;
   };
   readonly domain_result_invalid: { readonly problem: string };
+  readonly domain_gateway_data_refused: {
+    readonly problem: string;
+    readonly gateway: string;
+    readonly operation: string;
+  };
   readonly domain_schema_failed: Frames & {
     readonly part: RequestPart | "response";
   };

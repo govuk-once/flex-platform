@@ -108,7 +108,8 @@ The SDK refuses them. Two keys that can match one request, such as `GET /v1/todo
 
 | Field | Required | Rule |
 |---|---|---|
-| `handler` | Yes | Annotated with this route's key: see [Handlers](/flex-platform/domains/handlers/#typing-a-handler) |
+| `handler` | One of `handler` and `call` | Annotated with this route's key: see [Handlers](/flex-platform/domains/handlers/#typing-a-handler) |
+| `call` | One of `handler` and `call` | The gateway operation the route answers with, as `"<gateway>.<operation>"`: see [Call routes](#call-routes) |
 | `operationId` | No | The route's name in the OpenAPI document, for a generated client. Camel case, such as `getTodo`, and unique across the domain |
 | `description` | No | What the route does, shown in the OpenAPI document. Not blank |
 | `params` | When the key has parameters | A Zod object with exactly the key's parameters: see [Path and query fields](#path-and-query-fields) |
@@ -212,6 +213,65 @@ refuses every other status:
 - a 5xx status: [any handler](/flex-platform/domains/handlers/#what-a-handler-returns) may return a
   500, 502, 503 or 504, and no route declares one.
 
+## Call routes
+
+A route that calls one gateway operation and answers with its result needs no handler. It names
+the operation in `call`, the gateway by the name `gateways` gives it:
+
+```ts
+"GET /v1/notifications/{notificationId}": {
+  call: "uns.getNotification",
+  params: NotificationParamsSchema,
+  responses: { 200: NotificationSchema, 404: null, 429: null },
+},
+```
+
+The SDK builds the operation's input from the route's own:
+
+- each field of `params` and `query`, under its own name, as its schema outputs it;
+- the output of `body`, as the input's `payload`, the field every
+  [driver](/flex-platform/drivers/contract/#the-request-body) reads a request's body from.
+
+So no field may be in both `params` and `query`, and none may be called `payload`. If the names
+don't fit the operation, rename the path parameter, which no caller sees, or write a handler. A
+`body` schema may transform its value once it has checked it, so it can reshape the payload:
+
+```ts
+body: z.strictObject({ consentStatus }).transform((data) => ({ data })),
+```
+
+The route declares exactly one success, 200, 201, 202 or 204, and the SDK answers every outcome
+with it. A success declared `null` drops the operation's data. Otherwise the data goes through the
+response's schema, as a handler's body does, so a field the schema doesn't declare never leaves.
+The SDK answers a gateway's error by the [rule for an error envelope](/flex-platform/domains/handlers/#when-a-gateway-call-fails),
+so the only failures a call route may declare are `404: null` and `429: null`. It takes no `sealed`
+value, as the value would have nowhere to go.
+
+Data the response's schema refuses is answered with a 502, not the 500 a handler's result gets,
+because the gateway's data is at fault and not the domain's code. See
+[A request, in order](/flex-platform/domains/requests/#a-request-in-order).
+
+A response schema that converts the data must end in a `.pipe(...)` to the schema of what is
+sent, so the [OpenAPI document](/flex-platform/domains/openapi-document/#how-it-describes-a-schema)
+can describe it:
+
+```ts
+DispatchedDateTime: z.iso
+  .datetime({ offset: true })
+  .transform((date) => new Date(date).toISOString())
+  .pipe(z.iso.datetime({ precision: 3 })),
+```
+
+Write a handler instead for a route that:
+
+- makes more than one call;
+- answers an error with a body of its own, or answers `NOT_FOUND` as an empty success;
+- needs an input the request doesn't carry, or a field under another name than the operation's;
+- takes a sealed value.
+
+A handler that makes several calls can still leave a gateway's error to the SDK, by returning it:
+see [When a gateway call fails](/flex-platform/domains/handlers/#when-a-gateway-call-fails).
+
 ## Errors
 
 The compiler reports most broken rules on the field that broke them. `defineDomain` checks the
@@ -223,7 +283,17 @@ rest as `src/domain.ts` is imported:
 - two keys for one route;
 - an `operationId` that isn't camel case, or is used twice;
 - a blank `description`;
-- a gateway that isn't a client package's function, or two names for one gateway.
+- a gateway that isn't a client package's function, or two names for one gateway;
+- a route with both `handler` and `call`, or neither;
+- a `call` that isn't `"<gateway>.<operation>"`, or names a gateway the domain doesn't declare;
+- a call route that declares other than one success, a failure other than `404: null` and
+  `429: null`, or a `sealed` value;
+- a call route's field in both `params` and `query`, or called `payload`.
+
+The configuration can't see a gateway's operations, so the domain's function checks that each
+call's gateway has its operation as it loads, and throws the same error if not.
+[`flex build`](/flex-platform/domains/lambda-handler/#building-the-function) loads the function, so
+the build fails on it.
 
 It also checks what the types hold, in case a configuration bypassed them. It throws an error
 that lists every problem, each written as `<field>: <problem>, <fix>`:

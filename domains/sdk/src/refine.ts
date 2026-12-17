@@ -35,7 +35,7 @@ type FieldCheck<Route> =
     : {
         readonly [
           Field in UnknownFields<Route>
-        ]: Problem<`unknown field "${Field}", must be one of: handler, operationId, description, params, query, body, sealed, responses`>;
+        ]: Problem<`unknown field "${Field}", must be one of: handler, call, operationId, description, params, query, body, sealed, responses`>;
       };
 
 // The fields a route's `params` or `query` object declares, each with its schema, and none when
@@ -241,8 +241,22 @@ type HandlerCheck<Key extends string, Route> =
         }
     : unknown;
 
+// A route answers with its handler, or with a call: one of the two, never both.
+type AnswerCheck<Key extends string, Route> =
+  HasField<Route, "handler"> extends true
+    ? HasField<Route, "call"> extends true
+      ? {
+          readonly call: Problem<"call not allowed beside a handler, a route takes one of handler and call">;
+        }
+      : HandlerCheck<Key, Route>
+    : HasField<Route, "call"> extends true
+      ? unknown
+      : {
+          readonly handler: Problem<"handler missing, a route takes a handler or a call">;
+        };
+
 type RefineRoute<Key extends string, Route> = StructureCheck<Key, Route> &
-  HandlerCheck<Key, Route>;
+  AnswerCheck<Key, Route>;
 
 export type RefinedRoutes<Routes extends DomainRoutes> = {
   readonly [Key in keyof Routes & string]: RefineRoute<Key, Routes[Key]>;

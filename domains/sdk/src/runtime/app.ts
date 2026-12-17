@@ -34,13 +34,17 @@ import { routeMatcher } from "@repo/utils/route-matcher";
 import type { Logger } from "pino";
 import type { ZodType } from "zod";
 
-import { checkDomain } from "../check-domain.ts";
+import { checkDomain, DomainConfigError } from "../check-domain.ts";
 import type { ServerErrorStatusCode } from "../http.ts";
 import type { DomainConfig } from "../types.ts";
 import type { CallerToken } from "./caller-token.ts";
 import { readCallerToken } from "./caller-token.ts";
-import type { CompiledRoute } from "./compile-route.ts";
-import { compileRoute } from "./compile-route.ts";
+import type {
+  CompiledRoute,
+  DomainGateway,
+  HandlerArgument,
+} from "./compile-route.ts";
+import { compileRoute, operationProblems } from "./compile-route.ts";
 import type { DeadlineOutcome } from "./deadline.ts";
 import { ANSWER_MARGIN_MS, runBeforeDeadline } from "./deadline.ts";
 import type {
@@ -386,7 +390,12 @@ async function runHandler(
   try {
     settled = await runBeforeDeadline(deadline, (signal) =>
       withCallerContext(caller, () =>
-        route.handler({ ...input, signal, log, gateways }),
+        route.handler({
+          ...input,
+          signal,
+          log,
+          gateways,
+        } satisfies HandlerArgument),
       ),
     );
   } catch (error: unknown) {
@@ -442,6 +451,15 @@ async function runHandler(
         part: "response",
         frames: describeUnexpectedError(checked.error).frames,
       },
+    });
+  }
+
+  // A call route's result is the SDK's own, so a problem with it is the gateway's data, which its
+  // response's schema refused. Nothing of the data is logged.
+  if (checked.kind === "problem" && route.call !== undefined) {
+    return refusal(502, "gateway: answered with data its route refuses", {
+      event: "domain_gateway_data_refused",
+      details: { problem: checked.problem, ...route.call },
     });
   }
 
@@ -585,20 +603,29 @@ export function createApp(
 
   const logger = createLogger(domain.name, options);
 
+  // One client for each gateway, made once and shared by every request. A client reads its
+  // environment on its first call, not as it is made. Made before the routes are compiled, since a
+  // call route is compiled to its client's function.
+  const declared = new Map<string, DomainGateway>(
+    Object.entries(domain.gateways ?? {}).map(([name, create]) => [
+      name,
+      { gatewayId: create.gatewayId, client: create() },
+    ]),
+  );
+
+  const gateways = Object.fromEntries(
+    [...declared].map(([name, { client }]) => [name, client]),
+  );
+
+  const problems = operationProblems(domain.routes, declared);
+
+  if (problems.length > 0) throw new DomainConfigError(problems);
+
   const routes = Object.entries(domain.routes).map(([key, route]) =>
-    compileRoute(key, route),
+    compileRoute(key, route, declared),
   );
 
   const matchRoute = routeMatcher(routes);
-
-  // One client for each gateway, made once and shared by every request. A client reads its
-  // environment on its first call, not as it is made.
-  const gateways = Object.fromEntries(
-    Object.entries(domain.gateways ?? {}).map(([name, create]) => [
-      name,
-      create(),
-    ]),
-  );
 
   async function respond(
     request: AppRequest,

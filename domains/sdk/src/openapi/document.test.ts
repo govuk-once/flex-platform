@@ -3,6 +3,7 @@ import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import domain from "../../test/fixtures/domain.ts";
+import { noticesGateway } from "../../test/fixtures/notices.ts";
 import { DomainConfigError } from "../check-domain.ts";
 import type { RouteConfig } from "../types.ts";
 import { buildOpenApiDocument } from "./document.ts";
@@ -242,6 +243,54 @@ describe("buildOpenApiDocument", () => {
         },
       },
     });
+  });
+
+  it("describes a call route as any other, its converting response as the schema it pipes to", async () => {
+    const doc = buildOpenApiDocument(
+      {
+        name: "domain-a",
+        gateways: { notices: noticesGateway(() => undefined) },
+        routes: {
+          "GET /v1/notices/{noticeId}": {
+            call: "notices.getNotice",
+            params: z.object({ noticeId: z.string() }),
+            responses: {
+              200: z.object({
+                id: z.string(),
+                dispatched: z.iso
+                  .datetime({ offset: true })
+                  .transform((date) => new Date(date).toISOString())
+                  .pipe(z.iso.datetime({ precision: 3 })),
+              }),
+              404: null,
+            },
+          },
+        },
+      },
+      { version: "1" },
+    );
+
+    const operation = operationOf(doc, "/v1/notices/{noticeId}", "get");
+
+    await expectValid(doc);
+    expect(operation.responses["200"]?.content).toEqual({
+      "application/json": {
+        schema: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            dispatched: {
+              type: "string",
+              format: "date-time",
+              pattern: expect.any(String) as string,
+            },
+          },
+          required: ["id", "dispatched"],
+          additionalProperties: false,
+        },
+      },
+    });
+    expect(Object.keys(operation.responses)).toContain("404");
   });
 
   it("holds each named schema, recursive ones too, as a component beside the platform's failure body", async () => {

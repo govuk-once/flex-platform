@@ -33,8 +33,11 @@ export type SealedConfig =
 export interface RouteConfig {
   // Not a function type: checking a handler against one would read its signature, and so the
   // registered configuration, while the configuration's own type is still being worked out.
-  // HandlerCheck holds it to the route's key instead.
-  readonly handler: object;
+  // HandlerCheck holds it to the route's key instead. A route has a handler or a call, never both:
+  // the refined types and checkDomain hold it to one.
+  readonly handler?: object;
+  /** The one gateway operation the route answers with, as `"<gateway>.<operation>"`. */
+  readonly call?: string;
   readonly operationId?: string;
   readonly description?: string;
   readonly params?: ZodObject;

@@ -15,6 +15,8 @@ import { z } from "zod";
 import type { LogLine } from "../../test/fixtures/captured-logs.ts";
 import { captureLogs } from "../../test/fixtures/captured-logs.ts";
 import domain from "../../test/fixtures/domain.ts";
+import type { NoticesCall } from "../../test/fixtures/notices.ts";
+import { NOTICE, noticesGateway } from "../../test/fixtures/notices.ts";
 import { TodoParamsSchema, TodoSchema } from "../../test/fixtures/schemas.ts";
 import {
   createTestClient,
@@ -57,7 +59,7 @@ const TODO = { id: "1", title: "Renew", done: false };
 
 // A domain of one route, so a test's handler is written where it is used.
 function domainWithHandler(
-  handler: RouteConfig["handler"],
+  handler: object,
   responses: RouteConfig["responses"],
   { key = TEST_ROUTE, ...route }: Partial<RouteConfig> & { key?: string } = {},
 ): DomainConfig {
@@ -1108,6 +1110,432 @@ describe("createApp", () => {
           }),
         }),
       ]);
+    });
+  });
+
+  describe("a call route", () => {
+    const NoticeSchema = z.object({
+      id: z.string(),
+      status: z.enum(["READ", "UNREAD"]),
+      tags: z.array(z.string()),
+    });
+
+    const NoticeParams = z.object({ noticeId: z.string() });
+
+    // A domain of one call route, whose gateway answers each call with `answer`.
+    function callDomain(
+      key: string,
+      route: RouteConfig,
+      answer: (call: NoticesCall) => unknown,
+    ): DomainConfig {
+      return {
+        name: "domain-a",
+        gateways: { notices: noticesGateway(answer) },
+        routes: { [key]: route },
+      };
+    }
+
+    const succeed = (data: unknown) => () => ({
+      ok: true,
+      outcome: "ok",
+      data,
+    });
+
+    it.each<
+      [
+        string,
+        string,
+        RouteConfig,
+        (client: ReturnType<typeof createTestClient>) => Promise<Response>,
+        unknown,
+      ]
+    >([
+      [
+        "params alone",
+        "GET /v1/notices/{noticeId}",
+        {
+          call: "notices.getNotice",
+          params: NoticeParams,
+          responses: { 200: NoticeSchema },
+        },
+        (client) => client.get("/v1/notices/n-1"),
+        { noticeId: "n-1" },
+      ],
+      [
+        "query alone",
+        "GET /v1/notices",
+        {
+          call: "notices.searchNotices",
+          query: z.strictObject({
+            status: z.enum(["READ", "UNREAD"]).optional(),
+            tag: z.array(z.string()).optional(),
+          }),
+          responses: { 200: z.array(NoticeSchema) },
+        },
+        (client) => client.get("/v1/notices?tag=a&tag=b"),
+        { tag: ["a", "b"] },
+      ],
+      [
+        "the body alone, as the payload",
+        "POST /v1/notices",
+        {
+          call: "notices.createNotice",
+          body: z.strictObject({ note: z.string() }),
+          responses: { 201: null },
+        },
+        (client) => client.post("/v1/notices", { note: "Renew" }),
+        { payload: { note: "Renew" } },
+      ],
+      [
+        "params, query and a body its schema reshapes",
+        "PATCH /v1/notices/{noticeId}",
+        {
+          call: "notices.updateNotice",
+          params: NoticeParams,
+          query: z.strictObject({ notify: z.boolean().optional() }),
+          body: z
+            .strictObject({ read: z.boolean() })
+            .transform(({ read }) => ({ status: read ? "READ" : "UNREAD" })),
+          responses: { 202: null },
+        },
+        (client) => client.patch("/v1/notices/n-1?notify=true", { read: true }),
+        { noticeId: "n-1", notify: true, payload: { status: "READ" } },
+      ],
+      [
+        "nothing",
+        "GET /v1/notices",
+        {
+          call: "notices.listNotices",
+          responses: { 200: z.array(NoticeSchema) },
+        },
+        (client) => client.get("/v1/notices"),
+        {},
+      ],
+    ])(
+      "builds the operation's input from %s",
+      async (_case, key, route, send, input) => {
+        const answer = vi.fn(({ operation }: NoticesCall) =>
+          succeed(operation === "getNotice" ? NOTICE : [NOTICE])(),
+        );
+
+        const response = await send(
+          createTestClient(callDomain(key, route, answer)),
+        );
+
+        expect(response.status).toBeLessThan(300);
+        expect(answer).toHaveBeenCalledExactlyOnceWith({
+          operation: route.call?.split(".")[1],
+          input,
+        });
+      },
+    );
+
+    it("answers with its one success, the data written by the response's schema, and logs the call and the request", async () => {
+      const client = createTestClient(
+        callDomain(
+          "GET /v1/notices/{noticeId}",
+          {
+            call: "notices.getNotice",
+            params: NoticeParams,
+            responses: { 200: NoticeSchema },
+          },
+          succeed({ ...NOTICE, note: SECRET }),
+        ),
+      );
+
+      const response = await client.get("/v1/notices/n-1");
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-rejected-by")).toBeNull();
+      // A field the schema doesn't declare never leaves, though no code of the domain's ran.
+      expect(await response.json()).toEqual(NOTICE);
+      expect(client.lines).toEqual([
+        expect.objectContaining({
+          level: 30,
+          msg: "gateway: call answered",
+          ...telemetry("domain_gateway_called", {
+            gateway: "notices",
+            operation: "getNotice",
+            outcome: "ok",
+          }),
+        }),
+        expect.objectContaining({
+          level: 30,
+          msg: "request: answered by its route",
+          route: "GET /v1/notices/{noticeId}",
+          ...telemetry("domain_request_answered", { status: 200 }),
+        }),
+      ]);
+      expectNotLogged(client.lines, SECRET);
+    });
+
+    it.each<[string, number]>([
+      ["dropped by a success declared null", 202],
+      ["dropped by a 204", 204],
+    ])("answers with its data %s", async (_case, status) => {
+      const client = createTestClient(
+        callDomain(
+          "PATCH /v1/notices/{noticeId}",
+          {
+            call: "notices.updateNotice",
+            params: NoticeParams,
+            body: z.strictObject({}),
+            responses: { [status]: null },
+          },
+          () => ({ ok: true, outcome: "accepted", data: { note: SECRET } }),
+        ),
+      );
+
+      const response = await client.patch("/v1/notices/n-1", {});
+
+      expect(response.status).toBe(status);
+      expect(await response.text()).toBe("");
+    });
+
+    it.each<[string, RouteConfig["responses"], number, string]>([
+      [
+        "NOT_FOUND",
+        { 200: NoticeSchema, 404: null },
+        404,
+        "request: answered by its route",
+      ],
+      [
+        "UPSTREAM_TIMEOUT",
+        { 200: NoticeSchema, 404: null },
+        504,
+        "handler: returned a server error",
+      ],
+    ])(
+      "answers a gateway's %s by the rule a handler's error envelope follows",
+      async (code, responses, status, msg) => {
+        const client = createTestClient(
+          callDomain(
+            "GET /v1/notices/{noticeId}",
+            { call: "notices.getNotice", params: NoticeParams, responses },
+            () => ({ ok: false, error: { code } }),
+          ),
+        );
+
+        const response = await client.get("/v1/notices/n-1");
+
+        expect(response.status).toBe(status);
+        expect(response.headers.get("x-rejected-by")).toBeNull();
+        expect(client.lines.at(-1)).toMatchObject({
+          msg,
+          telemetry: { details: { status } },
+        });
+      },
+    );
+
+    it("answers data its response's schema refuses with a 502, logged at warn without the data", async () => {
+      const client = createTestClient(
+        callDomain(
+          "GET /v1/notices/{noticeId}",
+          {
+            call: "notices.getNotice",
+            params: NoticeParams,
+            responses: { 200: NoticeSchema },
+          },
+          succeed({ ...NOTICE, status: SECRET }),
+        ),
+      );
+
+      const response = await client.get("/v1/notices/n-1");
+
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-rejected-by")).toBe("domain");
+      expect(await response.json()).toEqual({
+        message: "Bad gateway",
+        type: "server_error",
+      });
+      expect(client.lines.at(-1)).toEqual(
+        expect.objectContaining({
+          level: 40,
+          msg: "gateway: answered with data its route refuses",
+          ...telemetry("domain_gateway_data_refused", {
+            status: 502,
+            problem: "body: invalid, must match the schema for status 200",
+            gateway: "notices",
+            operation: "getNotice",
+          }),
+        }),
+      );
+      expectNotLogged(client.lines, SECRET);
+    });
+
+    it("answers a response's schema that throws with a 500, as for a handler", async () => {
+      const client = createTestClient(
+        callDomain(
+          "GET /v1/notices",
+          {
+            call: "notices.listNotices",
+            responses: {
+              200: z.array(NoticeSchema).transform(() => {
+                throw new Error(SECRET);
+              }),
+            },
+          },
+          succeed([NOTICE]),
+        ),
+      );
+
+      const response = await client.get("/v1/notices");
+
+      expect(response.status).toBe(500);
+      expect(client.lines.at(-1)).toMatchObject({
+        msg: "response: failed, its schema threw",
+      });
+    });
+
+    it("answers a call the gateway doesn't answer as a handler's uncaught failure", async () => {
+      const failing = Object.assign(
+        () => ({
+          listNotices: () =>
+            Promise.reject(
+              new GatewayInvocationError(
+                "function_error",
+                "The gateway did not answer",
+                { gateway: "notices", operation: "listNotices" },
+              ),
+            ),
+        }),
+        { gatewayId: "notices" },
+      );
+
+      const client = createTestClient({
+        name: "domain-a",
+        gateways: { notices: failing },
+        routes: {
+          "GET /v1/notices": {
+            call: "notices.listNotices",
+            responses: { 200: z.array(NoticeSchema) },
+          },
+        },
+      });
+
+      const response = await client.get("/v1/notices");
+
+      expect(response.status).toBe(502);
+      expect(client.lines).toEqual([
+        expect.objectContaining({
+          msg: "gateway: call failed, uncaught by the handler",
+          ...telemetry("domain_gateway_call_uncaught", {
+            status: 502,
+            reason: "function_error",
+            gateway: "notices",
+            operation: "listNotices",
+          }),
+        }),
+      ]);
+    });
+
+    // The call is logged as timed out, which is how a gateway's timeouts are counted. The client
+    // times out with AbortSignal.timeout, which the fake clock doesn't move, so here it runs on the
+    // fake clock's own timers. The request's signal aborts as the deadline passes, first, so a
+    // call passing it on would be logged as abandoned.
+    it("answers a call past the deadline with a 504, as for a handler, its call timed out", async () => {
+      vi.useFakeTimers();
+
+      const timeout = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => {
+          const controller = new AbortController();
+
+          setTimeout(() => {
+            controller.abort(new DOMException("Timed out", "TimeoutError"));
+          }, ms);
+
+          return controller.signal;
+        });
+
+      try {
+        const client = createTestClient(
+          callDomain(
+            "GET /v1/notices",
+            {
+              call: "notices.listNotices",
+              responses: { 200: z.array(NoticeSchema) },
+            },
+            () => new Promise(() => undefined),
+          ),
+          { remainingTimeMs: 550 },
+        );
+
+        const response = await settled(client.get("/v1/notices"));
+
+        await vi.advanceTimersByTimeAsync(10);
+
+        expect(response.status).toBe(504);
+        expect(client.lines).toEqual([
+          expect.objectContaining({
+            msg: "handler: passed the request's deadline",
+            ...telemetry("domain_deadline_passed", {
+              status: 504,
+              step: "handler",
+            }),
+          }),
+          expect.objectContaining({
+            msg: "gateway: call failed",
+            ...telemetry("domain_gateway_called", {
+              gateway: "notices",
+              operation: "listNotices",
+              reason: "timed_out",
+            }),
+          }),
+        ]);
+      } finally {
+        timeout.mockRestore();
+      }
+    });
+
+    it("refuses, as the function loads, an operation its gateway does not have", () => {
+      expect(() =>
+        createTestClient(
+          callDomain(
+            "GET /v1/notices",
+            { call: "notices.listNotes", responses: { 200: null } },
+            succeed([]),
+          ),
+        ),
+      ).toThrow(
+        new DomainConfigError([
+          'routes["GET /v1/notices"].call: operation "listNotes" not found, gateway "notices" has no such operation',
+        ]),
+      );
+    });
+
+    it("refuses an operation that every object inherits", () => {
+      expect(() =>
+        createTestClient(
+          callDomain(
+            "GET /v1/notices",
+            { call: "notices.constructor", responses: { 200: null } },
+            succeed([]),
+          ),
+        ),
+      ).toThrow(DomainConfigError);
+    });
+
+    it("answers beside a handler in one domain", async () => {
+      const client = createTestClient({
+        name: "domain-a",
+        gateways: { notices: noticesGateway(succeed([NOTICE])) },
+        routes: {
+          "GET /v1/notices": {
+            call: "notices.listNotices",
+            responses: { 200: z.array(NoticeSchema) },
+          },
+          "GET /v1/count": {
+            handler: () => ({ status: 200, body: { count: 1 } }),
+            responses: { 200: z.object({ count: z.number() }) },
+          },
+        },
+      });
+
+      expect(await (await client.get("/v1/notices")).json()).toEqual([NOTICE]);
+      expect(await (await client.get("/v1/count")).json()).toEqual({
+        count: 1,
+      });
     });
   });
 

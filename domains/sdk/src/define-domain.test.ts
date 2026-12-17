@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import domain from "../test/fixtures/domain.ts";
+import { noticesGateway } from "../test/fixtures/notices.ts";
 import { getTodo } from "../test/fixtures/routes/get-todo.ts";
 import {
   CreateTodoSchema,
@@ -300,5 +301,54 @@ describe("defineDomain", () => {
     expectTypeOf<keyof DomainConfig>().toEqualTypeOf<
       "name" | "description" | "gateways" | "routes"
     >();
+  });
+
+  describe("a call route", () => {
+    const createNotices = noticesGateway(() => undefined);
+
+    const GET = {
+      call: "notices.getNotice",
+      params: z.object({ noticeId: z.string() }),
+      responses: { 200: z.object({ id: z.string() }), 404: null },
+    } as const;
+
+    const KEY = "GET /v1/notices/{noticeId}";
+
+    const answers = {
+      "a call alone": { key: KEY, route: GET, at: [] },
+      "a handler beside the call": {
+        key: KEY,
+        route: { ...GET, handler: getTodo },
+        at: ["call"],
+      },
+      "neither a handler nor a call": {
+        key: KEY,
+        route: { params: GET.params, responses: GET.responses },
+        at: ["handler"],
+      },
+    } as const;
+
+    it("takes a handler or a call, never both", () => {
+      type Answers = typeof answers;
+
+      expectTypeOf<RefusedAtEach<Answers>>().toEqualTypeOf<Expected<Answers>>();
+
+      const load =
+        ({ key, route }: RouteCase) =>
+        () =>
+          checkDomain({
+            name: "domain-a",
+            gateways: { notices: createNotices },
+            routes: { [key]: route },
+          });
+
+      expect(load(answers["a call alone"])).not.toThrow();
+      expect(load(answers["a handler beside the call"])).toThrow(
+        DomainConfigError,
+      );
+      expect(load(answers["neither a handler nor a call"])).toThrow(
+        DomainConfigError,
+      );
+    });
   });
 });

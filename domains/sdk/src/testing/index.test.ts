@@ -120,6 +120,26 @@ describe("createTestClient", () => {
     });
   });
 
+  it("answers a call route from the gateway's mock, as it answers a handler's", async () => {
+    const client = await createTestClient(
+      {
+        ...domain,
+        routes: {
+          "GET /v1/me": { call: "store.whoAmI", responses: { 200: ANSWER } },
+        },
+      },
+      { gateways: mocks },
+    );
+
+    const response = await client.get("/v1/me");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      pairwiseId: "default",
+      mockGateways: ["store", "audit"],
+    });
+  });
+
   it("sends as another caller it was given, by name", async () => {
     const client = await createTestClient(domain, {
       gateways: mocks,

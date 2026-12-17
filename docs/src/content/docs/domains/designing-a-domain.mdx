@@ -18,7 +18,7 @@ upstream operations needed to do it. A domain's API can combine these operations
 
 | Shape | What the domain does | Example |
 |---|---|---|
-| One upstream call | Calls a gateway operation and presents its result through the domain's API. | Reading a user's notification preferences. |
+| One upstream call | Calls a gateway operation and presents its result through the domain's API, often with a [call route](/flex-platform/domains/configuration/#call-routes) and no handler. | Reading a user's notification preferences. |
 | Several upstream calls | Resolves dependencies between calls and combines their results. | Looking up a user's notification identifier, then retrieving their notifications. |
 | Local computation | Computes a response from the request and bundled reference data. | Returning a derived value without contacting an upstream. |
 

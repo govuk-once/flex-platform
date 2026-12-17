@@ -8,15 +8,21 @@
 // before anything is thrown, so one run reports them all.
 //
 // A handler is checked only to be a function. The route it was typed for exists only in the
-// types, which hold it there.
+// types, which hold it there. A call is checked to name a declared gateway: whether the gateway
+// has the operation is checked by createApp, which has the clients.
 
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
+import { PAYLOAD_FIELD } from "@repo/platform-contract/payload-field";
 import { isCamelCase } from "@repo/utils/is-camel-case";
 import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
 import { ZodObject, ZodType } from "zod";
 
-import { NULL_BODY_STATUS_CODES, RESPONSE_STATUS_CODES } from "./http.ts";
+import {
+  NULL_BODY_STATUS_CODES,
+  RESPONSE_STATUS_CODES,
+  SUCCESS_STATUS_CODES,
+} from "./http.ts";
 import type { ParameterLocation } from "./input-rules.ts";
 import {
   acceptsUndeclaredFields,
@@ -37,6 +43,7 @@ const DOMAIN_CONFIG_FIELDS: ReadonlySet<string> = new Set([
 
 const ROUTE_CONFIG_FIELDS: ReadonlySet<string> = new Set([
   "handler",
+  "call",
   "operationId",
   "description",
   "params",
@@ -62,6 +69,18 @@ const ACCEPTED_STATUS_CODES = RESPONSE_STATUS_CODES.join(", ");
 const NULL_BODY_STATUSES: ReadonlySet<string> = new Set(
   NULL_BODY_STATUS_CODES.map(String),
 );
+
+const SUCCESS_STATUSES: ReadonlySet<string> = new Set(
+  SUCCESS_STATUS_CODES.map(String),
+);
+
+// The failures the SDK answers a gateway's error with by itself, so the only ones a call route
+// declares, each with no body.
+const CALL_FAILURE_STATUSES: ReadonlySet<string> = new Set(["404", "429"]);
+
+const CALL_FORM = /^([^.]+)\.([^.]+)$/;
+
+const CALL_RULE = 'must be "<gateway>.<operation>"';
 
 const NAME_RULE =
   "1 to 32 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen";
@@ -241,10 +260,126 @@ function sealedProblems(at: string, sealed: unknown): string[] {
   return convertedInputProblems(schema, `${at}.${form}`);
 }
 
+function callNameProblems(
+  at: string,
+  call: unknown,
+  gatewayNames: readonly string[],
+): string[] {
+  if (typeof call !== "string") return [`${at}: invalid type, ${CALL_RULE}`];
+
+  const [, gateway] = CALL_FORM.exec(call) ?? [];
+
+  if (gateway === undefined) return [`${at}: invalid format, ${CALL_RULE}`];
+
+  if (gatewayNames.includes(gateway)) return [];
+
+  return [
+    `${at}: gateway ${JSON.stringify(gateway)} not declared, must be one of the domain's gateways${
+      gatewayNames.length === 0 ? "" : `: ${gatewayNames.join(", ")}`
+    }`,
+  ];
+}
+
+// One success, whose status every outcome answers with, and failures the SDK can answer with by
+// itself.
+function callResponsesProblems(at: string, responses: unknown): string[] {
+  if (!isRecord(responses)) return [];
+
+  const statuses = Object.keys(responses);
+
+  const successes = statuses.filter((status) => SUCCESS_STATUSES.has(status));
+
+  return [
+    ...(successes.length === 1
+      ? []
+      : [
+          `${at}: must declare one success on a call route, one of: ${SUCCESS_STATUS_CODES.join(", ")}`,
+        ]),
+    ...statuses
+      .filter(
+        (status) =>
+          !SUCCESS_STATUSES.has(status) &&
+          !(CALL_FAILURE_STATUSES.has(status) && responses[status] === null),
+      )
+      .map(
+        (status) =>
+          `${at}[${status}]: not allowed on a call route, its only failures are 404: null and 429: null`,
+      ),
+  ];
+}
+
+function shapeKeys(schema: unknown): string[] {
+  return schema instanceof ZodObject ? Object.keys(schema.shape) : [];
+}
+
+// The call's input takes params and query by name, and the body as the payload, so each name
+// is given once.
+function callInputProblems(
+  at: string,
+  params: unknown,
+  query: unknown,
+): string[] {
+  const paramKeys = shapeKeys(params);
+  const queryKeys = shapeKeys(query);
+
+  return [
+    ...queryKeys
+      .filter((field) => paramKeys.includes(field))
+      .map(
+        (field) =>
+          `${at}.query.${field}: also in params, a call's input takes each name once`,
+      ),
+    ...[
+      ...paramKeys.map((field) => ["params", field] as const),
+      ...queryKeys.map((field) => ["query", field] as const),
+    ]
+      .filter(([, field]) => field === PAYLOAD_FIELD)
+      .map(
+        ([part, field]) =>
+          `${at}.${part}.${field}: not allowed on a call route, a call takes the body as ${PAYLOAD_FIELD}`,
+      ),
+  ];
+}
+
+function answerProblems(
+  at: string,
+  route: Record<string, unknown>,
+  gatewayNames: readonly string[],
+): string[] {
+  const hasHandler = Object.hasOwn(route, "handler");
+  const hasCall = Object.hasOwn(route, "call");
+
+  if (hasHandler && hasCall) {
+    return [`${at}: handler and call both set, a route takes one of them`];
+  }
+
+  if (!hasCall) {
+    return typeof route.handler === "function"
+      ? []
+      : [
+          hasHandler
+            ? `${at}.handler: invalid type, must be a function`
+            : `${at}.handler: missing, a route takes a handler or a call`,
+        ];
+  }
+
+  return [
+    ...callNameProblems(`${at}.call`, route.call, gatewayNames),
+    ...(route.sealed === undefined
+      ? []
+      : [
+          `${at}.sealed: not allowed on a call route, its value has nowhere to go`,
+        ]),
+    ...callResponsesProblems(`${at}.responses`, route.responses),
+    ...callInputProblems(at, route.params, route.query),
+  ];
+}
+
 function routeProblems(
   key: string,
   route: unknown,
   parsed: ParsedRouteKey | undefined,
+  gatewayNames: readonly string[],
 ): string[] {
   const at = routeAt(key);
 
@@ -256,22 +391,11 @@ function routeProblems(
     (field) => `${at}.${field}`,
   );
 
-  const {
-    handler,
-    operationId,
-    description,
-    params,
-    query,
-    body,
-    sealed,
-    responses,
-  } = route;
-
-  if (typeof handler !== "function") {
-    problems.push(`${at}.handler: invalid type, must be a function`);
-  }
+  const { operationId, description, params, query, body, sealed, responses } =
+    route;
 
   problems.push(
+    ...answerProblems(at, route, gatewayNames),
     ...optionalStringProblems(
       `${at}.operationId`,
       operationId,
@@ -448,6 +572,8 @@ function domainProblems(config: unknown): readonly string[] {
 
   const entries = Object.entries(routes);
 
+  const gatewayNames = isRecord(gateways) ? Object.keys(gateways) : [];
+
   if (entries.length === 0) {
     problems.push("routes: empty, declare at least one route");
   }
@@ -466,7 +592,12 @@ function domainProblems(config: unknown): readonly string[] {
     }
 
     problems.push(
-      ...routeProblems(key, route, result.ok ? result.route : undefined),
+      ...routeProblems(
+        key,
+        route,
+        result.ok ? result.route : undefined,
+        gatewayNames,
+      ),
     );
   }
 

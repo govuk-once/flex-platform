@@ -8,7 +8,9 @@ import HandlerResultDiagram from "../../../components/HandlerResultDiagram.astro
 A handler is the function that answers one route. A route's
 [configuration](/flex-platform/domains/configuration/#routes) names its handler, and the
 [domain SDK](/flex-platform/domains/overview/#domain-sdk) calls it once the request's input has passed
-the route's schemas. See [Requests](/flex-platform/domains/requests/) for the steps before it.
+the route's schemas. See [Requests](/flex-platform/domains/requests/) for the steps before it. A
+route that only calls one gateway operation can name the operation instead, and needs no handler:
+see [Call routes](/flex-platform/domains/configuration/#call-routes).
 
 ## Typing a handler
 

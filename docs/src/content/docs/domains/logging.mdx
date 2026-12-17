@@ -75,9 +75,9 @@ Some events hold more, as [Messages](#messages) lists:
 |---|---|
 | `part` | The part of the request refused, or whose schema threw: `query`, `params`, `body`, `unsealed`, or `response` for the response's schema |
 | `reason` | Why a part was refused, or why a gateway call failed |
-| `gateway`, `operation` | The gateway and the operation of a call that failed, as the [client names them](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer) |
+| `gateway`, `operation` | The gateway and the operation of a call that failed, as the [client names them](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer), or of a [call route](/flex-platform/domains/configuration/#call-routes) whose data was refused |
 | `step` | Where the deadline passed: `before_handler`, `handler` or `response` |
-| `problem` | The field of the handler's result, and the rule it broke |
+| `problem` | The field of the handler's result, or of a call route's, and the rule it broke |
 | `frames` | Where code threw, as file, line and column |
 
 A refused part's `reason` names the fault, never the part, so one reason counts the same fault in
@@ -88,6 +88,10 @@ A new version of the SDK only adds fields, events and details to this line, and 
 removes one, so a filter or alarm built on them keeps working.
 
 ### Messages
+
+A [call route](/flex-platform/domains/configuration/#call-routes) has no handler, but its call is
+run as one is, so its lines are a handler's: `handler: passed the request's deadline` and
+`handler: returned a server error` are written for a call route too.
 
 | Message | Event | Its own details | Status | Level |
 |---|---|---|---|---|
@@ -118,6 +122,7 @@ removes one, so a filter or alarm built on them keeps working.
 | `handler: passed the request's deadline` | `domain_deadline_passed` | `step`: `handler` | 504 | `warn` |
 | `handler: returned a server error` | `domain_request_server_error` | — | 500, 502, 503 or 504 | `warn` |
 | `handler: returned a result its route does not allow` | `domain_result_invalid` | `problem` | 500 | `error` |
+| `gateway: answered with data its route refuses` | `domain_gateway_data_refused` | `problem`, `gateway`, `operation` | 502 | `warn` |
 | `handler: threw an unexpected error` | `domain_handler_failed` | `frames` | 500 | `error` |
 | `gateway: call failed, uncaught by the handler` | `domain_gateway_call_uncaught` | `reason`: the [call's failure](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer), and `gateway` and `operation` when the error names them | 500, 502 or 504 | `warn` |
 | `response: failed, its schema threw` | `domain_schema_failed` | `part`: `response`, `frames` | 500 | `error` |
@@ -126,7 +131,7 @@ removes one, so a filter or alarm built on them keeps working.
 
 ## A gateway call's line
 
-The SDK writes one line for each gateway call a handler makes, once the call
+The SDK writes one line for each gateway call a handler or a call route makes, once the call
 [settles](/flex-platform/domains/calling-gateways/#when-a-call-settles). It holds the same fields
 as the request's line, `route` included, with the call's `callId` beside them, and its own
 `telemetry`.
