@@ -6,7 +6,7 @@ import Diagram from "./Diagram.astro";
 
 <Diagram title="From what a handler does to what is sent" minWidth={600} maxWidth={880}>
   <svg
-    viewBox="0 0 880 560"
+    viewBox="0 0 880 636"
     role="img"
     aria-labelledby="handler-result-title handler-result-desc"
   >
@@ -14,7 +14,9 @@ import Diagram from "./Diagram.astro";
     <desc id="handler-result-desc">
       The handler's own answers: for a status its route declares, with a body the schema accepts, the
       SDK sends that status and the schema's output. For a 500, 502, 503 or 504 with no body, it sends
-      that status with the platform's failure body. The SDK's answers instead, each with
+      that status with the platform's failure body. For a gateway's error envelope, it sends a status
+      for the error's code: a 404 or 429 the route declares with no body, or a 502, 503 or 504 with
+      the platform's failure body. The SDK's answers instead, each with
       x-rejected-by: domain: for any other result, 500. For an error the handler throws, 500. For a
       gateway call that gave no answer and that the handler lets through, 500, 502 or 504, by its
       reason. For a handler that passes the deadline, 504.
@@ -53,41 +55,49 @@ import Diagram from "./Diagram.astro";
     <text class="label start" x="516" y="147">That status</text>
     <text class="note" x="516" y="168">and the platform's failure body</text>
 
-    <!-- The SDK's answers -->
-    <text class="title" x="500" y="222">The SDK's own answer instead</text>
-    <text class="note mono" x="500" y="242">x-rejected-by: domain</text>
+    <rect class="box" x="20" y="198" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="223">Returns a gateway's error envelope</text>
+    <text class="note" x="36" y="244">as its call answered it</text>
+    <line class="flow" x1="420" y1="228" x2="498" y2="228"></line>
+    <rect class="box accent" x="500" y="198" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="223">A status for its code</text>
+    <text class="note" x="516" y="244">a 404 or 429 declared null, or a 502, 503 or 504</text>
 
-    <rect class="box" x="20" y="256" width="400" height="60" rx="6"></rect>
-    <text class="label start" x="36" y="281">Returns anything else</text>
-    <text class="note" x="36" y="302">such as a status its route doesn't declare</text>
-    <line class="answer" x1="420" y1="286" x2="498" y2="286"></line>
-    <rect class="external" x="500" y="256" width="360" height="60" rx="6"></rect>
-    <text class="label start" x="516" y="281">500</text>
-    <text class="note" x="516" y="302">the log line names the field and the rule</text>
+    <!-- The SDK's answers -->
+    <text class="title" x="500" y="298">The SDK's own answer instead</text>
+    <text class="note mono" x="500" y="318">x-rejected-by: domain</text>
 
     <rect class="box" x="20" y="332" width="400" height="60" rx="6"></rect>
-    <text class="label start" x="36" y="357">Throws</text>
-    <text class="note" x="36" y="378">any error but the one below</text>
+    <text class="label start" x="36" y="357">Returns anything else</text>
+    <text class="note" x="36" y="378">such as a status its route doesn't declare</text>
     <line class="answer" x1="420" y1="362" x2="498" y2="362"></line>
     <rect class="external" x="500" y="332" width="360" height="60" rx="6"></rect>
     <text class="label start" x="516" y="357">500</text>
-    <text class="note" x="516" y="378">the log line says where it was thrown</text>
+    <text class="note" x="516" y="378">the log line names the field and the rule</text>
 
     <rect class="box" x="20" y="408" width="400" height="60" rx="6"></rect>
-    <text class="label start" x="36" y="433">Lets a gateway call's failure through</text>
-    <text class="note mono" x="36" y="454">GatewayInvocationError</text>
+    <text class="label start" x="36" y="433">Throws</text>
+    <text class="note" x="36" y="454">any error but the one below</text>
     <line class="answer" x1="420" y1="438" x2="498" y2="438"></line>
     <rect class="external" x="500" y="408" width="360" height="60" rx="6"></rect>
-    <text class="label start" x="516" y="433">500, 502 or 504</text>
-    <text class="note" x="516" y="454">by the call's reason, which the log line holds</text>
+    <text class="label start" x="516" y="433">500</text>
+    <text class="note" x="516" y="454">the log line says where it was thrown</text>
 
     <rect class="box" x="20" y="484" width="400" height="60" rx="6"></rect>
-    <text class="label start" x="36" y="509">Passes the deadline</text>
-    <text class="note" x="36" y="530">its signal aborts</text>
+    <text class="label start" x="36" y="509">Lets a gateway call's failure through</text>
+    <text class="note mono" x="36" y="530">GatewayInvocationError</text>
     <line class="answer" x1="420" y1="514" x2="498" y2="514"></line>
     <rect class="external" x="500" y="484" width="360" height="60" rx="6"></rect>
-    <text class="label start" x="516" y="509">504</text>
-    <text class="note" x="516" y="530">its work is not stopped</text>
+    <text class="label start" x="516" y="509">500, 502 or 504</text>
+    <text class="note" x="516" y="530">by the call's reason, which the log line holds</text>
+
+    <rect class="box" x="20" y="560" width="400" height="60" rx="6"></rect>
+    <text class="label start" x="36" y="585">Passes the deadline</text>
+    <text class="note" x="36" y="606">its signal aborts</text>
+    <line class="answer" x1="420" y1="590" x2="498" y2="590"></line>
+    <rect class="external" x="500" y="560" width="360" height="60" rx="6"></rect>
+    <text class="label start" x="516" y="585">504</text>
+    <text class="note" x="516" y="606">its work is not stopped</text>
   </svg>
 </Diagram>
 

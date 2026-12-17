@@ -1,13 +1,15 @@
 // What a handler returned, turned into its response: a status its route declares, with a body its
-// schema takes, or a server error with no body. The body sent is the schema's output, so a field
-// the schema does not declare never leaves. Anything else is a mistake in the handler, which the
-// SDK answers for.
+// schema takes, a server error with no body, or a gateway's error envelope, answered by its code.
+// The body sent is the schema's output, so a field the schema does not declare never leaves.
+// Anything else is a mistake in the handler, which the SDK answers for.
 //
 // A problem is written as `<field>: <problem>, <fix>`, as checkDomain writes one. It names no
 // value from the result but its status, since a body can hold a caller's data. A response schema
 // that throws is the schema's failure, not the handler's, and is kept apart.
 
+import type { CallResult } from "@govuk-once/flex-gateway-client/caller";
 import { isRecord } from "@repo/utils/is-record";
+import { ownValue } from "@repo/utils/own-value";
 import type { ZodType } from "zod";
 
 import type { ServerErrorStatusCode } from "../http.ts";
@@ -68,6 +70,61 @@ function toJson(value: unknown): string | undefined {
   }
 }
 
+type ErrorCode = Extract<CallResult, { readonly code: unknown }>["code"];
+
+// A status a route may declare `null` to answer a code with, or a server error.
+type ErrorAnswer =
+  { readonly declared: 404 | 429 } | { readonly status: ServerErrorStatusCode };
+
+// The answer to a gateway's error code. Never a 401 or a 403, which the app reads as an expired
+// token. A 404 or a 429 is sent only when the route declares it `null`, since the SDK cannot write
+// the domain's own body. Any other code, one this SDK does not know included, is the gateway's
+// failure. Read with ownValue, since the code comes from the gateway at request time.
+export const ERROR_ANSWERS = {
+  NOT_FOUND: { declared: 404 },
+  RATE_LIMITED: { declared: 429 },
+  UPSTREAM_TIMEOUT: { status: 504 },
+  UPSTREAM_UNAVAILABLE: { status: 503 },
+} as const satisfies Partial<Record<ErrorCode, ErrorAnswer>>;
+
+function serverErrorResponse(status: ServerErrorStatusCode): CheckedResult {
+  return {
+    kind: "response",
+    response: platformErrorResponse(status),
+    serverError: true,
+  };
+}
+
+// The caller never sees the code. The gateway call's own line already logs it, by operation.
+function gatewayErrorResponse(
+  schemas: ResponseSchemas,
+  result: Readonly<Record<string, unknown>>,
+): CheckedResult {
+  const error = ownValue(result, "error");
+
+  const code = isRecord(error) ? ownValue(error, "code") : undefined;
+
+  if (typeof code !== "string") {
+    return problem(
+      "error: invalid type, must be a gateway's error envelope as its call answered it",
+    );
+  }
+
+  const answer = ownValue<ErrorAnswer>(ERROR_ANSWERS, code) ?? {
+    status: 502,
+  };
+
+  if ("status" in answer) return serverErrorResponse(answer.status);
+
+  return schemas.get(answer.declared) === null
+    ? {
+        kind: "response",
+        response: new Response(null, { status: answer.declared }),
+        serverError: false,
+      }
+    : serverErrorResponse(502);
+}
+
 export async function responseFor(
   schemas: ResponseSchemas,
   result: unknown,
@@ -76,6 +133,12 @@ export async function responseFor(
     return problem(
       "result: invalid type, must be an object of status and body",
     );
+  }
+
+  // A gateway's error envelope, before the check for unknown fields, since it may carry `meta`,
+  // which is ignored. A success envelope is a mistake, refused as any other unknown field is.
+  if (ownValue(result, "ok") === false) {
+    return gatewayErrorResponse(schemas, result);
   }
 
   // Any other field would be dropped without a word, such as headers a handler expects to be sent.
@@ -94,11 +157,7 @@ export async function responseFor(
 
   if (isServerError(status)) {
     return body === undefined
-      ? {
-          kind: "response",
-          response: platformErrorResponse(status),
-          serverError: true,
-        }
+      ? serverErrorResponse(status)
       : problem(`body: not allowed, status ${status} is a server error`);
   }
 
