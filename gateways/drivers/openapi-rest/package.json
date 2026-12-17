@@ -12,18 +12,18 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/credential-providers": "3.1184.0",
+    "@aws-sdk/credential-providers": "3.1187.0",
     "@repo/gateway-config": "workspace:*",
     "@repo/gateway-core": "workspace:*",
     "@repo/gateway-runtime": "workspace:*",
     "@repo/gateway-schema": "workspace:*",
     "@repo/utils": "workspace:*",
-    "@scalar/openapi-parser": "0.29.32",
+    "@scalar/openapi-parser": "0.29.34",
     "@smithy/hash-node": "4.5.2",
-    "@smithy/signature-v4": "5.7.5"
+    "@smithy/signature-v4": "5.7.6"
   },
   "devDependencies": {
-    "@aws-sdk/client-secrets-manager": "3.1184.0",
+    "@aws-sdk/client-secrets-manager": "3.1187.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/gateway-codegen": "workspace:*",
     "@repo/tsconfig": "workspace:*",

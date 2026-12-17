@@ -13,9 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "3.1184.0",
-    "@aws-sdk/client-kms": "3.1184.0",
-    "@aws-sdk/client-secrets-manager": "3.1184.0",
+    "@aws-sdk/client-dynamodb": "3.1187.0",
+    "@aws-sdk/client-kms": "3.1187.0",
+    "@aws-sdk/client-secrets-manager": "3.1187.0",
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/frontdoor-shared": "workspace:*",
     "@repo/jwt-verifier": "workspace:*",
@@ -24,7 +24,7 @@
     "@repo/platform-contract": "workspace:*",
     "@repo/utils": "workspace:*",
     "@smithy/hash-node": "4.5.2",
-    "@smithy/signature-v4": "5.7.5",
+    "@smithy/signature-v4": "5.7.6",
     "aws-jwt-verify": "5.2.1",
     "esbuild": "0.28.2"
   },
@@ -33,7 +33,7 @@
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "eslint": "10.16.0",
-    "jose": "6.2.19",
+    "jose": "6.3.1",
     "vitest": "5.1.2"
   }
 }

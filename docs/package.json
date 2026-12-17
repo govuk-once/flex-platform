@@ -16,7 +16,7 @@
     "@repo/utils": "workspace:*",
     "astro": "7.4.14",
     "sharp": "0.35.6",
-    "starlight-links-validator": "0.27.1"
+    "starlight-links-validator": "0.27.2"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
@@ -24,6 +24,6 @@
     "eslint": "10.16.0",
     "eslint-plugin-astro": "3.2.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.75.0"
   }
 }

@@ -23,7 +23,7 @@
     "@aws-sdk/client-lambda": "^3.1150.0"
   },
   "devDependencies": {
-    "@aws-sdk/client-lambda": "3.1184.0",
+    "@aws-sdk/client-lambda": "3.1187.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/gateway-core": "workspace:*",
     "@repo/rolldown-config": "workspace:*",
