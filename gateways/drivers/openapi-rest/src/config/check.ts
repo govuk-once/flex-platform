@@ -1,11 +1,12 @@
 import type { GatewaySchemas, JSONSchema } from "@repo/gateway-core";
+import { PAYLOAD_FIELD } from "@repo/platform-contract/payload-field";
 import { isRecord } from "@repo/utils/is-record";
 import { ownValue } from "@repo/utils/own-value";
 import { stringsIn } from "@repo/utils/strings-in";
 
 import { normaliseHeaderName } from "../headers.ts";
 import { metadataProblems } from "../metadata.ts";
-import { METHODS_WITH_BODY, PAYLOAD_FIELD } from "../types.ts";
+import { METHODS_WITH_BODY } from "../types.ts";
 import type { ParsedUpstream } from "../upstream.ts";
 import { parseUpstream } from "../upstream.ts";
 import type {

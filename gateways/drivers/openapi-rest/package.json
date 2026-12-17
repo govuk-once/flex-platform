@@ -17,6 +17,7 @@
     "@repo/gateway-core": "workspace:*",
     "@repo/gateway-runtime": "workspace:*",
     "@repo/gateway-schema": "workspace:*",
+    "@repo/platform-contract": "workspace:*",
     "@repo/utils": "workspace:*",
     "@scalar/openapi-parser": "0.29.34",
     "@smithy/hash-node": "4.5.2",

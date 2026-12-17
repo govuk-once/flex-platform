@@ -686,6 +686,9 @@ importers:
       '@repo/gateway-schema':
         specifier: workspace:*
         version: link:../../shared/schema
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../../packages/lib/platform-contract
       '@repo/utils':
         specifier: workspace:*
         version: link:../../../packages/lib/utils

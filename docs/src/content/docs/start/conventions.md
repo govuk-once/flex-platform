@@ -44,12 +44,12 @@ change you are making.
   depends on another's. What two functions share, such as the form of a message or a table they
   both use, lives in their section's shared package: `frontdoor/shared` or `shared/common`.
 - What one section sets and another reads lives in `@repo/platform-contract`, written once: a
-  header's name, the methods the platform serves, the form of a key's ID, and the caller token's
-  lifetime, algorithm and claims. No section imports another's packages for them, and none writes
-  a copy. The package is exported one module per path, as `@repo/utils` is, and lint holds all of
-  it to the `cloudfront-js` runtime, since a CloudFront Function reads it. The release action,
-  which has no build step, writes out the two header names it uses, and a test holds them to the
-  package's.
+  header's name, the methods the platform serves, the form of a key's ID, the caller token's
+  lifetime, algorithm and claims, and the name of the input field that carries a request's body.
+  No section imports another's packages for them, and none writes a copy. The package is exported
+  one module per path, as `@repo/utils` is, and lint holds all of it to the `cloudfront-js`
+  runtime, since a CloudFront Function reads it. The release action, which has no build step,
+  writes out the two header names it uses, and a test holds them to the package's.
 - Sort with `sortedNames` and `sortedEntries` from `@repo/utils`. They order by code unit, which
   gives the same result on every machine. `localeCompare`, which linters suggest for sorting
   "alphabetically", depends on the runtime's locale and ICU data. Generated files, the digests
