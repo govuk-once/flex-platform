@@ -1,7 +1,9 @@
-import { assert, describe, expect, it } from "vitest";
+import type { CallResult } from "@govuk-once/flex-gateway-client/caller";
+import { assert, describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
-import { responseFor, responseSchemas } from "./result.ts";
+import type { ResponseSchemas } from "./result.ts";
+import { ERROR_ANSWERS, responseFor, responseSchemas } from "./result.ts";
 
 const schemas = responseSchemas({
   200: z.object({ id: z.string() }),
@@ -140,6 +142,106 @@ describe("responseFor", () => {
     ).toEqual({
       kind: "problem",
       problem: "body: invalid, must be a value JSON can write",
+    });
+  });
+
+  describe("a gateway's error envelope", () => {
+    const declaredNull = responseSchemas({
+      200: z.object({}),
+      404: null,
+      429: null,
+    });
+
+    const declaredWithSchema = responseSchemas({
+      200: z.object({}),
+      404: z.object({ code: z.string() }),
+      429: z.object({ code: z.string() }),
+    });
+
+    const undeclared = responseSchemas({ 200: z.object({}) });
+
+    function envelope(code: string, extra: object = {}): unknown {
+      return { ok: false, error: { code }, ...extra };
+    }
+
+    it("names only codes a gateway answers with", () => {
+      type ErrorCode = Extract<CallResult, { readonly code: unknown }>["code"];
+
+      expectTypeOf<keyof typeof ERROR_ANSWERS>().toExtend<ErrorCode>();
+      expect(Object.keys(ERROR_ANSWERS)).toEqual([
+        "NOT_FOUND",
+        "RATE_LIMITED",
+        "UPSTREAM_TIMEOUT",
+        "UPSTREAM_UNAVAILABLE",
+      ]);
+    });
+
+    it.each<[string, string, ResponseSchemas, number]>([
+      ["NOT_FOUND", "404 declared null", declaredNull, 404],
+      ["NOT_FOUND", "404 declared with a schema", declaredWithSchema, 502],
+      ["NOT_FOUND", "404 undeclared", undeclared, 502],
+      ["RATE_LIMITED", "429 declared null", declaredNull, 429],
+      ["RATE_LIMITED", "429 declared with a schema", declaredWithSchema, 502],
+      ["RATE_LIMITED", "429 undeclared", undeclared, 502],
+      ["UPSTREAM_TIMEOUT", "any route", declaredNull, 504],
+      ["UPSTREAM_UNAVAILABLE", "any route", declaredNull, 503],
+      ["UPSTREAM_REJECTED", "any route", declaredNull, 502],
+      ["UNAUTHENTICATED", "any route", declaredNull, 502],
+      ["INTERNAL", "any route", declaredNull, 502],
+      // A code a newer client knows, and a name every object inherits.
+      ["ADDED_LATER", "any route", declaredNull, 502],
+      ["constructor", "any route", declaredNull, 502],
+    ])("of %s, on %s, is a %i", async (code, _route, schemas, status) => {
+      const result = await responseFor(schemas, envelope(code));
+
+      assert(result.kind === "response");
+
+      expect(result.response.status).toBe(status);
+      expect(result.serverError).toBe(status >= 500);
+
+      if (status >= 500) {
+        expect(await result.response.json()).toMatchObject({
+          type: "server_error",
+        });
+      } else {
+        expect(result.response.body).toBeNull();
+      }
+    });
+
+    it("ignores the envelope's meta", async () => {
+      const result = await responseFor(
+        declaredNull,
+        envelope("NOT_FOUND", { meta: { requestId: "abc" } }),
+      );
+
+      assert(result.kind === "response");
+
+      expect(result.response.status).toBe(404);
+    });
+
+    it.each<[string, unknown]>([
+      ["no error", { ok: false }],
+      ["an error that is not an object", { ok: false, error: "NOT_FOUND" }],
+      ["a code that is not text", { ok: false, error: { code: 404 } }],
+      [
+        "an inherited code",
+        { ok: false, error: Object.create({ code: "NOT_FOUND" }) as object },
+      ],
+    ])("refuses an envelope with %s", async (_case, result) => {
+      expect(await responseFor(declaredNull, result)).toEqual({
+        kind: "problem",
+        problem:
+          "error: invalid type, must be a gateway's error envelope as its call answered it",
+      });
+    });
+
+    it("refuses a success envelope, which is the handler's to answer", async () => {
+      expect(
+        await responseFor(declaredNull, { ok: true, outcome: "ok", data: {} }),
+      ).toEqual({
+        kind: "problem",
+        problem: "result: unknown field, must be one of: status, body",
+      });
     });
   });
 });

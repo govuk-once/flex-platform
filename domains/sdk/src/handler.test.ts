@@ -151,6 +151,24 @@ describe("Handler", () => {
     );
   });
 
+  it("lets a handler return a gateway's error envelope, but never its success", () => {
+    expectTypeOf<{
+      ok: false;
+      error: { code: "NOT_FOUND" };
+      meta: { requestId: string };
+    }>().toExtend<RouteResult<"GET /v1/todos/{id}">>();
+    // A code a newer client adds.
+    expectTypeOf<{ ok: false; error: { code: string } }>().toExtend<
+      RouteResult<"GET /v1/todos">
+    >();
+    expectTypeOf<{ ok: true; outcome: "ok"; data: Todo }>().not.toExtend<
+      RouteResult<"GET /v1/todos/{id}">
+    >();
+    expectTypeOf<{ ok: false; error: { code: 404 } }>().not.toExtend<
+      RouteResult<"GET /v1/todos/{id}">
+    >();
+  });
+
   it("accepts an async handler", () => {
     expectTypeOf<
       (

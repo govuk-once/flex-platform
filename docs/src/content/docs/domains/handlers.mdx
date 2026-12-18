@@ -58,7 +58,7 @@ schema outputs it. It also passes:
 ```ts
 export const getMe: Handler<"GET /v1/me"> = async ({ gateways }) => {
   const response = await gateways.udp.getIdentity();
-  if (!response.ok) return badGateway();
+  if (!response.ok) return response;
   return { status: 200, body: { id: response.data.serviceId } };
 };
 ```
@@ -79,7 +79,9 @@ returns one of:
   an object schema that drops fields it doesn't declare keeps them from leaving;
 - a 500, 502, 503 or 504, with no body, which any handler may return. The SDK sends it in the
   [platform's failure body](/flex-platform/domains/requests/#the-sdks-own-answers), without
-  `x-rejected-by`.
+  `x-rejected-by`;
+- a gateway's error envelope, as its call answered it. The SDK answers it by its code: see
+  [When a gateway call fails](#when-a-gateway-call-fails).
 
 <HandlerResultDiagram />
 
@@ -115,8 +117,28 @@ For example, `notFound()` returns `{ status: 404 }`, and `notFound(body)` return
 
 ## When a gateway call fails
 
-A gateway's error envelope is an answer, and the handler decides what it means for the app. If a call
-fails without an answer, the gateway client throws a
+A gateway's error envelope is an answer. The handler may decide what it means for the app, or
+return it as it is, and the SDK answers it by its code:
+
+| Code | Status |
+|---|---|
+| `NOT_FOUND` | 404 if the route declares `404: null`, otherwise 502 |
+| `RATE_LIMITED` | 429 if the route declares `429: null`, otherwise 502 |
+| `UPSTREAM_TIMEOUT` | 504 |
+| `UPSTREAM_UNAVAILABLE` | 503 |
+| Any other, a code the SDK does not know included | 502 |
+
+The SDK never answers one with a 401 or a 403, which the app reads as an
+[expired token](/flex-platform/frontdoor/cloudfront-function/#rejections). A 404 or a 429 that the
+route declares with a schema is answered with a 502, because the SDK can't write the domain's body.
+A handler that wants that body returns it itself. A 5xx is sent as a handler's own server error is,
+and the caller never sees the code. The call's own
+[line](/flex-platform/domains/logging/#a-gateway-calls-line) logs it, with the operation.
+
+The envelope may carry `meta`, which the SDK ignores. A success envelope is a mistake, and the SDK
+answers it with a 500.
+
+If a call fails without an answer, the gateway client throws a
 [`GatewayInvocationError`](/flex-platform/domains/calling-gateways/#when-the-gateway-does-not-answer).
 If the handler lets it through, the SDK answers according to its `reason`:
 

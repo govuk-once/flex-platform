@@ -861,6 +861,54 @@ describe("createApp", () => {
       ]);
     });
 
+    it("of a gateway's error its route declares null is sent with no body, and logged at info", async () => {
+      const client = createTestClient(
+        domainWithHandler(() => ({ ok: false, error: { code: "NOT_FOUND" } }), {
+          200: TodoSchema,
+          404: null,
+        }),
+      );
+
+      const response = await client.get("/v1/test");
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get("x-rejected-by")).toBeNull();
+      expect(await response.text()).toBe("");
+      expect(client.lines).toEqual([
+        expect.objectContaining({
+          level: 30,
+          msg: "request: answered by its route",
+          ...telemetry("domain_request_answered", { status: 404 }),
+        }),
+      ]);
+    });
+
+    it("of any other gateway error is a server error in the platform's body, as the handler's, and logged at warn without the code", async () => {
+      const client = createTestClient(
+        domainWithHandler(
+          () => ({ ok: false, error: { code: "UPSTREAM_UNAVAILABLE" } }),
+          { 200: TodoSchema },
+        ),
+      );
+
+      const response = await client.get("/v1/test");
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("x-rejected-by")).toBeNull();
+      expect(await response.json()).toEqual({
+        message: "Service unavailable",
+        type: "server_error",
+      });
+      expect(client.lines).toEqual([
+        expect.objectContaining({
+          level: 40,
+          msg: "handler: returned a server error",
+          ...telemetry("domain_request_server_error", { status: 503 }),
+        }),
+      ]);
+      expectNotLogged(client.lines, "UPSTREAM_UNAVAILABLE");
+    });
+
     it.each<[string, () => unknown, RouteConfig["responses"], string]>([
       [
         "a server error with a body",

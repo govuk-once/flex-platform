@@ -51,6 +51,16 @@ interface ServerErrorResult {
   readonly body?: never;
 }
 
+/**
+ * A gateway's error envelope, returned as the gateway answered it. The SDK answers it by its code.
+ * The code is a string, so a client newer than the SDK, with a code the SDK does not know, still
+ * compiles.
+ */
+export interface GatewayErrorResult {
+  readonly ok: false;
+  readonly error: { readonly code: string };
+}
+
 /** What every handler is called with, whatever its route declares. */
 export interface RequestContext {
   readonly log: Logger;
@@ -67,9 +77,10 @@ export type RouteContextOf<Route> = RequestContext &
 
 /**
  * What a handler may answer with for a route: one of the responses it declares, a failure
- * included, or a server error, which no route declares.
+ * included, a server error, which no route declares, or a gateway's error envelope.
  */
-export type RouteResultOf<Route> = ResponseOf<Route> | ServerErrorResult;
+export type RouteResultOf<Route> =
+  ResponseOf<Route> | ServerErrorResult | GatewayErrorResult;
 
 /** What the handler of the registered route under `Key` is called with. */
 export type RouteContext<Key extends RegisteredRouteKey> = RouteContextOf<
