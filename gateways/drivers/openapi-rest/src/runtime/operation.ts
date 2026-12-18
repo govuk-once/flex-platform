@@ -1,5 +1,6 @@
 import type { OperationConfig } from "@repo/gateway-config";
 import { GatewayError } from "@repo/gateway-runtime";
+import { PAYLOAD_FIELD } from "@repo/platform-contract/payload-field";
 import { isRecord } from "@repo/utils/is-record";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
@@ -15,7 +16,7 @@ import type {
   OpenApiRestHandler,
   QueryValue,
 } from "../types.ts";
-import { METHODS_WITH_BODY, PAYLOAD_FIELD } from "../types.ts";
+import { METHODS_WITH_BODY } from "../types.ts";
 import { type ParsedUpstream, parseUpstream } from "../upstream.ts";
 
 export type OpenApiRestOperationConfig = OperationConfig<OpenApiRestDriver>;

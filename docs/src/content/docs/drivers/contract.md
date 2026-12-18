@@ -159,6 +159,14 @@ By the time it is called:
 The runtime validates the result against the schema for the outcome it names. If the schemas do
 not declare that outcome, the runtime answers with `UPSTREAM_CONTRACT_VIOLATION`.
 
+### The request body
+
+An operation's input carries a request's body in its `payload` field, and no parameter takes that
+name. Every driver reads the body from it. The name is `PAYLOAD_FIELD`, in
+`@repo/platform-contract/payload-field`, so code outside the gateways that builds an operation's
+input uses the same one. A driver imports it from there, as `@repo/gateway-driver-openapi-rest`
+does.
+
 ### `DriverContext`
 
 ```ts
