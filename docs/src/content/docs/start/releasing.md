@@ -140,7 +140,7 @@ Each pull request to `main` runs the Release check, in `.github/workflows/ci-pr-
 check runs on the commit that the pull request's merge would make:
 
 ```bash
-pnpm exec release verify --base <commit>
+pnpm release verify --base <commit>
 ```
 
 `verify` compares the record with the base's. If the pull request changes the record, each package
@@ -153,8 +153,8 @@ Because the check runs on the merge, a release that passes it builds on `main` a
 The pipeline runs two commands. Nobody runs them by hand:
 
 ```bash
-pnpm exec release publish    # at merge
-pnpm exec release finals     # at production
+pnpm release publish    # at merge
+pnpm release finals     # at production
 ```
 
 Each reads the registry `.npmrc` names for the scope, with the token in `NODE_AUTH_TOKEN`. That

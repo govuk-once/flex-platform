@@ -11,13 +11,12 @@
     "codegen": "turbo run codegen",
     "schemas": "turbo run schemas --continue",
     "fixtures": "turbo run fixtures",
-    "release": "release",
-    "test": "turbo run test",
+    "release": "node packages/release/bin/release.js",
+    "test": "turbo run test --concurrency=50%",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
-    "@repo/release": "workspace:*",
     "@types/node": "26.6.11",
     "eslint": "10.16.0",
     "jiti": "2.7.0",

@@ -6,6 +6,9 @@
   // cdkApp in infra/constructs reads CDK's feature flags from the app's cdk.json by path, which no
   // package's inputs hold. As a global dependency, a flag change reruns every task, which is rare.
   "globalDependencies": ["infra/app/cdk.json"],
+  // The root package depends on no workspace package. Turborepo hashes a root dependency's files,
+  // and its dependencies', into every task, so a change to any of them would rerun them all. So
+  // the root's `release` script runs @repo/release's bin by its path.
   "tasks": {
     "codegen": {
       "cache": false
@@ -21,8 +24,11 @@
     // on them. This task does nothing and has no script; depending on it puts every workspace
     // dependency's files in the hash, so a dependency's change invalidates a dependent's cached
     // result, without making the checks wait on each other.
+    // A dependency's tests and snapshots are left out: no dependent reads them, so a change to one
+    // reruns only its own package's tasks, which hash every file of the package anyway.
     "transit": {
-      "dependsOn": ["^transit"]
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.ts", "!**/__snapshots__/**"]
     },
     "typecheck": {
       "dependsOn": ["transit"]

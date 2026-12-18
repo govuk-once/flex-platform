@@ -44,4 +44,4 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Verify the release
-        run: pnpm exec release verify --base HEAD^1
+        run: pnpm release verify --base HEAD^1

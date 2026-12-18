@@ -14,7 +14,7 @@ pnpm codegen          # generate gateway validators, Lambda bundles and call con
 pnpm schemas          # bring each gateway's schemas up to date with its upstream; by hand, never in CI
 pnpm fixtures         # write a mock fixture for each gateway operation that has none; by hand
 pnpm release          # prepare a release of the published packages; by hand
-pnpm test             # vitest run, all packages
+pnpm test             # vitest run, all packages, one for every two cores, two workers each
 ```
 
 Run one package's script with `pnpm --filter <name> <script>`. For example:
@@ -80,7 +80,9 @@ Each pull request to `main` runs these, in `.github/workflows/`. Changing a pull
 
 | Check | What it does |
 |---|---|
-| Quality Checks: Hygiene | Scans the whole history of the commit it checks for secrets with gitleaks, never another branch's, then runs `pnpm lint`, `pnpm typecheck`, `pnpm codegen` and `pnpm test`. |
+| Quality Checks: Hygiene | Passes when each of the next four does, so it stands for them all. |
+| Quality Checks: Secret scan | Scans the whole history of the commit it checks for secrets with gitleaks, never another branch's. |
+| Quality Checks: Lint, Type check and Test | Run side by side, each on a runner of its own: `pnpm lint`, `pnpm typecheck`, and `pnpm codegen` then `pnpm test`. |
 | Quality Checks: SonarQube | Runs the tests with coverage and scans the code, and fails on the quality gate. |
 | Dependency Review | Fails on a dependency the pull request adds or changes with a known advisory of high severity or above. |
 | Validate PR Title | Holds the title to the [format](/flex-platform/start/conventions/#finishing-a-change). |

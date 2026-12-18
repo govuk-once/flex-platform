@@ -11,10 +11,10 @@ on:
         required: true
 
 jobs:
-  hygiene:
-    name: Hygiene
+  secrets:
+    name: Secret scan
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -39,6 +39,30 @@ jobs:
           ./gitleaks git --no-banner --redact --exit-code 1 \
             --log-opts="--full-history --diff-filter=tuxdb HEAD" .
 
+  # Lint, type check and test each take minutes, and each uses every core of a runner, so they
+  # run side by side on runners of their own rather than one after another.
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint
+            task: lint
+          - name: Type check
+            task: typecheck
+          - name: Test
+            task: test
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -52,28 +76,41 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Cache Turborepo
+        # A cache per task: the jobs save at the same commit, and a key can be saved only once.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
-          key: ${{ runner.os }}-turbo-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          key: ${{ runner.os }}-turbo-${{ matrix.task }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-turbo-${{ hashFiles('pnpm-lock.yaml') }}-
-            ${{ runner.os }}-turbo-
-
-      - name: Lint
-        run: pnpm run lint
-
-      - name: Type check
-        run: pnpm run typecheck
+            ${{ runner.os }}-turbo-${{ matrix.task }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-turbo-${{ matrix.task }}-
 
       - name: Generate validators
+        if: matrix.task == 'test'
         run: pnpm run codegen
 
-      - name: Test
-        # Two packages at a time, two test workers each, to match the runner's 4 vCPUs. Turborepo's
-        # 10 tasks with a worker per core each slowed single tests past their timeouts, in the same
-        # total time.
-        run: pnpm run test --concurrency=2 -- --maxWorkers=2
+      - name: ${{ matrix.name }}
+        run: pnpm run ${{ matrix.task }}
+
+  hygiene:
+    name: Hygiene
+    # One check that stands for the jobs above, so a pull request is required to pass this one
+    # alone. GitHub counts a job skipped because one it needs failed as passed, so this one runs
+    # whatever they did, and fails unless every one succeeded.
+    if: ${{ !cancelled() }}
+    needs: [secrets, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every check
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: ${RESULTS}"
+          for result in ${RESULTS}; do
+            [ "${result}" = success ] || exit 1
+          done
 
   sonarScan:
     name: SonarQube
@@ -104,8 +141,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Unit tests with coverage
-        # Capped as the hygiene job's Test step is, and for the same reason.
-        run: pnpm run test --concurrency=2 -- --coverage --maxWorkers=2
+        run: pnpm run test -- --coverage
 
       - name: Cache SonarQube scanner
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

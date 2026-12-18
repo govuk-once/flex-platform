@@ -185,9 +185,6 @@ importers:
 
   .:
     devDependencies:
-      '@repo/release':
-        specifier: workspace:*
-        version: link:packages/release
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
