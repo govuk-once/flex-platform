@@ -23,7 +23,7 @@
     "@aws-sdk/client-lambda": "^3.1150.0"
   },
   "devDependencies": {
-    "@aws-sdk/client-lambda": "3.1187.0",
+    "@aws-sdk/client-lambda": "3.1189.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/gateway-core": "workspace:*",
     "@repo/rolldown-config": "workspace:*",
@@ -31,7 +31,7 @@
     "@repo/utils": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "eslint": "10.16.0",
-    "rolldown": "1.4.0",
+    "rolldown": "1.5.0",
     "vitest": "5.1.2"
   }
 }

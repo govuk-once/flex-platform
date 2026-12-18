@@ -11,10 +11,10 @@
     "typecheck": "astro check"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.2",
-    "@dagrejs/dagre": "3.1.4",
+    "@astrojs/starlight": "0.43.3",
+    "@dagrejs/dagre": "3.1.5",
     "@repo/utils": "workspace:*",
-    "astro": "7.4.14",
+    "astro": "7.5.0",
     "sharp": "0.35.6",
     "starlight-links-validator": "0.27.2"
   },
