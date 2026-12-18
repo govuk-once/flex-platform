@@ -13,7 +13,7 @@ export function defineDomain<
   const Gateways extends DomainGateways = Record<never, never>,
 >(
   config: DomainConfig<Routes, Gateways> & {
-    readonly routes: NoInfer<RefinedRoutes<Routes>>;
+    readonly routes: NoInfer<RefinedRoutes<Routes, Gateways>>;
   },
 ): DomainConfig<Routes, Gateways> {
   checkDomain(config);

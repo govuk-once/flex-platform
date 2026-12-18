@@ -6,6 +6,7 @@ import type {
   RESPONSE_STATUS_CODES,
   ResponseStatusCode,
 } from "./http.ts";
+import type { CallNames, CallRouteCheck } from "./refine-call.ts";
 import type {
   DomainRoutes,
   HasField,
@@ -242,22 +243,47 @@ type HandlerCheck<Key extends string, Route> =
     : unknown;
 
 // A route answers with its handler, or with a call: one of the two, never both.
-type AnswerCheck<Key extends string, Route> =
+type AnswerCheck<Key extends string, Route, Gateways> =
   HasField<Route, "handler"> extends true
     ? HasField<Route, "call"> extends true
       ? {
           readonly call: Problem<"call not allowed beside a handler, a route takes one of handler and call">;
         }
       : HandlerCheck<Key, Route>
-    : HasField<Route, "call"> extends true
-      ? unknown
+    : Route extends { readonly call: infer Call extends string }
+      ? CallRouteCheck<Route, Gateways, Call>
       : {
           readonly handler: Problem<"handler missing, a route takes a handler or a call">;
         };
 
-type RefineRoute<Key extends string, Route> = StructureCheck<Key, Route> &
-  AnswerCheck<Key, Route>;
+// A call that is not a literal names no operation the types can check. That is also what the
+// editor sees while a call is being written: it leaves the routes out of inference, so each is
+// the plain RouteConfig. The names it is offered there are the ones it completes.
+type CallTextCheck<Key extends string, Route, Gateways> = Route extends {
+  readonly call?: infer Call extends string;
+}
+  ? string extends Call
+    ? {
+        readonly call:
+          | CallNames<Gateways>
+          | Problem<'call not written out, must be "<gateway>.<operation>"'>;
+      }
+    : AnswerCheck<Key, Route, Gateways>
+  : AnswerCheck<Key, Route, Gateways>;
 
-export type RefinedRoutes<Routes extends DomainRoutes> = {
-  readonly [Key in keyof Routes & string]: RefineRoute<Key, Routes[Key]>;
+type RefineRoute<Key extends string, Route, Gateways> = StructureCheck<
+  Key,
+  Route
+> &
+  CallTextCheck<Key, Route, Gateways>;
+
+export type RefinedRoutes<
+  Routes extends DomainRoutes,
+  Gateways = Record<never, never>,
+> = {
+  readonly [Key in keyof Routes & string]: RefineRoute<
+    Key,
+    Routes[Key],
+    Gateways
+  >;
 };

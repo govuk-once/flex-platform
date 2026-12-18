@@ -169,18 +169,15 @@ describe("the published package", () => {
     return undefined;
   }
 
-  // Compiles the fixture domain, or the roots given, and any modules given beside it, with the package's name resolved
-  // to the built declarations. Returns the compiler's problems, and fails if anything in src/ was
-  // read, so the declarations alone are what typed the domain.
-  async function compile(
+  // The built declarations, and the modules given, by where the compiler is shown them.
+  async function virtualFiles(
     extra: Readonly<Record<string, string>>,
-    roots: readonly string[] = [path.join(FIXTURES, "domain.ts")],
-  ): Promise<Problem[]> {
+  ): Promise<Map<string, string>> {
     const declarations = (await readdir(dist)).filter((name) =>
       name.endsWith(".d.ts"),
     );
 
-    const virtual = new Map<string, string>([
+    return new Map<string, string>([
       ...(await Promise.all(
         declarations.map(async (name): Promise<[string, string]> => [
           path.join(PUBLISHED_DIR, name),
@@ -192,24 +189,13 @@ describe("the published package", () => {
         source,
       ]),
     ]);
+  }
 
-    const host = ts.createCompilerHost(COMPILER_OPTIONS);
-
-    const fileExists = host.fileExists.bind(host);
-
-    const getSourceFile = host.getSourceFile.bind(host);
-
-    host.fileExists = (file) => virtual.has(file) || fileExists(file);
-
-    host.getSourceFile = (file, languageVersion, ...rest) => {
-      const source = virtual.get(file);
-
-      return source === undefined
-        ? getSourceFile(file, languageVersion, ...rest)
-        : ts.createSourceFile(file, source, languageVersion);
-    };
-
-    host.resolveModuleNameLiterals = (
+  // Resolves the package's name to the built declarations, and any other module as Node would.
+  function resolveLiterals(
+    host: ts.ModuleResolutionHost,
+  ): NonNullable<ts.CompilerHost["resolveModuleNameLiterals"]> {
+    return (
       literals,
       containingFile,
       redirected,
@@ -241,6 +227,34 @@ describe("the published package", () => {
               ),
             );
       });
+  }
+
+  // Compiles the fixture domain, or the roots given, and any modules given beside it, with the
+  // package's name resolved to the built declarations. Returns the compiler's problems, and fails
+  // if anything in src/ was read, so the declarations alone are what typed the domain.
+  async function compile(
+    extra: Readonly<Record<string, string>>,
+    roots: readonly string[] = [path.join(FIXTURES, "domain.ts")],
+  ): Promise<Problem[]> {
+    const virtual = await virtualFiles(extra);
+
+    const host = ts.createCompilerHost(COMPILER_OPTIONS);
+
+    const fileExists = host.fileExists.bind(host);
+
+    const getSourceFile = host.getSourceFile.bind(host);
+
+    host.fileExists = (file) => virtual.has(file) || fileExists(file);
+
+    host.getSourceFile = (file, languageVersion, ...rest) => {
+      const source = virtual.get(file);
+
+      return source === undefined
+        ? getSourceFile(file, languageVersion, ...rest)
+        : ts.createSourceFile(file, source, languageVersion);
+    };
+
+    host.resolveModuleNameLiterals = resolveLiterals(host);
 
     const program = ts.createProgram({
       rootNames: [...roots, ...virtual.keys()],
@@ -313,7 +327,7 @@ describe("the published package", () => {
   });
 
   // A domain of its own, since a program registers one: a call route beside a handler that returns
-  // a gateway's error.
+  // a gateway's error, and a call to an operation its gateway does not have.
   it("types a domain that mixes call routes and handlers with its declarations alone", async () => {
     const mixed = {
       "mixed-domain.ts": `
@@ -356,12 +370,117 @@ export const countNotices: Handler<"GET /v1/count"> = async ({ gateways }) => {
   return { status: 200, body: { count: notices.data.length } };
 };
 `,
+      "mixed-mistake.ts": `
+import { defineDomain } from "@govuk-once/flex-domain-sdk";
+
+import { noticesGateway } from "./notices.ts";
+
+export const mistake = defineDomain({
+  name: "domain-b",
+  gateways: { notices: noticesGateway(() => undefined) },
+  routes: {
+    "GET /v1/notices": { call: "notices.listNotises", responses: { 204: null } },
+  },
+});
+`,
     };
 
     const found = await compile(mixed, []);
 
-    expect(found).toEqual([]);
+    expect(found).toEqual([
+      {
+        file: "mixed-mistake.ts",
+        message: expect.stringContaining(
+          'operation \\"listNotises\\" not found',
+        ) as string,
+      },
+    ]);
   }, 60_000);
+
+  // What an editor offers where \`|\` stands in a module beside the fixtures, seeing the package
+  // through its built declarations as compile does.
+  async function suggestions(source: string): Promise<string[]> {
+    const file = path.join(FIXTURES, "suggesting.ts");
+
+    const virtual = await virtualFiles({
+      "suggesting.ts": source.replace("|", ""),
+    });
+
+    const fileExists = (name: string) =>
+      virtual.has(name) || ts.sys.fileExists(name);
+
+    const readSource = (name: string) =>
+      virtual.get(name) ?? ts.sys.readFile(name);
+
+    const service = ts.createLanguageService({
+      getScriptFileNames: () => [file],
+      getScriptVersion: () => "1",
+      getScriptSnapshot: (name) => {
+        const text = readSource(name);
+
+        return text === undefined
+          ? undefined
+          : ts.ScriptSnapshot.fromString(text);
+      },
+      getCurrentDirectory: () => ROOT,
+      getCompilationSettings: () => COMPILER_OPTIONS,
+      getDefaultLibFileName: (options) => ts.getDefaultLibFilePath(options),
+      fileExists,
+      readFile: readSource,
+      resolveModuleNameLiterals: resolveLiterals({
+        fileExists,
+        readFile: readSource,
+      }),
+    });
+
+    const offered = service.getCompletionsAtPosition(
+      file,
+      source.indexOf("|"),
+      { triggerCharacter: '"' },
+    );
+
+    return offered?.entries.map(({ name }) => name) ?? [];
+  }
+
+  // The editor completes a call from the gateways the domain declares, wherever they are written.
+  const GATEWAYS = "gateways: { notices: noticesGateway(() => undefined) },";
+
+  it.each([
+    [
+      "before its routes, with a call begun",
+      `${GATEWAYS}
+  routes: { "GET /v1/notices": { call: "notices.get|", responses: { 204: null } } },`,
+    ],
+    [
+      "after its routes, with a call not begun",
+      `routes: { "GET /v1/notices": { call: "|", responses: { 204: null } } },
+  ${GATEWAYS}`,
+    ],
+  ])(
+    "offers a call route its gateways' operations, declared %s",
+    async (_case, fields) => {
+      const source = `
+import { defineDomain } from "@govuk-once/flex-domain-sdk";
+
+import { noticesGateway } from "./notices.ts";
+
+export const suggested = defineDomain({
+  name: "domain-c",
+  ${fields}
+});
+`;
+
+      expect(await suggestions(source)).toEqual([
+        "notices.listNotices",
+        "notices.getNotice",
+        "notices.searchNotices",
+        "notices.createNotice",
+        "notices.updateNotice",
+        "notices.deleteNotice",
+      ]);
+    },
+    60_000,
+  );
 
   async function domainRepository(): Promise<string> {
     const repo = await mkdtemp(`${dist}-repo-`);
