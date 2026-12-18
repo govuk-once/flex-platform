@@ -13,8 +13,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "3.1187.0",
-    "@aws-sdk/client-kms": "3.1187.0",
+    "@aws-sdk/client-dynamodb": "3.1189.0",
+    "@aws-sdk/client-kms": "3.1189.0",
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/key-tables": "workspace:*",
     "@repo/lambda-function": "workspace:*",

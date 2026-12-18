@@ -17,7 +17,7 @@
   "dependencies": {
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/platform-contract": "workspace:*",
-    "acorn": "8.19.0",
+    "acorn": "8.19.2",
     "esbuild": "0.28.2"
   },
   "devDependencies": {
