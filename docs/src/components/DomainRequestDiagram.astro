@@ -21,9 +21,10 @@ import Diagram from "./Diagram.astro";
       the query, step 5, the path parameters, and step 6, the body, each answer 400 for what the
       route refuses, and 500 if the schema throws. The body also answers 415 for a content type that
       is not JSON. Step 7, the unsealed value, answers 400 for what the route refuses, and 500 if its
-      header can't be read or its schema throws. Step 8, the handler: it answers 500 if the handler
-      throws, and 500, 502 or 504 for a gateway call that gave no answer. Step 9, the result: it answers 500 for a result the route
-      does not allow, or if the response's schema throws. Otherwise the route's own response is sent.
+      header can't be read or its schema throws. Step 8, the handler, or a call route's gateway call: it answers 500 if
+      the handler throws, and 500, 502 or 504 for a gateway call that gave no answer. Step 9, the
+      result: it answers 500 for a result the route does not allow, or if the response's schema
+      throws, and 502 for a call route's data that the response's schema refuses. Otherwise the route's own response is sent.
       Whichever step answers, the SDK writes one log line.
     </desc>
     <defs>
@@ -103,8 +104,8 @@ import Diagram from "./Diagram.astro";
     <text class="sub start" x="492" y="759">read, or its schema throws</text>
 
     <rect class="box accent" x="60" y="820" width="400" height="56" rx="6"></rect>
-    <text class="label" x="260" y="844">8. The handler</text>
-    <text class="sub" x="260" y="864">the domain's code, in its caller context</text>
+    <text class="label" x="260" y="844">8. The handler, or the call</text>
+    <text class="sub" x="260" y="864">in the caller context: a call route has no handler</text>
     <line class="answer" x1="460" y1="848" x2="484" y2="848"></line>
     <text class="sub start" x="492" y="841">500 if it throws</text>
     <text class="sub start" x="492" y="859">500 · 502 · 504 for a gateway call</text>
@@ -113,8 +114,8 @@ import Diagram from "./Diagram.astro";
     <text class="label" x="260" y="944">9. The result</text>
     <text class="sub" x="260" y="964">held to the route's responses</text>
     <line class="answer" x1="460" y1="948" x2="484" y2="948"></line>
-    <text class="sub start" x="492" y="941">500 if the route doesn't allow it,</text>
-    <text class="sub start" x="492" y="959">or its schema throws</text>
+    <text class="sub start" x="492" y="941">500 if not allowed, or schema throws</text>
+    <text class="sub start" x="492" y="959">502 for a call's refused data</text>
 
     <!-- The answer -->
     <rect class="external" x="110" y="1054" width="300" height="50" rx="6"></rect>

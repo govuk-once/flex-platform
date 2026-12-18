@@ -105,7 +105,9 @@ package creates a client typed by the gateway's call contract. See
 Three things in these docs:
 
 - **A route's handler** is a domain's own function that answers one route. See
-  [Handlers](/flex-platform/domains/handlers/).
+  [Handlers](/flex-platform/domains/handlers/). A
+  [call route](/flex-platform/domains/configuration/#call-routes) has none: it answers with one
+  gateway operation.
 - **A domain's Lambda handler** is what Lambda invokes, built by the domain SDK. It serves every
   route. See [The Lambda handler](/flex-platform/domains/lambda-handler/).
 - **A custom gateway handler** replaces how a driver carries out one of a gateway's operations. See

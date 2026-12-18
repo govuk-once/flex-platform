@@ -162,10 +162,11 @@ not declare that outcome, the runtime answers with `UPSTREAM_CONTRACT_VIOLATION`
 ### The request body
 
 An operation's input carries a request's body in its `payload` field, and no parameter takes that
-name. Every driver reads the body from it. The name is `PAYLOAD_FIELD`, in
-`@repo/platform-contract/payload-field`, so code outside the gateways that builds an operation's
-input uses the same one. A driver imports it from there, as `@repo/gateway-driver-openapi-rest`
-does.
+name. Every driver reads the body from it. A domain's
+[call route](/flex-platform/domains/configuration/#call-routes) builds an operation's input from a
+request, and puts the request's body there, so the name is one the gateways section sets and the
+domains section reads. It is `PAYLOAD_FIELD`, in `@repo/platform-contract/payload-field`, and a driver
+imports it from there, as `@repo/gateway-driver-openapi-rest` does.
 
 ### `DriverContext`
 

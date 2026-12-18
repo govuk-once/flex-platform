@@ -60,9 +60,15 @@ request.
    500.
 8. **The handler.** The SDK calls the [handler](/flex-platform/domains/handlers/) with its context,
    inside the gateway client's
-   [caller context](/flex-platform/domains/calling-gateways/#the-caller-context).
+   [caller context](/flex-platform/domains/calling-gateways/#the-caller-context). For a
+   [call route](/flex-platform/domains/configuration/#call-routes), it calls the route's gateway
+   operation instead, in the same context, with the input it builds from the request. It takes
+   the operation's error envelope as a handler's result, and its success as the route's one
+   success status, with the data as its body.
 9. **The result.** The SDK holds what the handler returned to the
-   [route's responses](/flex-platform/domains/handlers/#what-a-handler-returns), and sends it.
+   [route's responses](/flex-platform/domains/handlers/#what-a-handler-returns), and sends it. A
+   call route's data that its response's schema refuses is answered with a 502, since the
+   gateway's data is at fault, not the domain's code.
 
 Steps 4 to 7 answer with a 400 for anything else they refuse. So a handler never sees input its
 schemas refuse. Steps 4 to 9 run until the
@@ -128,6 +134,9 @@ the platform's failure body, which the Frontdoor and the domain's API also answe
 ```
 
 The message is the status's name. `type` is `client_error` for a 4xx and `server_error` for a 5xx.
+A gateway's error that a handler returns, or a call route's call answers with, is answered as the
+handler's own, without `x-rejected-by`: see
+[When a gateway call fails](/flex-platform/domains/handlers/#when-a-gateway-call-fails).
 The body never says what was wrong with the request. The
 [log line](/flex-platform/domains/logging/#the-sdks-line) does.
 

@@ -6,7 +6,9 @@ description: How a domain's tests call its routes through the SDK's test harness
 A domain's tests call its routes through `createTestClient`, from
 `@govuk-once/flex-domain-sdk/testing`. Each gateway the domain
 [declares](/flex-platform/domains/configuration/#gateways) is answered by its
-[mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests), from the gateway's fixtures.
+[mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests), from the gateway's fixtures,
+whether a handler or a [call route](/flex-platform/domains/configuration/#call-routes) makes the
+call.
 
 The same tests run two ways:
 

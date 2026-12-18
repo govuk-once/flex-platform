@@ -16,7 +16,9 @@ named for the gateway, that creates a client typed by that contract. A domain in
 pnpm installs `@aws-sdk/client-lambda`, the gateway client's one peer dependency, with it.
 
 A domain [declares](/flex-platform/domains/configuration/#gateways) each gateway it calls by the
-function its package exports. The SDK makes the client, and gives it to each handler:
+function its package exports. The SDK makes the client, and gives it to each handler. A
+[call route](/flex-platform/domains/configuration/#call-routes) calls the same client, with no
+handler:
 
 ```ts
 import { createUdpClient } from "@govuk-once/flex-gateway-udp-client";
@@ -81,7 +83,7 @@ it. The context is set once for a request, by running its handler inside `withCa
 many `await`s deep.
 
 The [domain SDK](/flex-platform/domains/requests/#a-request-in-order) does this for every handler it
-calls, so a domain developer does not need to. This entry point is kept apart from the client's main
+calls, and for each call route's call, so a domain developer does not need to. This entry point is kept apart from the client's main
 one so that an editor does not offer it. Nothing exports a way to read the context back.
 
 ```ts
@@ -163,7 +165,8 @@ a response. Its `reason` is one of:
 | `aborted` | The call's `signal` stopped the wait. The call may still have completed, and it is not sent again. |
 | `timed_out` | The caller's deadline passed, before the gateway answered or before the call was sent. One that was sent may still have completed, and it is not sent again. |
 
-If a handler doesn't catch the error, the domain SDK answers by its `reason`. See
+If a handler doesn't catch the error, or a call route's call fails this way, the domain SDK
+answers by its `reason`. See
 [When a gateway call fails](/flex-platform/domains/handlers/#when-a-gateway-call-fails).
 
 The error's message is fixed text, so it is safe to log. For `invoke_failed` it adds the AWS SDK

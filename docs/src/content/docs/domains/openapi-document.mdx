@@ -29,8 +29,9 @@ The document describes the domain, its routes and schemas, and the answers the S
   value holds, since the app sends it without reading it.
 - **What the SDK answers on every operation.** These are the SDK's
   [own answers](/flex-platform/domains/requests/#the-sdks-own-answers) on a route: 400, 500, 502
-  and 504, plus 415 on a route with a body. They also include 503, the one server error that only a
-  handler answers with. Each has the platform's failure body, `PlatformError`. If a route declares
+  and 504, plus 415 on a route with a body. They also include 503, the one server error the SDK
+  sends only for a handler's result or a gateway's error. Each has the platform's failure body,
+  `PlatformError`. If a route declares
   a 400 with a body too, the body is `anyOf` the two. `oneOf` would refuse a route's body that also
   matches `PlatformError`. The 404 and 405 for a path or method that no route has belong to no
   operation, so the document does not describe them.

@@ -169,11 +169,12 @@ describe("the published package", () => {
     return undefined;
   }
 
-  // Compiles the fixture domain, and any modules given beside it, with the package's name resolved
+  // Compiles the fixture domain, or the roots given, and any modules given beside it, with the package's name resolved
   // to the built declarations. Returns the compiler's problems, and fails if anything in src/ was
   // read, so the declarations alone are what typed the domain.
   async function compile(
     extra: Readonly<Record<string, string>>,
+    roots: readonly string[] = [path.join(FIXTURES, "domain.ts")],
   ): Promise<Problem[]> {
     const declarations = (await readdir(dist)).filter((name) =>
       name.endsWith(".d.ts"),
@@ -242,7 +243,7 @@ describe("the published package", () => {
       });
 
     const program = ts.createProgram({
-      rootNames: [path.join(FIXTURES, "domain.ts"), ...virtual.keys()],
+      rootNames: [...roots, ...virtual.keys()],
       options: COMPILER_OPTIONS,
       host,
     });
@@ -310,6 +311,57 @@ describe("the published package", () => {
       },
     ]);
   });
+
+  // A domain of its own, since a program registers one: a call route beside a handler that returns
+  // a gateway's error.
+  it("types a domain that mixes call routes and handlers with its declarations alone", async () => {
+    const mixed = {
+      "mixed-domain.ts": `
+import { defineDomain } from "@govuk-once/flex-domain-sdk";
+import { z } from "zod";
+
+import { countNotices } from "./mixed-handler.ts";
+import { noticesGateway } from "./notices.ts";
+
+const domain = defineDomain({
+  name: "domain-b",
+  gateways: { notices: noticesGateway(() => undefined) },
+  routes: {
+    "GET /v1/notices/{noticeId}": {
+      call: "notices.getNotice",
+      params: z.object({ noticeId: z.string() }),
+      responses: { 200: z.object({ id: z.string() }), 404: null },
+    },
+    "GET /v1/count": {
+      handler: countNotices,
+      responses: { 200: z.object({ count: z.number() }) },
+    },
+  },
+});
+
+export default domain;
+
+declare module "@govuk-once/flex-domain-sdk" {
+  interface Register {
+    readonly domain: typeof domain;
+  }
+}
+`,
+      "mixed-handler.ts": `
+import type { Handler } from "@govuk-once/flex-domain-sdk";
+
+export const countNotices: Handler<"GET /v1/count"> = async ({ gateways }) => {
+  const notices = await gateways.notices.listNotices();
+  if (!notices.ok) return notices;
+  return { status: 200, body: { count: notices.data.length } };
+};
+`,
+    };
+
+    const found = await compile(mixed, []);
+
+    expect(found).toEqual([]);
+  }, 60_000);
 
   async function domainRepository(): Promise<string> {
     const repo = await mkdtemp(`${dist}-repo-`);
