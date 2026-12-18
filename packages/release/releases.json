@@ -1,6 +1,6 @@
 {
-  "@govuk-once/flex-domain-sdk": { "version": "0.3.0", "digest": "sha256:b7f49b7d76aeb125b25cf5d293453ec9c3951e3b3971192c65c9223ca9482c9e" },
-  "@govuk-once/flex-gateway-client": { "version": "0.2.1", "digest": "sha256:b6138321cef7618cd9a9c979c11da085e3ef48c103ee7ac9632a2e40fb350ae4" },
-  "@govuk-once/flex-gateway-udp-client": { "version": "0.2.3", "digest": "sha256:34bc122ee427546261f71cbe6fbe60d155178c9781b617bdeb57ec119029aecf" },
-  "@govuk-once/flex-gateway-uns-client": { "version": "0.1.1", "digest": "sha256:e2a064d914fb3f0718bbc2338f81aba00c398dab2697cb3047fff11b4ba28524" }
+  "@govuk-once/flex-domain-sdk": { "version": "0.4.0", "digest": "sha256:63543b86225ac389a8d84c6352239a209749a4fb769b44a7b04e9603a4cdc366" },
+  "@govuk-once/flex-gateway-client": { "version": "0.3.0", "digest": "sha256:05400d2745095e9aea45e7af1aaa8aa154cac22affd4893fa0f6eb6e06c43803" },
+  "@govuk-once/flex-gateway-udp-client": { "version": "0.2.4", "digest": "sha256:f56862529ac2ff7ebcd1b5e188f94f0b7c3939ae61cc4ec519ee8849937aa611" },
+  "@govuk-once/flex-gateway-uns-client": { "version": "0.1.2", "digest": "sha256:939712757ed8e3874b9586e21f6a318c954eb8512412d8f945d816369b94dc41" }
 }
