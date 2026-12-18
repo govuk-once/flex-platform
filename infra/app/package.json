@@ -37,7 +37,7 @@
     "@repo/frontdoor-origin-request": "workspace:*",
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
-    "aws-cdk": "2.1149.0",
+    "aws-cdk": "2.1150.0",
     "eslint": "10.16.0",
     "tsx": "4.23.15",
     "vitest": "5.1.2"
