@@ -38,9 +38,9 @@ gateway imports.
 | `.gen/mock/entry.js` | The mock's handler. It combines those with the runtime's validators and the mock executor, and exports `handler`. |
 | `.gen/mock/bundle.mjs` | `entry.js` and everything it imports, bundled as `runtime/bundle.mjs` is. It holds no driver and no custom handler. |
 | `.gen/client/rpc.ts` | The call contract as types: each operation's input and the union of its outcomes. See [The call contract](/flex-platform/codegen/call-contract/). |
-| `.gen/client/index.ts` | The contract, and a function named for the gateway, such as `createUdpClient`, that creates a [gateway client](/flex-platform/domains/calling-gateways/) typed by it. Codegen builds the client package from it. |
-| `.gen/client/mock.ts` | A function named for the gateway, such as `createMockUdpClient`, that creates a client answered in process by the gateway's mock. Codegen builds the client package's `./mock` from it. |
-| `.gen/client/package/` | The [client package](#the-client-package) a domain installs: `package.json`, `index.js`, `index.d.ts`, `mock.js` and `mock.d.ts`. |
+| `.gen/client/index.ts` | The contract, the names of the answers the fixtures hold, as `NamedAnswers`, and a function named for the gateway, such as `createUdpClient`, that creates a [gateway client](/flex-platform/domains/calling-gateways/) typed by it and loads the mock as `mock`. Codegen builds the client package from it. |
+| `.gen/client/mock.ts` | A function named for the gateway, such as `createMockUdpClient`, that creates a client answered in process by the gateway's mock. Codegen builds the client package's mock from it. |
+| `.gen/client/package/` | The [client package](#the-client-package) a domain installs: `package.json`, `index.js`, `index.d.ts`, `mock.js`, `mock.d.ts`, and `answers.d.ts`, which both declarations share. |
 
 No package includes `.gen/` in its TypeScript project, so nothing typechecks any of it where it
 is written. Nothing outside `.gen/` imports `runtime/` or `schedules/`. The generated entry point,
@@ -79,10 +79,13 @@ its existing output.
 for the gateway, such as `createUdpClient` for `udp`. So a domain that imports several gateways'
 packages has no two exports of the same name.
 
-The package's `./mock` exports one function too, named the same way, such as
-`createMockUdpClient`. It creates a client of the same type, which the gateway's mock answers in
-the domain's own process. The function carries, as `answers`, every answer a test may
-[choose](/flex-platform/gateways/fixtures/#choosing-an-answer) for each operation. See [in a domain's unit tests](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests).
+The function carries, as `mock`, a function that loads the gateway's mock, for a domain's
+tests. The mock is a function named the same way, such as `createMockUdpClient`. It creates a
+client of the same type, which the gateway's mock answers in the domain's own process, and carries,
+as `answers`, every answer a test may
+[choose](/flex-platform/gateways/fixtures/#choosing-an-answer) for each operation. The package
+exports only its index, so a domain reaches the mock through the function alone. See
+[in a domain's tests](/flex-platform/gateways/fixtures/#in-a-domains-tests).
 
 The function takes nothing. It creates a
 [gateway client](/flex-platform/domains/calling-gateways/) for the gateway's function. The
@@ -101,12 +104,16 @@ modules and declarations agree on what is external:
   one `GatewayInvocationError`.
 - It bundles in the shared types the contract names from `@repo/gateway-core`, which is not
   published.
-- It bundles the [in-process mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests) into
-  `mock.js` alone, so a domain that imports only the client takes none of it.
+- It bundles the [in-process mock](/flex-platform/gateways/fixtures/#in-a-domains-tests) into
+  `mock.js` alone, which `index.js` loads only when `mock` is called. The import's specifier is held
+  in a constant rather than written into it, so no bundler follows it. A domain's function holds
+  none of the mock, and never loads it. The function is bundled as CommonJS, so the specifier is
+  relative, and never built from `import.meta`, which CommonJS leaves empty.
 
 Codegen resolves each of these from its own dependencies, so a gateway declares none of them.
-`mock.d.ts` takes the contract from the package's own name, so the contract is declared once, in
-`index.d.ts`.
+`mock.d.ts` takes the contract and `NamedAnswers` from the package's own name, so each is declared
+once, in `index.d.ts`. A codegen test bundles a domain that imports the fixture gateway's package,
+as a domain's function is bundled, and checks that it loads and holds none of the mock.
 
 The declarations are written from each module on its own, as TypeScript's
 `isolatedDeclarations` does. This is because the compiler emits none for a file it reaches through
