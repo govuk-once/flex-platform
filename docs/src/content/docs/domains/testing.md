@@ -66,8 +66,8 @@ An e2e test checks the domain against the upstreams themselves. See
 [end-to-end tests](#end-to-end-tests).
 
 Name each file for its kind. The test action's commands, and a domain's test runner, choose the
-files to run by their names. A client with a deployed gateway rejects in process, so an e2e test
-run there fails, saying it runs only against the deployed domain.
+files to run by their names, and `createTestClient` holds each file to its kind, as
+[the file check](#the-file-check) describes.
 
 ## Gateways
 
@@ -113,6 +113,37 @@ export const testClient = (
     ...(callers === undefined ? {} : { callers }),
   });
 ```
+
+## The file check
+
+As `createTestClient` starts, it finds the file it was created in: the nearest file on the call
+stack named as a test, `*.test.ts` or `*.test.js` and their kin, so a helper on the way is passed
+over. It reads the stack's file names from V8's structured frames, and never its text. Then:
+
+| The file | The gateways | `createTestClient` |
+|---|---|---|
+| `*.api.test.ts` | All mocked | Runs |
+| `*.api.test.ts` | Any deployed | Rejects: mock the gateway, or name the file `*.e2e.test.ts` |
+| `*.e2e.test.ts` | Any deployed | Runs, against the deployed domain only |
+| `*.e2e.test.ts` | All mocked | Rejects: mark one deployed, or name the file `*.api.test.ts` |
+| Any other test file | Any | Rejects, with the name the file should have |
+
+A domain that declares no gateway has none to call deployed, so its tests are api tests.
+
+The check runs before the client decides how to send, so an api test that calls a deployed gateway
+is told to mock it or be an e2e test, rather than only that it can't run in process.
+
+Which file it finds depends on where the client is created. Where no test file is on the call
+stack, it checks nothing:
+
+- A client created by a helper is checked against the test file that called the helper. A helper
+  that creates it after an `await` is traced back to a caller that awaits the helper, as a test
+  awaits its client.
+- A client created as a shared module loads is checked against the test file that imported the
+  module. With Vitest's `isolate: false`, the module loads once, so the client is checked against
+  the first such file, and the later ones share it unchecked.
+- A client created in a runner's `setupFiles` or `globalSetup`, or from a callback a timer runs,
+  has no test file on the stack, so it isn't checked.
 
 ## Callers
 

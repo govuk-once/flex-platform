@@ -347,4 +347,14 @@ describe("createTestClient, mocking every gateway", () => {
         }
     >();
   });
+
+  it("tells an api test that calls a deployed gateway to mock it, or be an e2e test", async () => {
+    await expect(
+      createTestClient(domain, {
+        gateways: { store: "mocked", audit: "deployed" },
+      }),
+    ).rejects.toThrow(
+      'client.api.test.ts is an api test, which runs in process too, so it mocks every gateway. Mock "audit", or name the file *.e2e.test.ts',
+    );
+  });
 });
