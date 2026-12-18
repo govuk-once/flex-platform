@@ -123,3 +123,126 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_URL }}
+
+  iamPolicyCheck:
+    name: IAM Policy Check
+    # Dependabot runs get no Actions secrets. The scan on main covers the bump after merge.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: platform-dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Turborepo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-turbo-
+
+      - name: Generate gateways
+        run: pnpm run codegen
+
+      - name: Synthesize platform-dev
+        working-directory: infra/app
+        run: pnpm exec cdk synth -c "stage=platform-dev" --quiet
+
+      - name: Install cfn-policy-validator
+        env:
+          CFN_POLICY_VALIDATOR_VERSION: "0.0.37"
+          CFN_POLICY_VALIDATOR_SHA256: "e0d43ea6ce02ced34a44ebb498ff6696864d87c4280ea2bc2babc105def51904"
+        run: |
+          pip download "cfn-policy-validator==${CFN_POLICY_VALIDATOR_VERSION}" --no-deps -d /tmp/pip-pkg
+          echo "${CFN_POLICY_VALIDATOR_SHA256}  /tmp/pip-pkg/cfn_policy_validator-${CFN_POLICY_VALIDATOR_VERSION}-py3-none-any.whl" \
+            | sha256sum --check --strict
+          pip install "/tmp/pip-pkg/cfn_policy_validator-${CFN_POLICY_VALIDATOR_VERSION}-py3-none-any.whl"
+
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_098640806149 }}
+          role-session-name: flex-platform-iam-check-${{ github.run_id }}
+          role-duration-seconds: 3600
+          aws-region: eu-west-2
+
+      - name: Validate IAM policies
+        working-directory: infra/app
+        run: |
+          set -euo pipefail
+          denied_actions="iam:CreateUser,iam:CreateAccessKey,iam:CreateLoginProfile"
+          denied_actions+=",iam:AttachUserPolicy,iam:AttachGroupPolicy"
+          denied_actions+=",iam:PutUserPolicy,iam:PutGroupPolicy"
+          denied_actions+=",iam:CreateRole,iam:AttachRolePolicy,iam:PutRolePolicy"
+          denied_actions+=",iam:UpdateAssumeRolePolicy"
+          denied_actions+=",sts:AssumeRole"
+          denied_actions+=",organizations:*,account:*"
+
+          failed=0
+          while IFS=$'\t' read -r name template region; do
+            echo "::group::${name}"
+            path="cdk.out/${template}"
+
+            # Populate every CloudFormation parameter with a mock value so that
+            # cfn-policy-validator can resolve intrinsic functions that reference them.
+            params=""
+            while IFS= read -r param_name; do
+              params+=" ${param_name}=SYNTHETIC_MOCK_VALUE"
+            done < <(jq -r '.Parameters // {} | keys[]' "$path")
+
+            common_args=(--template-path "$path" --region "$region")
+            if [ -n "$params" ]; then
+              common_args+=(--parameters $params)
+            fi
+
+            if ! cfn-policy-validator validate "${common_args[@]}"; then
+              echo "::error::validate failed for ${name}"
+              failed=1
+            fi
+
+            if ! cfn-policy-validator check-no-public-access "${common_args[@]}"; then
+              echo "::error::check-no-public-access failed for ${name}"
+              failed=1
+            fi
+
+            if ! cfn-policy-validator check-access-not-granted \
+                "${common_args[@]}" --actions "$denied_actions"; then
+              echo "::error::check-access-not-granted failed for ${name}"
+              failed=1
+            fi
+
+            echo "::endgroup::"
+          done < <(
+            jq -r '
+              .artifacts | to_entries[]
+              | select(.value.type == "aws:cloudformation:stack")
+              | [.key, .value.properties.templateFile,
+                 (.value.environment | split("/") | .[4])]
+              | @tsv
+            ' cdk.out/manifest.json
+          )
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::One or more IAM policy checks failed."
+            exit 1
+          fi

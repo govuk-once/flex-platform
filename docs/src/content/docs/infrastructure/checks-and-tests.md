@@ -85,6 +85,31 @@ CDK's feature flags are written out in `infra/app/cdk.json`, as `cdk init` gener
 `aws-cdk-lib` 2.270.0. Upgrading CDK doesn't change them. Turning on a new flag can replace
 resources, so make each one a deliberate change of its own. The CDK CLI's telemetry is off.
 
+## IAM Access Analyzer
+
+A pull request synthesizes `platform-dev` and runs
+[`cfn-policy-validator`](https://github.com/awslabs/aws-cloudformation-iam-policy-validator)
+against every stack's CloudFormation template. The CDK tests prove all stages produce
+structurally identical templates, so one stage is enough. Three commands run per template:
+
+| Command | What it checks |
+|---|---|
+| `validate` | Validates each IAM policy against IAM Access Analyzer's policy grammar and best-practice rules. |
+| `check-no-public-access` | Fails if any resource policy grants public access. |
+| `check-access-not-granted` | Fails if any policy grants one of the denied actions listed below. |
+
+The denied actions are IAM-persistence and organisation-level actions that no stack in the
+platform should grant:
+
+- `iam:CreateUser`, `iam:CreateAccessKey`, `iam:CreateLoginProfile`
+- `iam:AttachUserPolicy`, `iam:AttachGroupPolicy`, `iam:PutUserPolicy`, `iam:PutGroupPolicy`
+- `iam:CreateRole`, `iam:AttachRolePolicy`, `iam:PutRolePolicy`, `iam:UpdateAssumeRolePolicy`
+- `sts:AssumeRole`
+- `organizations:*`, `account:*`
+
+The job authenticates through GitHub OIDC, assuming the `platform-dev` deploy role. It is
+skipped for Dependabot pull requests, as the SonarQube job is.
+
 ## Tests
 
 Every CDK test builds its app with `cdkApp()` from `@repo/infra-constructs`, as the deployed app
