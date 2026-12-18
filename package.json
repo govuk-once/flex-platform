@@ -12,7 +12,7 @@
     "schemas": "turbo run schemas --continue",
     "fixtures": "turbo run fixtures",
     "release": "node packages/release/bin/release.js",
-    "test": "turbo run test",
+    "test": "turbo run test --concurrency=50%",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck"
   },
