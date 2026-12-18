@@ -82,6 +82,7 @@ Each pull request to `main` runs these, in `.github/workflows/`. Changing a pull
 |---|---|
 | Quality Checks: Hygiene | Scans the whole history of the commit it checks for secrets with gitleaks, never another branch's, then runs `pnpm lint`, `pnpm typecheck`, `pnpm codegen` and `pnpm test`. |
 | Quality Checks: SonarQube | Runs the tests with coverage and scans the code, and fails on the quality gate. |
+| Quality Checks: IAM Policy Check | Synthesizes `platform-dev` and runs IAM Access Analyzer checks on every stack's template. See [IAM Access Analyzer](/flex-platform/infrastructure/checks-and-tests/#iam-access-analyzer). |
 | Dependency Review | Fails on a dependency the pull request adds or changes with a known advisory of high severity or above. |
 | Validate PR Title | Holds the title to the [format](/flex-platform/start/conventions/#finishing-a-change). |
 | Schema History | Refuses a change to a merged schema version. See [Schemas and versions](/flex-platform/gateways/schemas/). |
