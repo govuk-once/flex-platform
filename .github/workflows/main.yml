@@ -170,7 +170,7 @@ jobs:
         if: steps.head.outputs.newest == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec release publish
+        run: pnpm release publish
 
   # A gateway package's final waits for the whole pipeline to deploy its release, so it goes out
   # once platform-prod has deployed the commit: if any of the deploy's jobs fails, this one is
@@ -218,4 +218,4 @@ jobs:
       - name: Publish the finals
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec release finals
+        run: pnpm release finals
