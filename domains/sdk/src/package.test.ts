@@ -33,6 +33,7 @@ const FIXTURES = path.join(ROOT, "test", "fixtures");
 const PUBLISHED_DIR = path.join(ROOT, "published");
 const PUBLISHED = path.join(PUBLISHED_DIR, "index.d.ts");
 const PUBLISHED_TESTING = path.join(PUBLISHED_DIR, "testing.d.ts");
+const PUBLISHED_TARGET = path.join(PUBLISHED_DIR, "testing", "target.d.ts");
 
 // A domain's own settings, as strict as the workspace's.
 const COMPILER_OPTIONS: ts.CompilerOptions = {
@@ -80,36 +81,44 @@ export const mistake = defineDomain({
 });
 `,
   [DOMAIN_TEST]: `
-import { createTestClient } from "@govuk-once/flex-domain-sdk/testing";
+import {
+  createTestClient,
+  type TestGateways,
+} from "@govuk-once/flex-domain-sdk/testing";
+import {
+  type TestTarget,
+  testTarget,
+} from "@govuk-once/flex-domain-sdk/testing/target";
 
 import domain from "./domain.ts";
-import { createStoreClient } from "./store.ts";
 
-// A stand-in for a gateway's mock, which a client package's \`./mock\` exports.
-const createMockStoreClient = Object.assign(() => createStoreClient(), {
-  gatewayId: createStoreClient.gatewayId,
-  answers: { getTodo: ["NOT_FOUND", "mock-empty"] },
-} as const);
+// As a helper might take it, from the test that calls it.
+const clientFor = (gateways: TestGateways<typeof domain>) =>
+  createTestClient(domain, { gateways, callers: ["bob"] });
 
 const client = createTestClient(domain, {
-  gateways: { store: createMockStoreClient },
+  gateways: "mocked",
   callers: ["bob"],
 });
 
 export const response = client.then((created) =>
   created
     .as("bob")
-    .answering({ store: { getTodo: "mock-empty" } })
+    .answering({ store: { ping: "mock-store-pong" } })
     .get("/v1/todos"),
 );
 
 export const unanswerable = client.then((created) =>
   // @ts-expect-error the mock has no such answer
-  created.answering({ store: { getTodo: "mock-other" } }),
+  created.answering({ store: { ping: "mock-other" } }),
 );
 
-// @ts-expect-error every gateway the domain declares needs its mock
-export const unmocked = createTestClient(domain);
+export const helped = clientFor({ store: "deployed" });
+
+// @ts-expect-error a domain that calls gateways says whether each is mocked or deployed
+export const unsaid = createTestClient(domain);
+
+export const target: TestTarget = testTarget();
 `,
 };
 
@@ -125,6 +134,14 @@ describe("the published package", () => {
   let dist: string;
 
   const read = (name: string) => readFile(path.join(dist, name), "utf-8");
+
+  // Every file the build wrote, by its path in the package.
+  const builtFiles = async () =>
+    (await readdir(dist, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        path.relative(dist, path.join(entry.parentPath, entry.name)),
+      );
 
   // The compiler's problems with the fixture domain and the mistakes beside it. One program is
   // compiled for every test, since building one is most of their time.
@@ -160,6 +177,9 @@ describe("the published package", () => {
   ): string | undefined {
     if (specifier === manifest.name) return PUBLISHED;
     if (specifier === `${manifest.name}/testing`) return PUBLISHED_TESTING;
+    if (specifier === `${manifest.name}/testing/target`) {
+      return PUBLISHED_TARGET;
+    }
     if (
       path.dirname(containingFile) === PUBLISHED_DIR &&
       specifier.startsWith("./")
@@ -173,7 +193,7 @@ describe("the published package", () => {
   async function virtualFiles(
     extra: Readonly<Record<string, string>>,
   ): Promise<Map<string, string>> {
-    const declarations = (await readdir(dist)).filter((name) =>
+    const declarations = (await builtFiles()).filter((name) =>
       name.endsWith(".d.ts"),
     );
 
@@ -281,13 +301,14 @@ describe("the published package", () => {
       ...Object.keys(manifest.peerDependencies),
     ];
 
-    const files = await readdir(dist);
+    const files = await builtFiles();
 
     for (const file of files.filter((name) => name.endsWith(".js"))) {
       for (const name of imported(await read(file))) {
+        const own = path.posix.join(path.posix.dirname(file), name);
         const allowed =
           name.startsWith("node:") ||
-          (name.startsWith("./") && files.includes(name.slice(2))) ||
+          (name.startsWith(".") && files.includes(own)) ||
           packages.some((pkg) => name === pkg || name.startsWith(`${pkg}/`));
 
         expect(allowed, `${file} imports ${name}`).toBe(true);
@@ -569,6 +590,8 @@ export const suggested = defineDomain({
       // test token's push ID stands for it.
       expect(code).not.toContain("-push-id");
       expect(await read("testing.js")).toContain("-push-id");
+      // A gateway's mock is its factory's to load, in a test, and never reaches the function.
+      expect(code).not.toContain("mock-store-pong");
     } finally {
       await rm(repo, { recursive: true, force: true });
     }
@@ -592,6 +615,10 @@ export const suggested = defineDomain({
       exports: {
         ".": { types: "./index.d.ts", default: "./index.js" },
         "./testing": { types: "./testing.d.ts", default: "./testing.js" },
+        "./testing/target": {
+          types: "./testing/target.d.ts",
+          default: "./testing/target.js",
+        },
       },
       bin: { flex: "./flex.js" },
       files: [
@@ -604,8 +631,11 @@ export const suggested = defineDomain({
         "lambda.js",
         "openapi.js",
         "responses.js",
+        "target.js",
         "testing.d.ts",
         "testing.js",
+        "testing/target.d.ts",
+        "testing/target.js",
         "types.d.ts",
       ],
       sideEffects: false,

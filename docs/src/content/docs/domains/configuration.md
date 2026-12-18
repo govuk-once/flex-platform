@@ -87,8 +87,8 @@ The SDK makes each client once, as the function starts, and every request's hand
 same one. A client names its gateway's function on its first call, not as it is made. See
 [Calling gateways](/flex-platform/domains/calling-gateways/).
 
-A [test](/flex-platform/domains/testing/) replaces each function with its gateway's mock, under the
-same name.
+A [test](/flex-platform/domains/testing/) says, under the same names, whether each gateway is
+mocked or deployed. The test harness loads each mock through the function's `mock`.
 
 ## Route keys
 

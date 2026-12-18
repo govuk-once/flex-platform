@@ -22,6 +22,7 @@ import type * as DynamoDB from "@aws-sdk/client-dynamodb";
 import type { EnvelopeResponse } from "@repo/gateway-core";
 import { FIXTURE_ERROR_CODES } from "@repo/gateway-mock";
 import { GatewayError } from "@repo/gateway-runtime";
+import { build as esbuild } from "esbuild";
 import { type OutputOptions, rolldown, type RolldownOptions } from "rolldown";
 import ts from "typescript";
 import {
@@ -552,6 +553,7 @@ describe("the generated gateway", () => {
       ].toSorted(),
     );
     expect(await listing(CLIENT_DIR, PACKAGE_DIR)).toEqual([
+      "answers.d.ts",
       "index.d.ts",
       "index.js",
       "mock.d.ts",
@@ -1066,10 +1068,8 @@ describe("the generated gateway", () => {
       expect(manifest).toMatchObject({
         name,
         type: "module",
-        exports: {
-          ".": { types: "./index.d.ts", default: "./index.js" },
-          "./mock": { types: "./mock.d.ts", default: "./mock.js" },
-        },
+        // The mock is the index's to load, never a domain's to import.
+        exports: { ".": { types: "./index.d.ts", default: "./index.js" } },
         // The fixture holds two schema versions.
         version: `${version.split(".")[0]}.2.0`,
         peerDependencies: {
@@ -1089,9 +1089,12 @@ describe("the generated gateway", () => {
         .map((match) => match[1] ?? "")
         .toSorted();
 
-    it("imports nothing but the gateway client", () => {
+    it("imports nothing but the gateway client, and its own declarations", () => {
       expect(imported(clientModule)).toEqual([sharedClient]);
-      expect(imported(clientDeclarations)).toEqual([sharedClient]);
+      expect(imported(clientDeclarations)).toEqual([
+        "./answers.js",
+        sharedClient,
+      ]);
       expect(clientModule.startsWith("// GENERATED FILE.")).toBe(true);
     });
 
@@ -1107,10 +1110,53 @@ describe("the generated gateway", () => {
         "node:async_hooks",
         "node:util",
       ]);
-      expect(imported(await read("mock.d.ts"))).toEqual([sharedClient, name]);
+      expect(imported(await read("mock.d.ts"))).toEqual([
+        "./answers.js",
+        sharedClient,
+        name,
+      ]);
       expect(mockModule).toContain("mock-request-0001");
       expect(clientModule).not.toContain("mock-request-0001");
     });
+
+    // As the domain SDK bundles a domain's function: one CommonJS file, for Node. The factory's
+    // `mock` is in it, but the mock isn't, and the function loads without ever calling it.
+    it("leaves the mock out of a domain's function, which loads without it", async () => {
+      const { outputFiles = [] } = await esbuild({
+        stdin: {
+          contents: `
+            import { createFixtureClient } from ${JSON.stringify(name)};
+            export const gatewayId = createFixtureClient.gatewayId;
+            export const mock = typeof createFixtureClient.mock;
+          `,
+          resolveDir: domain,
+          loader: "js",
+        },
+        absWorkingDir: domain,
+        bundle: true,
+        write: false,
+        format: "cjs",
+        platform: "node",
+        target: "node26",
+        logLevel: "silent",
+      });
+      const [output] = outputFiles;
+      assert(output !== undefined);
+      await writeFile(path.join(domain, "function.cjs"), output.text);
+
+      const { stdout } = await execFile(
+        process.execPath,
+        ["-e", 'console.log(JSON.stringify(require("./function.cjs")))'],
+        { cwd: domain, env: {} },
+      );
+
+      expect(JSON.parse(stdout)).toEqual({
+        gatewayId: "fixture",
+        mock: "function",
+      });
+      expect(output.text).not.toContain("mock-request-0001");
+      expect(output.text).not.toContain("createMockGatewayClient");
+    }, 60_000);
 
     it("typechecks a domain against its declarations", async () => {
       const consumer = path.join(domain, "consumer.ts");
@@ -1120,8 +1166,11 @@ describe("the generated gateway", () => {
 import { GatewayInvocationError } from "${sharedClient}";
 import { withCallerContext } from "${sharedClient}/caller";
 import { createFixtureClient, type CreateUserResponse } from "${name}";
-import { createMockFixtureClient } from "${name}/mock";
+// @ts-expect-error the package exports its index alone: a domain reaches the mock through it
+import { createMockFixtureClient as exported } from "${name}/mock";
 
+export const unreachable: unknown = exported;
+const createMockFixtureClient = await createFixtureClient.mock();
 const fixture = createFixtureClient();
 // The mock is the client's own type, so a domain is given either.
 export const either: typeof fixture = createMockFixtureClient();
@@ -1304,8 +1353,9 @@ export const named = () => createFixtureClient({ functionName: "other" });
     it("answers from the gateway's fixtures under plain Node, as the deployed mock does", async () => {
       const script = `
         import { withCallerContext } from ${JSON.stringify(`${sharedClient}/caller`)};
-        import { createMockFixtureClient } from ${JSON.stringify(`${name}/mock`)};
+        import { createFixtureClient } from ${JSON.stringify(name)};
 
+        const createMockFixtureClient = await createFixtureClient.mock();
         const fixture = createMockFixtureClient();
         const called = (token, email) => withCallerContext(
           { deadline: Date.now() + 60_000, secure: { token } },

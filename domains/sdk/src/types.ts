@@ -51,14 +51,29 @@ export interface RouteConfig {
 
 export type DomainRoutes = Readonly<Record<string, RouteConfig>>;
 
-/**
- * A function a gateway's client package exports, such as `createUdpClient`, which creates the
- * gateway's client and carries the gateway's id. Typed by its shape alone, so the SDK holds no
- * gateway's contract.
- */
-export interface GatewayFactory {
+/** A function that creates a gateway's client, carrying the gateway's id. */
+export interface ClientFactory {
   (): object;
   readonly gatewayId: string;
+}
+
+/**
+ * A gateway's mock, as its factory's `mock` loads it: a function that creates a client answering
+ * in process, from the gateway's fixtures, carrying, as `answers`, every answer a test may choose,
+ * by operation.
+ */
+export interface GatewayMock extends ClientFactory {
+  readonly answers: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * A function a gateway's client package exports, such as `createUdpClient`, which creates the
+ * gateway's client and carries the gateway's id. It also carries `mock`, which loads the gateway's
+ * mock, and which only the SDK's test harness calls. Typed by its shape alone, so the SDK holds no
+ * gateway's contract.
+ */
+export interface GatewayFactory extends ClientFactory {
+  readonly mock: () => Promise<GatewayMock>;
 }
 
 /** The gateways a domain calls, each by the name its handlers use for it. */

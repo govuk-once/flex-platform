@@ -1,35 +1,35 @@
 ---
 title: Testing a domain
-description: How a domain's tests call its routes through the SDK's test harness, in process or against the deployed domain, with each gateway answered by its mock.
+description: How a domain's tests call its routes through the SDK's test harness, in process or against the deployed domain, with each gateway answered by its mock or by the deployed gateway.
 ---
 
 A domain's tests call its routes through `createTestClient`, from
-`@govuk-once/flex-domain-sdk/testing`. Each gateway the domain
-[declares](/flex-platform/domains/configuration/#gateways) is answered by its
-[mock](/flex-platform/gateways/fixtures/#in-a-domains-unit-tests), from the gateway's fixtures,
-whether a handler or a [call route](/flex-platform/domains/configuration/#call-routes) makes the
-call.
+`@govuk-once/flex-domain-sdk/testing`. Each test client says whether each gateway the domain
+[declares](/flex-platform/domains/configuration/#gateways) is mocked, and so answered by its
+[mock](/flex-platform/gateways/fixtures/#in-a-domains-tests) from the gateway's fixtures, or
+deployed, and so answered by the environment's own gateway. That holds whether a handler or a
+[call route](/flex-platform/domains/configuration/#call-routes) makes the call.
 
-The same tests run two ways:
+A test client sends its requests one of two ways:
 
-- **In process,** by default. The client runs the whole domain in the test's own process, as its
-  function would. No request leaves the process, and no test needs AWS or an environment.
+- **In process.** The client runs the whole domain in the test's own process, as its function
+  would. No request leaves the process, and no test needs AWS or an environment. Every gateway is
+  mocked.
 - **Against the deployed domain,** in a domain's pipeline, through the
   [test action](#against-the-deployed-domain). The client sends each request through the
   Frontdoor, each caller a new test user.
 
-Every file that creates a test client is named `*.api.test.ts`, so the second way can run those
-files alone. See [test files](#test-files).
+The name of the file a client is created in says which ways it runs. See
+[test files](#test-files).
 
 ```ts title="test/linked.api.test.ts"
 import { createTestClient } from "@govuk-once/flex-domain-sdk/testing";
-import { createMockUdpClient } from "@govuk-once/flex-gateway-udp-client/mock";
 import { describe, expect, it } from "vitest";
 
 import domain from "../src/domain.ts";
 
 const client = await createTestClient(domain, {
-  gateways: { udp: createMockUdpClient },
+  gateways: "mocked",
   callers: ["bob"],
 });
 
@@ -50,13 +50,69 @@ describe("GET /v1/linked/{service}", () => {
 });
 ```
 
-## The mocks
+## Test files
 
-`gateways` gives each gateway the domain declares its mock, under the same name: the function the
-gateway's client package exports from `./mock`, such as `createMockUdpClient`. The types require a
-mock for every gateway the domain declares, each of the same gateway, so a test can't reach a
-deployed one. `createTestClient` checks the same as it starts, and rejects with every problem it
+A domain has three kinds of test file:
+
+| File | Runs | Its test clients |
+|---|---|---|
+| `*.api.test.ts` | In process, and against the deployed domain | Mock every gateway |
+| `*.e2e.test.ts` | Against the deployed domain only | Call at least one deployed gateway |
+| Any other name, such as `*.test.ts` | In process only | None. A test of the domain's own logic, which may mock anything |
+
+An api test checks what the domain's handlers do with each answer a gateway can give, and runs the
+same against the deployed domain, where the Frontdoor, the function and its permissions are real.
+An e2e test checks the domain against the upstreams themselves. See
+[end-to-end tests](#end-to-end-tests).
+
+Name each file for its kind. The test action's commands, and a domain's test runner, choose the
+files to run by their names. A client with a deployed gateway rejects in process, so an e2e test
+run there fails, saying it runs only against the deployed domain.
+
+## Gateways
+
+`gateways` says how a test client reaches each gateway the domain declares. It has no default:
+
+```ts
+createTestClient(domain, { gateways: "mocked" });
+createTestClient(domain, { gateways: "deployed" });
+createTestClient(domain, { gateways: { udp: "deployed", dvla: "mocked" } });
+```
+
+It takes `"mocked"` or `"deployed"` for every gateway, or one of them for each, by the name the
+domain gives it. An object names every gateway the domain declares, and no other. The types
+require that, and `createTestClient` checks the same as it starts, rejecting with every problem it
 finds. A domain that declares no gateway needs no options.
+
+- **A mocked gateway** answers through its mock. The harness loads the mock through the gateway's
+  client function, as its `mock`, so a test imports nothing for it. In process, the mock answers in
+  the test's own process. Against the deployed domain, the Frontdoor
+  [chooses its deployed mock](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways). Both
+  answer from the same fixtures, so a test passes the same either way. A client package too old to
+  carry `mock` is refused.
+- **A deployed gateway** is the environment's own, which only a request through the Frontdoor
+  reaches. A client that calls one rejects in process.
+
+A helper that creates a test client can take the choice from the test that calls it.
+`TestGateways<typeof domain>` is the type of `gateways` for a domain:
+
+```ts title="test/client.ts"
+import {
+  createTestClient,
+  type TestGateways,
+} from "@govuk-once/flex-domain-sdk/testing";
+
+import domain from "../src/domain.ts";
+
+export const testClient = (
+  gateways: TestGateways<typeof domain>,
+  callers?: readonly string[],
+) =>
+  createTestClient(domain, {
+    gateways,
+    ...(callers === undefined ? {} : { callers }),
+  });
+```
 
 ## Callers
 
@@ -101,8 +157,9 @@ it("says when the record can't be created", async () => {
 });
 ```
 
-It takes, for each gateway by the name the domain gives it, the answer to each operation you choose
-one for. An answer is one of:
+It takes, for each mocked gateway by the name the domain gives it, the answer to each operation you
+choose one for. A deployed gateway answers as itself, so it takes none, and a client that mocks no
+gateway has no `answering`. An answer is one of:
 
 - **an error code** that a call to the gateway can fail with, such as `NOT_FOUND` or
   `UPSTREAM_TIMEOUT`. Every operation takes [any of them](/flex-platform/gateways/fixtures/#fixtures);
@@ -135,28 +192,50 @@ In process, the first request is a cold start, and every request has 10 seconds 
 [deadline](/flex-platform/domains/lambda-handler/#the-deadline). The domain's lines are written
 where its function writes them, to standard output, so a test shows them.
 
-## Test files
+## Running the tests
 
-A file that creates a test client is named `*.api.test.ts`, and holds only tests that run both
-ways. A domain's other tests, such as those of its own logic, keep any other name.
+`testTarget`, from `@govuk-once/flex-domain-sdk/testing/target`, says where a test client sends:
+`"deployed"` once the [test action](#against-the-deployed-domain) has set
+`FLEX_TEST_PIPELINE_API`, and `"in-process"` otherwise. It is its own entry, which loads nothing of
+the harness, for a test runner's configuration. With Vitest, leave e2e tests out where they can't
+run:
 
-- **Every test runs in process** with the domain's usual command, such as `vitest run`, the
-  `*.api.test.ts` files included.
-- **Only the `*.api.test.ts` files run against the deployed domain,** through the test action,
-  with a command such as `vitest run .api.test`. Vitest runs the files whose names contain the
-  text it is given.
+```ts title="vitest.config.ts"
+import { testTarget } from "@govuk-once/flex-domain-sdk/testing/target";
+import { configDefaults, defineConfig } from "vitest/config";
 
-In such a file, a test changes what the domain does only through the harness: the mocks, the
-answers it chooses, the callers and the request. A mock of the test's own, such as `vi.mock` of one of the domain's
-modules, fake timers or a stubbed variable, reaches the domain in process, but never the deployed
-function. Against the deployed domain, the test would fail, or pass without testing what it
-says. A test that needs one is a unit test, in a file with any other name.
+export default defineConfig({
+  test: {
+    exclude: [
+      ...configDefaults.exclude,
+      // E2E tests run only against the deployed domain, through the platform's test action.
+      ...(testTarget() === "deployed" ? [] : ["**/*.e2e.test.ts"]),
+    ],
+  },
+});
+```
+
+`configDefaults.exclude` keeps what Vitest leaves out by default, such as `node_modules`. Then:
+
+- **`vitest run`** runs every test in process, the e2e tests aside. A domain's test script needs
+  nothing else.
+- **`vitest run .api.test`** and **`vitest run .e2e.test`** run each kind against the deployed
+  domain, through the test action. Vitest runs the files whose names contain the text it is given.
+
+Without the exclusion, an e2e test run in process fails, saying it runs only against the deployed
+domain.
+
+In an api or an e2e test, a test changes what the domain does only through the harness: the
+gateways, the answers it chooses, the callers and the request. A mock of the test's own, such as
+`vi.mock` of one of the domain's modules, fake timers or a stubbed variable, never reaches the
+deployed function. Against the deployed domain, the test would fail, or pass without testing what
+it says. A test that needs one is a unit test, in a file with any other name.
 
 Lint can hold the files to this. With ESLint, refuse each in an override for them:
 
 ```js title="eslint.config.js"
 {
-  files: ["**/*.api.test.ts"],
+  files: ["**/*.api.test.ts", "**/*.e2e.test.ts"],
   rules: {
     "no-restricted-properties": [
       "error",
@@ -164,7 +243,7 @@ Lint can hold the files to this. With ESLint, refuse each in an override for the
         (property) => ({
           object: "vi",
           property,
-          message: "An .api.test.ts file also runs against the deployed domain, which this never reaches.",
+          message: "This file runs against the deployed domain, which this never reaches.",
         }),
       ),
     ],
@@ -174,8 +253,8 @@ Lint can hold the files to this. With ESLint, refuse each in an override for the
 
 ## Against the deployed domain
 
-A domain's pipeline runs its `*.api.test.ts` files against the domain it has just released, with
-the platform's test action, in a step after the
+A domain's pipeline runs its api and e2e tests against the domain it has just released, with the
+platform's test action, in steps after the
 [release action's](/flex-platform/domains/releasing/#the-release-action):
 
 ```yaml
@@ -193,6 +272,9 @@ release:
     - uses: govuk-once/flex-platform/domains/test-action@<a commit's full SHA>
       with:
         command: pnpm exec vitest run .api.test
+    - uses: govuk-once/flex-platform/domains/test-action@<a commit's full SHA>
+      with:
+        command: pnpm exec vitest run .e2e.test
 ```
 
 The action runs `command` in bash, with `FLEX_TEST_PIPELINE_API` set to the pipeline API's
@@ -225,10 +307,10 @@ there can run here. A token lasts an hour, the pool's default, and the client do
 Each request goes to `<Frontdoor>/app/<domain>/<path>`, with the caller's token as
 `authorization`. It names the mocked gateways in `x-flex-mock-gateways`, with any answers the test
 chose, so the
-[Frontdoor chooses their mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways), and
-leaves the header out for a domain that declares no gateway. The path and query are the test's.
-The origin is always the Frontdoor's, so a token is never sent anywhere else, and a redirect is
-answered with, not followed.
+[Frontdoor chooses their mocks](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways). It
+leaves the header out when no gateway is mocked, and every gateway it doesn't name answers as
+itself. The path and query are the test's. The origin is always the Frontdoor's, so a token is
+never sent anywhere else, and a redirect is answered with, not followed.
 
 What changes from in process:
 
@@ -239,10 +321,45 @@ What changes from in process:
 - **The domain is the deployed one,** its function's deadline is its own, and its lines are in its
   function's log group, not the test's output.
 
-Integration mode runs only in a GitHub Actions job, through the action. On a developer's machine,
-the tests run in process.
+Tests run against the deployed domain only in a GitHub Actions job, through the action. On a
+developer's machine, the api tests run in process, and the e2e tests can't run.
+
+## End-to-end tests
+
+An e2e test calls at least one gateway as the environment deploys it, so its requests reach the
+upstream behind it. It checks what no mock can: that the domain and the upstream agree on what a
+call means and what it answers.
+
+```ts title="test/linking.e2e.test.ts"
+import { createTestClient } from "@govuk-once/flex-domain-sdk/testing";
+import { expect, it } from "vitest";
+
+import domain from "../src/domain.ts";
+
+const client = await createTestClient(domain, {
+  gateways: { udp: "deployed", dvla: "mocked" },
+  callers: ["bob"],
+});
+
+it("keeps each caller's preferences their own", async () => {
+  await client.put("/v1/preferences", { reminders: true });
+
+  expect(await (await client.as("bob").get("/v1/preferences")).json()).toEqual({
+    reminders: false,
+  });
+});
+```
+
+- **It runs only where test users can,** in an environment that trusts the
+  [test user pool](/flex-platform/infrastructure/overview/#test-users).
+- **Each run's callers are new.** An upstream holds nothing for them, so a test creates what it
+  reads, through the domain's own routes.
+- **A gateway can stay mocked.** Mock one whose upstream can't serve a test user, or can't be made
+  to give the answer a test needs, and choose its answers with
+  [`answering`](#choosing-an-answer).
 
 ## What reaches the function
 
-The harness is its own entry. Nothing the SDK's index or the function imports imports it, so none
-of it reaches the domain's function.
+The harness is its own entry, and so is `testing/target`. Nothing the SDK's index or the function
+imports imports either, so none of it reaches the domain's function. A gateway's mock is loaded only
+through its client function's `mock`, which only the harness calls.

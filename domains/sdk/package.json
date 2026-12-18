@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing/index.ts",
+    "./testing/target": "./src/testing/target.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {

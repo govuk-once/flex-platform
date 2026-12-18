@@ -48,6 +48,7 @@ through.
 | SDK examples | Example domains built on the SDK | <Badge text="Planned" variant="caution" /> |
 | SDK testing | Running a domain's tests in process, with each gateway answered by its mock | <Badge text="Built" variant="success" /> |
 | Integration testing | The same tests run against the deployed domain from its pipeline, through the Frontdoor, each caller a new test user | <Badge text="Built" variant="success" /> |
+| End-to-end testing | Tests that run only against the deployed domain from its pipeline, calling the environment's own gateways, with any of them mocked | <Badge text="Built" variant="success" /> |
 | SDK unsealed value | Giving a handler the value the Frontdoor unsealed for its domain | <Badge text="Built" variant="success" /> |
 | Release | Uploading a domain's code through the pipeline API, and releasing it to an environment that publishes | <Badge text="Built" variant="success" /> |
 | Promotion | Taking released code on to the next environment | <Badge text="Planned" variant="caution" /> |
@@ -60,7 +61,7 @@ through.
 | Mock gateways    | Each gateway's runtime answering from its fixtures, generated beside it | <Badge text="Built" variant="success" />   |
 | Mock deployment  | Each gateway's mock deployed beside it in an environment with test users | <Badge text="Built" variant="success" /> |
 | Choosing a mock  | A test user's request choosing the mock for the gateways it names. Never a real user's | <Badge text="Built" variant="success" /> |
-| Mocks in unit tests | Each client package carrying its gateway's mock and fixtures, for a domain's unit tests | <Badge text="Built" variant="success" /> |
+| Mocks in tests | Each client package carrying its gateway's mock and fixtures, loaded through the gateway's client function, for a domain's tests | <Badge text="Built" variant="success" /> |
 | Gateway stacks   | Each gateway's function, role, log group and secret, per domain account | <Badge text="Built" variant="success" />   |
 | Gateway schedules | Scripts a gateway runs on a schedule, each in a function of its own, with the access to the gateway's secret its configuration grants, and logging, with a telemetry event for each run, secret access and request | <Badge text="Built" variant="success" /> |
 | Network          | The VPC, subnet placement, VPC endpoints and NAT              | <Badge text="Built" variant="success" />   |

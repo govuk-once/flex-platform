@@ -11,6 +11,8 @@ export type {
   ContractOperations,
   GatewayClient,
   GatewayClientFactory,
+  GatewayMockFactory,
+  MockAnswerLists,
   OperationName,
 } from "./client.ts";
 export type { InvocationFailure } from "./context.ts";

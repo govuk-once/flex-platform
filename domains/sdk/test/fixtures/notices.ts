@@ -74,21 +74,30 @@ export interface NoticesCall {
   readonly input: unknown;
 }
 
-/** The function a client package would export, its client answering with `answer`. */
+/**
+ * The function a client package would export, its client answering with `answer`. Its mock answers
+ * the same way, and offers no answer to choose.
+ */
 export function noticesGateway(answer: (call: NoticesCall) => unknown) {
-  return Object.assign(
-    (): GatewayClient<NoticesOperations> =>
-      createMockGatewayClient<NoticesOperations>(
-        "notices",
-        OPERATIONS,
-        (event) => {
-          const { operation, input } = event as NoticesCall;
+  const client = (): GatewayClient<NoticesOperations> =>
+    createMockGatewayClient<NoticesOperations>(
+      "notices",
+      OPERATIONS,
+      (event) => {
+        const { operation, input } = event as NoticesCall;
 
-          return Promise.resolve(answer({ operation, input }));
-        },
-      ),
-    { gatewayId: "notices" } as const,
-  );
+        return Promise.resolve(answer({ operation, input }));
+      },
+    );
+  const mock = Object.assign(() => client(), {
+    gatewayId: "notices",
+    answers: {},
+  } as const);
+
+  return Object.assign(() => client(), {
+    gatewayId: "notices",
+    mock: () => Promise.resolve(mock),
+  } as const);
 }
 
 export const NOTICE: Notice = { id: "n-1", status: "READ", tags: ["a"] };
