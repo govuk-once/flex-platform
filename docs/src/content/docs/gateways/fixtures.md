@@ -58,22 +58,10 @@ function such as `createMockUdpClient`. That creates a client of the same type a
 `createUdpClient`. The package doesn't export the mock itself, so a domain reaches it only through
 the function, and a domain's function never loads it.
 
-A domain's tests reach the mock through the SDK's [test harness](/flex-platform/domains/testing/),
-which loads it for each gateway a test mocks, sets the caller context and makes each caller's
-token. Used directly, it is called as the client is:
-
-```ts
-import { withCallerContext } from "@govuk-once/flex-gateway-client/caller";
-import { createUdpClient } from "@govuk-once/flex-gateway-udp-client";
-
-const createMockUdpClient = await createUdpClient.mock();
-const udp = createMockUdpClient();
-
-const response = await withCallerContext(
-  { deadline: Date.now() + 5_000, secure: { token } },
-  () => udp.getTopics(),
-);
-```
+A domain's tests never load the mock themselves. The SDK's
+[test harness](/flex-platform/domains/testing/#gateways) loads it for each gateway a test marks
+`"mocked"`. In process, it gives the mock to the domain's handlers in the client's place, and makes
+each caller's token, while the domain sets the caller context as its function does.
 
 The mock is the deployed mock's own handler, built from the same configuration, fixtures and
 validators, so it runs [every step the mock runs](#what-the-mock-runs) and answers with the same
@@ -90,8 +78,8 @@ instead of to Lambda:
   answers only a token whose `mockGateways` names its gateway, as the deployed mock does.
 
 It logs only what ends in `INTERNAL`, a bug in the mock rather than an answer, to stderr. Its code
-is in `mock.js` alone, with neither the AWS SDK nor the gateway's logger, so a domain that imports
-only the client takes none of it.
+is in `mock.js` alone, with neither the AWS SDK nor the gateway's logger, and only the function's
+`mock` loads it, so a domain's function holds none of it.
 
 ## Fixtures
 

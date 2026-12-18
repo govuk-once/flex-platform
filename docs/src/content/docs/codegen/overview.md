@@ -107,8 +107,9 @@ modules and declarations agree on what is external:
 - It bundles the [in-process mock](/flex-platform/gateways/fixtures/#in-a-domains-tests) into
   `mock.js` alone, which `index.js` loads only when `mock` is called. The import's specifier is held
   in a constant rather than written into it, so no bundler follows it. A domain's function holds
-  none of the mock, and never loads it. The function is bundled as CommonJS, so the specifier is
-  relative, and never built from `import.meta`, which CommonJS leaves empty.
+  none of the mock, and never loads it. The specifier is relative to `index.js`, never built from
+  `import.meta`, because a domain's function is bundled as CommonJS, which leaves `import.meta`
+  empty.
 
 Codegen resolves each of these from its own dependencies, so a gateway declares none of them.
 `mock.d.ts` takes the contract and `NamedAnswers` from the package's own name, so each is declared

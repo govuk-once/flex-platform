@@ -53,7 +53,8 @@ it, so there the call never fails for that reason. The Lambda client
 takes the region and credentials from the function it runs in.
 
 To test a domain that calls a gateway, use the SDK's [test harness](/flex-platform/domains/testing/),
-which gives each handler the gateway's mock in place of its client. To test the
+which gives each handler the gateway's mock in place of its client, or, against the deployed
+domain, the deployed gateway, as the test chooses. To test the
 client itself against a stand-in for Lambda's API, set `FLEX_ENVIRONMENT`, and point the client at
 the stand-in with the AWS SDK's own `AWS_ENDPOINT_URL_LAMBDA` variable.
 

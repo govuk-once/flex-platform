@@ -4,10 +4,12 @@
 // copy of each, and every gateway call has the caller context the SDK sets. The dependencies stay
 // imports too, installed beside the SDK, as Pino loads modules of its own.
 //
-// Five entries: the index, `testing`, the `flex` command, and `lambda` and `openapi`, which only the
-// command uses: it bundles `lambda` into a domain's function, and `openapi` with the domain's module
-// to build its document. The index and `testing` are exported. Nothing the index or `lambda`
-// imports imports `testing`, so the harness never reaches a domain's function. Code the entries
+// Six entries: the index, `testing`, `testing/target`, the `flex` command, and `lambda` and
+// `openapi`, which only the command uses: it bundles `lambda` into a domain's function, and
+// `openapi` with the domain's module to build its document. The index, `testing` and
+// `testing/target` are exported. `testing/target` stands alone, so a test runner's configuration
+// can load it without the harness. Nothing the index or `lambda` imports imports either testing
+// entry, so the harness never reaches a domain's function. Code the entries
 // share is in shared chunks, so a domain's function holds one copy.
 
 import path from "node:path";
@@ -34,6 +36,7 @@ export default defineConfig({
   input: {
     index: source("index.ts"),
     testing: source("testing", "index.ts"),
+    "testing/target": source("testing", "target.ts"),
     flex: source("bin", "flex.ts"),
     lambda: source("lambda", "handler.ts"),
     openapi: source("openapi", "document.ts"),
@@ -50,13 +53,17 @@ export default defineConfig({
     // Declarations for the exported entries alone.
     declarations({
       cwd: import.meta.dirname,
-      entry: ["src/index.ts", "src/testing/index.ts"],
+      entry: [
+        "src/index.ts",
+        "src/testing/index.ts",
+        "src/testing/target.ts",
+      ],
     }),
     manifestPlugin({
       name,
       version,
       description,
-      exported: ["index", "testing"],
+      exported: ["index", "testing", "testing/target"],
       bin: { flex: "./flex.js" },
       dependencies,
       peerDependencies,

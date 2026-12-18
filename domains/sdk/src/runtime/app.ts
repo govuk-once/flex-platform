@@ -36,7 +36,7 @@ import type { ZodType } from "zod";
 
 import { checkDomain, DomainConfigError } from "../check-domain.ts";
 import type { ServerErrorStatusCode } from "../http.ts";
-import type { DomainConfig } from "../types.ts";
+import type { ClientFactory, DomainConfig } from "../types.ts";
 import type { CallerToken } from "./caller-token.ts";
 import { readCallerToken } from "./caller-token.ts";
 import type {
@@ -591,12 +591,17 @@ function passedBeforeHandler(): Outcome {
   });
 }
 
+/** A domain's configuration as the app runs it, with each gateway's client factory, or its mock. */
+export type AppDomain = Omit<DomainConfig, "gateways"> & {
+  readonly gateways?: Readonly<Record<string, ClientFactory>>;
+};
+
 /**
  * Answers a domain's requests. The configuration is checked and its routes compiled now, as the
  * function loads, so one that never passed through defineDomain is refused all the same.
  */
 export function createApp(
-  domain: DomainConfig,
+  domain: AppDomain,
   options: CreateAppOptions = {},
 ): App {
   checkDomain(domain);

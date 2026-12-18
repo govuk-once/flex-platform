@@ -1,14 +1,15 @@
 name: Test a deployed Flex domain
 description: >-
-  Runs a domain's tests against the domain deployed in the job's environment, through the
-  Frontdoor. Each test client's callers are new test users, which the SDK's test harness asks the
-  pipeline API for as the job.
+  Runs a domain's api or e2e tests against the domain deployed in the job's environment, through
+  the Frontdoor. Each test client's callers are new test users, which the SDK's test harness asks
+  the pipeline API for as the job.
 
 inputs:
   command:
     description: >-
       The command that runs the domain's tests that create a test client, such as
-      `pnpm exec vitest run .api.test`. It runs in bash, and its exit code is the step's.
+      `pnpm exec vitest run .api.test` or `pnpm exec vitest run .e2e.test`. It runs in bash, and its
+      exit code is the step's.
     required: true
   api:
     description: >-

@@ -22,11 +22,9 @@ import { heldValue } from "@repo/utils/held-value";
 import { isRecord } from "@repo/utils/is-record";
 import { printable } from "@repo/utils/printable";
 
+import { PIPELINE_API } from "./pipeline-api.ts";
 import type { Fetch } from "./send.ts";
-
-// The pipeline API's address, which is also the audience of the job's token. Setting it is what
-// turns integration mode on.
-const PIPELINE_API = "FLEX_TEST_PIPELINE_API";
+import { testTarget } from "./target.ts";
 
 // What GitHub gives a job with `id-token: write`, to ask for the job's token with.
 const TOKEN_REQUEST_URL = "ACTIONS_ID_TOKEN_REQUEST_URL";
@@ -54,8 +52,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** What integration mode needs, or `undefined` when `FLEX_TEST_PIPELINE_API` isn't set. */
 export function integrationSettings(env: Env): IntegrationSettings | undefined {
+  if (testTarget(env) === "in-process") return undefined;
   const pipelineApi = env[PIPELINE_API] ?? "";
-  if (pipelineApi === "") return undefined;
 
   if (!API_ADDRESS.test(pipelineApi)) {
     throw new TypeError(

@@ -39,13 +39,14 @@ type Choice = Readonly<
 
 /**
  * `chosen` with the answers in `choice`, which replace any for the same operation. Refuses what a
- * mock doesn't have, with every problem, so a test fails where it names the answer, and the same in
- * process as against the deployed domain.
+ * mock doesn't have, and a gateway in `deployed`, which has no mock, with every problem, so a test
+ * fails where it names the answer, and the same in process as against the deployed domain.
  */
 export function withAnswers(
   mocks: AnsweringMocks,
   chosen: MockAnswers,
   choice: Choice,
+  deployed: ReadonlySet<string> = new Set(),
 ): MockAnswers {
   const problems: string[] = [];
   const answers = new Map(Object.entries(chosen));
@@ -55,25 +56,16 @@ export function withAnswers(
 
     if (mock === undefined) {
       problems.push(
-        `${JSON.stringify(name)}: the domain declares no gateway of this name`,
+        deployed.has(name)
+          ? `${JSON.stringify(name)}: deployed, so it has no mock to choose an answer from`
+          : `${JSON.stringify(name)}: the domain declares no gateway of this name`,
       );
       continue;
     }
 
     const more = chosenOperations(operations);
 
-    for (const [operation, answer] of more) {
-      const where = `${JSON.stringify(name)}: ${JSON.stringify(operation)}`;
-      const choosable = ownValue(mock.answers, operation);
-
-      if (choosable === undefined) {
-        problems.push(`${where} is not one of the gateway's operations`);
-      } else if (!choosable.includes(answer)) {
-        problems.push(
-          `${where} can't answer ${JSON.stringify(answer)}, only ${choosable.join(", ")}`,
-        );
-      }
-    }
+    problems.push(...operationProblems(name, mock, more));
     if (more.length > 0) {
       answers.set(mock.gatewayId, {
         ...answers.get(mock.gatewayId),
@@ -98,6 +90,28 @@ export function withAnswers(
   }
 
   return merged;
+}
+
+// What is wrong with the answers chosen from the mock of the gateway the domain calls `name`: an
+// operation it doesn't have, or an answer the operation can't give.
+function operationProblems(
+  name: string,
+  mock: AnsweringMock,
+  chosen: readonly (readonly [string, string])[],
+): string[] {
+  return chosen.flatMap(([operation, answer]) => {
+    const where = `${JSON.stringify(name)}: ${JSON.stringify(operation)}`;
+    const choosable = ownValue(mock.answers, operation);
+
+    if (choosable === undefined) {
+      return [`${where} is not one of the gateway's operations`];
+    }
+    return choosable.includes(answer)
+      ? []
+      : [
+          `${where} can't answer ${JSON.stringify(answer)}, only ${choosable.join(", ")}`,
+        ];
+  });
 }
 
 // An operation given `undefined`, as a test may write one it chooses nothing for, isn't chosen.

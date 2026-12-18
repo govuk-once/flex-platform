@@ -4,9 +4,8 @@
 
 import { CALLER_TOKEN_HEADER } from "@repo/platform-contract/headers";
 
-import { createApp } from "../../src/runtime/app.ts";
+import { type AppDomain, createApp } from "../../src/runtime/app.ts";
 import { appFetch, type Verbs, verbs } from "../../src/testing/send.ts";
-import type { DomainConfig } from "../../src/types.ts";
 import type { LogLine } from "./captured-logs.ts";
 import { captureLogs } from "./captured-logs.ts";
 
@@ -51,7 +50,7 @@ export function unsignedCallerToken(
 }
 
 export function createTestClient(
-  domain: DomainConfig,
+  domain: AppDomain,
   { caller = {}, remainingTimeMs = 10_000 }: TestClientOptions = {},
 ): TestClient {
   const { lines, destination } = captureLogs();
