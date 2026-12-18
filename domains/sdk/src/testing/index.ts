@@ -7,6 +7,7 @@
 
 import { CALLER_TOKEN_HEADER } from "@repo/platform-contract/headers";
 import type { MockAnswers } from "@repo/platform-contract/mock-answers";
+import { callerFiles } from "@repo/utils/caller-files";
 import { isRecord } from "@repo/utils/is-record";
 import { ownValue } from "@repo/utils/own-value";
 
@@ -29,6 +30,7 @@ import {
   integrationSettings,
 } from "./integration.ts";
 import { appFetch, type Verbs, verbs } from "./send.ts";
+import { nearestTestFile, testFileProblem } from "./test-file.ts";
 
 export type { AnswerChoice } from "./answers.ts";
 
@@ -298,6 +300,10 @@ async function loadedMocks(
  * fixtures, or as the deployed gateway. With `FLEX_TEST_PIPELINE_API` set, as the platform's test
  * action sets it, the requests go to the deployed domain through the Frontdoor, each caller a new
  * test user; otherwise to the domain in this process, where every gateway must be mocked.
+ *
+ * Created in an `*.api.test.*` file, it mocks every gateway; in an `*.e2e.test.*` file, it calls at
+ * least one deployed gateway. Any other test file is refused. The file is the nearest one on the
+ * call stack named as a test, so a helper may create it.
  */
 export async function createTestClient<
   Routes extends DomainRoutes,
@@ -307,9 +313,16 @@ export async function createTestClient<
   domain: DomainConfig<Routes, Gateways>,
   ...[options]: OptionsArgument<NoInfer<Gateways>, Choice>
 ): Promise<TestClient<MocksOf<Gateways, MockedNames<Gateways, Choice>>>> {
+  // Read first, while the test file that called in is still on the stack.
+  const testFile = nearestTestFile(callerFiles());
   const declared: DomainGateways = domain.gateways ?? {};
   const targets = checkedTargets(declared, options?.gateways);
   const callers = checkedCallers(options?.callers ?? []);
+
+  // Before the target: an api test that calls a deployed gateway is told to rename or mock it.
+  const misnamed =
+    testFile === undefined ? undefined : testFileProblem(testFile, targets);
+  if (misnamed !== undefined) throw new TypeError(misnamed);
 
   const settings = integrationSettings(process.env);
   const deployed = [...targets]
