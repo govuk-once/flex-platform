@@ -61,7 +61,8 @@ Because the edge reads every five minutes, a [revocation](/flex-platform/frontdo
 copy within five minutes. The edge calls KMS only for a key it hasn't seen.
 
 A failed read keeps the old keys. So an edge that can't read goes on signing with a revoked key,
-and every gateway refuses what it signs. If no key has started, the 30-second wait keeps requests
+and every gateway refuses what it signs. The next request's line says the read failed: see
+[Lambda@Edge's logs](/flex-platform/frontdoor/lambda-edge/#logs). If no key has started, the 30-second wait keeps requests
 from reaching DynamoDB one after another while it can't be reached. Requests that arrive while a
 read is under way share it.
 
