@@ -51,6 +51,8 @@ interface FakeAwsOptions {
   /** The table's items, in place of the keys'. */
   readonly items?: () => Record<string, unknown>[];
   readonly lastEvaluatedKey?: Record<string, unknown>;
+  /** The keys KMS fails to decrypt, while they are in the set. */
+  readonly refused?: Set<string>;
 }
 
 // DynamoDB and KMS in the signing region: the table holds the keys, and KMS decrypts one only with
@@ -79,6 +81,9 @@ function fakeAws(keys: readonly TestKey[], options: FakeAwsOptions = {}) {
       const key = keys.find(
         ({ kid }) => Buffer.from(CiphertextBlob ?? []).toString() === kid,
       );
+      if (key !== undefined && options.refused?.has(key.kid) === true) {
+        return Promise.reject(new Error("ThrottlingException"));
+      }
       if (
         key === undefined ||
         EncryptionContext?.purpose !== "flex-caller-token" ||
@@ -162,6 +167,35 @@ describe("createSigningKeyLoader", () => {
     now = start;
     expect((await load()).kid).toBe(next.kid);
     expect(aws.decrypts()).toBe(2);
+  });
+
+  it("leaves out a key that hasn't started when it can't be decrypted, and tries it again after 30 seconds", async () => {
+    const next = testKey("20261106T121500Z", 1800);
+    const refused = new Set([next.kid]);
+    const aws = fakeAws([KEY, next], { refused });
+    let now = 0;
+    const load = loader(aws, () => now);
+
+    expect((await load()).kid).toBe(KEY.kid);
+    expect(aws.decrypts()).toBe(2);
+    now = SIGNING_KEY_RETRY_MS - 1;
+    await load();
+    expect(aws.decrypts()).toBe(2);
+
+    refused.clear();
+    now = SIGNING_KEY_RETRY_MS;
+    expect((await load()).kid).toBe(KEY.kid);
+    expect(aws.decrypts()).toBe(3);
+    now = 1_800_000;
+    expect((await load()).kid).toBe(next.kid);
+    expect(aws.decrypts()).toBe(3);
+  });
+
+  it("fails the read when a key that has started can't be decrypted", async () => {
+    const aws = fakeAws([KEY, testKey("20261106T121500Z", 1800)], {
+      refused: new Set([KEY.kid]),
+    });
+    await expect(loader(aws, () => 0)()).rejects.toThrow("ThrottlingException");
   });
 
   it("neither decrypts nor signs with a key that has stopped, which the table still holds", async () => {

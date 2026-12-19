@@ -47,6 +47,12 @@ export type LoadSigningKey = () => Promise<LoadedSigningKey>;
 
 interface HeldKey extends LoadedSigningKey, KeyTimes {}
 
+// The keys as last read, and when to read them again.
+interface HeldKeys {
+  readonly keys: readonly HeldKey[];
+  readonly until: number;
+}
+
 export interface SigningKeyLoaderOptions {
   /** DynamoDB and KMS in the signing region, where the table and the KMS key are. */
   readonly dynamodb: Pick<DynamoDBClient, "send">;
@@ -59,7 +65,8 @@ export interface SigningKeyLoaderOptions {
 /**
  * Loads the keys to sign with, keeps them, and gives the one that signs now. A read that fails
  * keeps the keys the edge has, which hold the next key in its last hour; with none that has
- * started, it fails the request, so nothing unsigned is forwarded.
+ * started, it fails the request, so nothing unsigned is forwarded. A key that hasn't started and
+ * can't be decrypted is left out, and tried again in 30 seconds.
  */
 export function createSigningKeyLoader(
   options: SigningKeyLoaderOptions,
@@ -67,9 +74,8 @@ export function createSigningKeyLoader(
   const now = options.now ?? Date.now;
   let nextAttempt = 0;
 
-  // The keys as last read, and when. While it waits to read again, and when a read fails, the
-  // load gives back the keys it was given, so the edge goes on with them.
-  const keys = keptWhile<{ keys: readonly HeldKey[]; at: number }>(
+  // Between reads, and after a failed one, the edge goes on with the keys it holds.
+  const keys = keptWhile<HeldKeys>(
     async (held) => {
       const at = now();
       if (at < nextAttempt) {
@@ -77,14 +83,19 @@ export function createSigningKeyLoader(
         throw new Error("No signing key: the last read failed");
       }
       try {
-        return { keys: await read(options, held?.keys ?? [], at), at };
+        const { keys, complete } = await read(options, held?.keys ?? [], at);
+        return {
+          keys,
+          until:
+            at + (complete ? SIGNING_KEY_REFRESH_MS : SIGNING_KEY_RETRY_MS),
+        };
       } catch (error) {
         nextAttempt = at + SIGNING_KEY_RETRY_MS;
         if (held !== undefined) return held;
         throw error;
       }
     },
-    ({ at }) => now() - at < SIGNING_KEY_REFRESH_MS,
+    ({ until }) => now() < until,
   );
 
   return async () => {
@@ -97,11 +108,17 @@ export function createSigningKeyLoader(
   };
 }
 
+interface KeysRead {
+  readonly keys: HeldKey[];
+  /** False when a key that hasn't started couldn't be decrypted. */
+  readonly complete: boolean;
+}
+
 async function read(
   { dynamodb, kms, tableName }: SigningKeyLoaderOptions,
   held: readonly HeldKey[],
   at: number,
-): Promise<HeldKey[]> {
+): Promise<KeysRead> {
   // Signing from part of the table could miss the newest key, so the read is the whole table.
   const stored = await readPrivateKeys(dynamodb, tableName);
 
@@ -109,7 +126,7 @@ async function read(
   const loaded = new Map(held.map((key) => [key.kid, key.key]));
   const seconds = Math.floor(at / 1000);
   const due = Math.floor((at + SIGNING_KEY_LEAD_MS) / 1000);
-  return Promise.all(
+  const keys = await Promise.all(
     stored
       // The table also holds keys that have stopped, until rotation removes them.
       .filter(
@@ -117,15 +134,27 @@ async function read(
           activeFrom <= due &&
           (activeUntil === undefined || activeUntil > seconds),
       )
-      .map(async (key) => ({
-        kid: key.keyId,
-        activeFrom: key.activeFrom,
-        ...(key.activeUntil !== undefined && {
-          activeUntil: key.activeUntil,
-        }),
-        key: loaded.get(key.keyId) ?? (await decrypt(kms, key)),
-      })),
+      .map(async (key): Promise<HeldKey | undefined> => {
+        let decrypted = loaded.get(key.keyId);
+        try {
+          decrypted ??= await decrypt(kms, key);
+        } catch (error) {
+          // A started key may be needed now, so it fails the read. A later one is tried again.
+          if (key.activeFrom <= seconds) throw error;
+          return undefined;
+        }
+        return {
+          kid: key.keyId,
+          activeFrom: key.activeFrom,
+          ...(key.activeUntil !== undefined && {
+            activeUntil: key.activeUntil,
+          }),
+          key: decrypted,
+        };
+      }),
   );
+  const decrypted = keys.filter((key) => key !== undefined);
+  return { keys: decrypted, complete: decrypted.length === keys.length };
 }
 
 async function decrypt(
