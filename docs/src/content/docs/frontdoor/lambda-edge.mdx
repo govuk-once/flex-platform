@@ -133,6 +133,10 @@ Lambda@Edge writes one log line for every request, in the platform's
 - Its details hold `durationMs`, the function's time on the request, and `keysFetchMs`, when the
   request [fetched the issuer's keys](/flex-platform/reference/telemetry/#timing). A refusal adds a
   fixed reason code.
+- When a read of the caller token's signing keys fails, or leaves out a key that hasn't started,
+  and the edge signs with the keys it holds, the next request's line holds
+  `signingKeysReadFailed`: the error's name, never its message. Each failed read is on one line.
+  See [signing](/flex-platform/frontdoor/caller-token/#signing).
 - `origin_request_forwarded` names the domain at its top, as the config names it, and says whether
   the request carries an [unsealed value](/flex-platform/frontdoor/sealing-keys/#logs). No line
   holds the caller's path.

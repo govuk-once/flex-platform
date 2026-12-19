@@ -43,6 +43,7 @@ keys from eu-west-2, wherever the copy runs, and keeps them between reads:
 | Decrypt a key with KMS | Only for a key it doesn't already hold, that hasn't stopped, and that has started or starts within the hour |
 | Each DynamoDB or KMS call | Has 1.5 seconds |
 | After a read fails | Keeps the keys it has, however old, and doesn't try again for 30 seconds |
+| If a key that hasn't started can't be decrypted | Signs with the keys it has, and reads again after 30 seconds. A key that has started and can't be decrypted fails the read |
 | If no key has started | Answers with a 500, and waits 30 seconds before the next read |
 
 Each read gets the [private keys table](#keys) from DynamoDB. The table holds every key rotation
@@ -60,7 +61,8 @@ Because the edge reads every five minutes, a [revocation](/flex-platform/frontdo
 copy within five minutes. The edge calls KMS only for a key it hasn't seen.
 
 A failed read keeps the old keys. So an edge that can't read goes on signing with a revoked key,
-and every gateway refuses what it signs. If no key has started, the 30-second wait keeps requests
+and every gateway refuses what it signs. The next request's line says the read failed: see
+[Lambda@Edge's logs](/flex-platform/frontdoor/lambda-edge/#logs). If no key has started, the 30-second wait keeps requests
 from reaching DynamoDB one after another while it can't be reached. Requests that arrive while a
 read is under way share it.
 

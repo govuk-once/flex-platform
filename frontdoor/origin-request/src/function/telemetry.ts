@@ -1,11 +1,14 @@
 // One log line per request, in the CloudFront Function's shape. Every value is a fixed code, an ID
-// the platform derived, a duration, or a source location. Never the token, its claims, a sealed
-// value or what it holds, or a library's error text, which can quote a claim.
+// the platform derived, a duration, a source location, or an error's name, checked against the
+// form of one. Never the token, its claims, a sealed value or what it holds, or a library's error
+// text, which can quote a claim.
 
 import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import type { OnKeysFetched } from "@repo/jwt-verifier";
 import type { UnexpectedErrorSummary } from "@repo/utils/describe-unexpected-error";
+
+import type { OnSigningKeysReadFailed } from "./caller-token.ts";
 
 export type OriginRequestEventName =
   | "origin_request_forwarded"
@@ -38,6 +41,7 @@ export interface RequestLogOptions {
 
 export interface RequestLog {
   readonly keysFetched: OnKeysFetched;
+  readonly signingKeysReadFailed: OnSigningKeysReadFailed;
   readonly outcome: (
     event: Exclude<OriginRequestEventName, "origin_request_failed">,
     details?: OutcomeDetails,
@@ -50,12 +54,21 @@ export function requestLog(
   { startedMs, now }: RequestLogOptions,
 ): RequestLog {
   let keysFetchMs: number | undefined;
+  // Why a read of the signing keys failed, if this request reports it.
+  let signingKeysReadFailed: string | undefined;
 
-  const timings = () => ({ durationMs: now() - startedMs, keysFetchMs });
+  const timings = () => ({
+    durationMs: now() - startedMs,
+    keysFetchMs,
+    signingKeysReadFailed,
+  });
 
   return {
     keysFetched: (durationMs) => {
       keysFetchMs = (keysFetchMs ?? 0) + durationMs;
+    },
+    signingKeysReadFailed: (reason) => {
+      signingKeysReadFailed = reason;
     },
     outcome: (event, { domain, ...details } = {}) => {
       logTelemetry(
