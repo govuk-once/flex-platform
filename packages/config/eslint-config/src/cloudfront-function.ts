@@ -72,7 +72,7 @@ export function cloudfrontFunction(
         "error",
         {
           selector: "ForOfStatement",
-          message: `${RUNTIME} Nor can esbuild rewrite it: use an index loop.`,
+          message: `${RUNTIME} Nor can esbuild rewrite it: use an index loop or an array method such as forEach.`,
         },
         {
           selector:
