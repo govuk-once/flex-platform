@@ -82,7 +82,11 @@ function fakeAws(keys: readonly TestKey[], options: FakeAwsOptions = {}) {
         ({ kid }) => Buffer.from(CiphertextBlob ?? []).toString() === kid,
       );
       if (key !== undefined && options.refused?.has(key.kid) === true) {
-        return Promise.reject(new Error("ThrottlingException"));
+        return Promise.reject(
+          Object.assign(new Error("throttled"), {
+            name: "ThrottlingException",
+          }),
+        );
       }
       if (
         key === undefined ||
@@ -195,7 +199,7 @@ describe("createSigningKeyLoader", () => {
     const aws = fakeAws([KEY, testKey("20261106T121500Z", 1800)], {
       refused: new Set([KEY.kid]),
     });
-    await expect(loader(aws, () => 0)()).rejects.toThrow("ThrottlingException");
+    await expect(loader(aws, () => 0)()).rejects.toThrow("throttled");
   });
 
   it("neither decrypts nor signs with a key that has stopped, which the table still holds", async () => {
@@ -272,6 +276,31 @@ describe("createSigningKeyLoader", () => {
     now += 1;
     await load();
     expect(aws.call.mock.calls.length).toBeGreaterThan(failedCalls);
+  });
+
+  it("reports a failed read once, by the error's name, to the first request after it", async () => {
+    const down = { now: false };
+    const aws = fakeAws([KEY], { down });
+    let now = 0;
+    const load = loader(aws, () => now);
+    const reported = vi.fn<(reason: string) => void>();
+    await load(reported);
+    expect(reported).not.toHaveBeenCalled();
+
+    down.now = true;
+    now = SIGNING_KEY_REFRESH_MS;
+    await load(reported);
+    await load(reported);
+    expect(reported.mock.calls).toEqual([["Error"]]);
+  });
+
+  it("reports a key left out, by the error's name", async () => {
+    const aws = fakeAws([KEY, testKey("20261106T121500Z", 1800)], {
+      refused: new Set(["20261106T121500Z"]),
+    });
+    const reported = vi.fn<(reason: string) => void>();
+    await loader(aws, () => 0)(reported);
+    expect(reported.mock.calls).toEqual([["ThrottlingException"]]);
   });
 
   it("fails with no key at all, and doesn't read again for every request", async () => {
