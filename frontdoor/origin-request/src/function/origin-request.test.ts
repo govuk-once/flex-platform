@@ -288,7 +288,7 @@ describe("createOriginRequestHandler", () => {
         await handler()(choosing(TEST_ISSUER, "udp , dvla")),
       );
 
-      expect(signCallerToken).toHaveBeenLastCalledWith({
+      expect(signCallerToken.mock.lastCall?.[0]).toEqual({
         pairwiseId: "pairwise-id",
         domain: "udp",
         jti: REQUEST_ID,
@@ -307,7 +307,7 @@ describe("createOriginRequestHandler", () => {
         choosing(TEST_ISSUER, mockGatewaysHeader(["dvla", "udp"], answers)),
       );
 
-      expect(signCallerToken).toHaveBeenLastCalledWith({
+      expect(signCallerToken.mock.lastCall?.[0]).toEqual({
         pairwiseId: "pairwise-id",
         domain: "udp",
         jti: REQUEST_ID,
@@ -324,7 +324,7 @@ describe("createOriginRequestHandler", () => {
         ),
       );
 
-      expect(signCallerToken).toHaveBeenLastCalledWith(
+      expect(signCallerToken.mock.lastCall?.[0]).toEqual(
         expect.objectContaining({
           mockGateways: ["udp", "dvla"],
           mockAnswers: {
@@ -337,7 +337,7 @@ describe("createOriginRequestHandler", () => {
     it("signs no choice for a request that makes none", async () => {
       await handler()(withToken(TEST_ISSUER));
 
-      expect(signCallerToken).toHaveBeenLastCalledWith({
+      expect(signCallerToken.mock.lastCall?.[0]).toEqual({
         pairwiseId: "pairwise-id",
         domain: "udp",
         jti: REQUEST_ID,
@@ -795,6 +795,24 @@ describe("createOriginRequestHandler", () => {
     }[];
     expect(fetched?.telemetry.details).toHaveProperty("keysFetchMs", 0);
     expect(held?.telemetry.details).not.toHaveProperty("keysFetchMs");
+  });
+
+  it("says on the request's line why a read of the signing keys failed, when it signed with the keys it held", async () => {
+    const handler = handlerWith(undefined, SIGN, (claims, onKeysReadFailed) => {
+      onKeysReadFailed?.("ThrottlingException");
+      return signCallerToken(claims);
+    });
+
+    await handler(originRequestEvent());
+
+    const [line] = loggedLines() as {
+      telemetry: { event: string; details: Record<string, unknown> };
+    }[];
+    expect(line?.telemetry.event).toBe("origin_request_forwarded");
+    expect(line?.telemetry.details).toHaveProperty(
+      "signingKeysReadFailed",
+      "ThrottlingException",
+    );
   });
 
   it("logs where an error was thrown, and nothing it says", async () => {

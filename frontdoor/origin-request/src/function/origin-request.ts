@@ -153,13 +153,16 @@ export function createOriginRequestHandler(options: OriginRequestOptions) {
       // without the token. Together, so a cold start waits for the slower of the token and the
       // unsealing, not for both.
       const [callerToken, unsealed] = await Promise.all([
-        options.signCallerToken({
-          pairwiseId: verified.pairwiseId,
-          domain: route.domain,
-          jti: config.requestId,
-          mockGateways: mocks.gatewayIds,
-          mockAnswers: mocks.answers,
-        }),
+        options.signCallerToken(
+          {
+            pairwiseId: verified.pairwiseId,
+            domain: route.domain,
+            jti: config.requestId,
+            mockGateways: mocks.gatewayIds,
+            mockAnswers: mocks.answers,
+          },
+          log.signingKeysReadFailed,
+        ),
         sealed === undefined ? undefined : options.unseal(sealed),
       ]);
       if (unsealed !== undefined && "reason" in unsealed) {

@@ -21,6 +21,7 @@ import {
   type CallerTokenPayload,
 } from "@repo/platform-contract/caller-token";
 import { keptWhile } from "@repo/utils/kept-while";
+import { loggableErrorName } from "@repo/utils/loggable-error-name";
 
 import { decryptPrivateKey, readPrivateKeys } from "./private-keys.ts";
 import type { DerivePushId } from "./push-id.ts";
@@ -42,8 +43,13 @@ export interface LoadedSigningKey {
   readonly key: KeyObject;
 }
 
-/** The key to sign with now. */
-export type LoadSigningKey = () => Promise<LoadedSigningKey>;
+/** Told the error's name when a read of the keys fails and the edge signs with what it holds. */
+export type OnSigningKeysReadFailed = (reason: string) => void;
+
+/** The key to sign with now. A failed read is reported once, to the next request. */
+export type LoadSigningKey = (
+  onReadFailed?: OnSigningKeysReadFailed,
+) => Promise<LoadedSigningKey>;
 
 interface HeldKey extends LoadedSigningKey, KeyTimes {}
 
@@ -73,6 +79,8 @@ export function createSigningKeyLoader(
 ): LoadSigningKey {
   const now = options.now ?? Date.now;
   let nextAttempt = 0;
+  // A failed read's reason, until a request reports it.
+  let unreported: string | undefined;
 
   // Between reads, and after a failed one, the edge goes on with the keys it holds.
   const keys = keptWhile<HeldKeys>(
@@ -83,24 +91,35 @@ export function createSigningKeyLoader(
         throw new Error("No signing key: the last read failed");
       }
       try {
-        const { keys, complete } = await read(options, held?.keys ?? [], at);
+        const { keys, leftOut } = await read(options, held?.keys ?? [], at);
+        if (leftOut !== undefined) unreported = loggableErrorName(leftOut);
         return {
           keys,
           until:
-            at + (complete ? SIGNING_KEY_REFRESH_MS : SIGNING_KEY_RETRY_MS),
+            at +
+            (leftOut === undefined
+              ? SIGNING_KEY_REFRESH_MS
+              : SIGNING_KEY_RETRY_MS),
         };
       } catch (error) {
         nextAttempt = at + SIGNING_KEY_RETRY_MS;
-        if (held !== undefined) return held;
-        throw error;
+        // With no keys to fall back on, the request fails and logs where.
+        if (held === undefined) throw error;
+        unreported = loggableErrorName(error);
+        return held;
       }
     },
     ({ until }) => now() < until,
   );
 
-  return async () => {
+  return async (onReadFailed) => {
     const seconds = Math.floor(now() / 1000);
-    const signing = (await keys()).keys
+    const held = await keys();
+    if (unreported !== undefined) {
+      onReadFailed?.(unreported);
+      unreported = undefined;
+    }
+    const signing = held.keys
       .filter((key) => activeAt(key, seconds))
       .sort((a, b) => b.activeFrom - a.activeFrom)[0];
     if (signing === undefined) throw new Error("No signing key has started");
@@ -110,8 +129,8 @@ export function createSigningKeyLoader(
 
 interface KeysRead {
   readonly keys: HeldKey[];
-  /** False when a key that hasn't started couldn't be decrypted. */
-  readonly complete: boolean;
+  /** Why a key that hasn't started couldn't be decrypted. */
+  readonly leftOut?: unknown;
 }
 
 async function read(
@@ -134,14 +153,14 @@ async function read(
           activeFrom <= due &&
           (activeUntil === undefined || activeUntil > seconds),
       )
-      .map(async (key): Promise<HeldKey | undefined> => {
+      .map(async (key): Promise<HeldKey | { leftOut: unknown }> => {
         let decrypted = loaded.get(key.keyId);
         try {
           decrypted ??= await decrypt(kms, key);
         } catch (error) {
           // A started key may be needed now, so it fails the read. A later one is tried again.
           if (key.activeFrom <= seconds) throw error;
-          return undefined;
+          return { leftOut: error };
         }
         return {
           kid: key.keyId,
@@ -153,8 +172,11 @@ async function read(
         };
       }),
   );
-  const decrypted = keys.filter((key) => key !== undefined);
-  return { keys: decrypted, complete: decrypted.length === keys.length };
+  const leftOut = keys.find((key) => "leftOut" in key);
+  return {
+    keys: keys.filter((key) => "kid" in key),
+    ...(leftOut !== undefined && { leftOut: leftOut.leftOut }),
+  };
 }
 
 async function decrypt(
@@ -174,7 +196,11 @@ export type CallerTokenClaims = Pick<
   "pairwiseId" | "domain" | "jti" | "mockGateways" | "mockAnswers"
 >;
 
-export type SignCallerToken = (claims: CallerTokenClaims) => Promise<string>;
+/** Signs a request's claims, telling the request if the keys couldn't be read. */
+export type SignCallerToken = (
+  claims: CallerTokenClaims,
+  onKeysReadFailed?: OnSigningKeysReadFailed,
+) => Promise<string>;
 
 export interface CallerTokenSignerOptions {
   readonly loadKey: LoadSigningKey;
@@ -199,16 +225,13 @@ export function createCallerTokenSigner(
   options: CallerTokenSignerOptions,
 ): SignCallerToken {
   const now = options.now ?? Date.now;
-  return async ({
-    pairwiseId,
-    domain,
-    jti,
-    mockGateways = [],
-    mockAnswers = {},
-  }) => {
+  return async (
+    { pairwiseId, domain, jti, mockGateways = [], mockAnswers = {} },
+    onKeysReadFailed,
+  ) => {
     // Together, so a cold start waits for the slower of the two reads, not for both.
     const [{ kid, key }, pushId] = await Promise.all([
-      options.loadKey(),
+      options.loadKey(onKeysReadFailed),
       options.derivePushId(pairwiseId),
     ]);
     const iat = Math.floor(now() / 1000);
