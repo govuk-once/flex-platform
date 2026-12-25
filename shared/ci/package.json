@@ -13,10 +13,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "3.1189.0",
-    "@aws-sdk/client-dynamodb": "3.1189.0",
-    "@aws-sdk/client-s3": "3.1189.0",
-    "@aws-sdk/client-sqs": "3.1189.0",
+    "@aws-sdk/client-cognito-identity-provider": "3.1193.0",
+    "@aws-sdk/client-dynamodb": "3.1193.0",
+    "@aws-sdk/client-s3": "3.1193.0",
+    "@aws-sdk/client-sqs": "3.1193.0",
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/jwt-verifier": "workspace:*",
     "@repo/lambda-function": "workspace:*",
@@ -32,7 +32,7 @@
     "@repo/eslint-config": "workspace:*",
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "vitest": "5.1.2"
   }
 }
