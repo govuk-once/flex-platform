@@ -29,18 +29,18 @@
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
     "json-schema-faker": "0.6.4",
-    "prettier": "3.10.2",
-    "rolldown": "1.5.0",
-    "tsx": "4.23.15"
+    "prettier": "3.10.3",
+    "rolldown": "1.5.1",
+    "tsx": "4.23.16"
   },
   "devDependencies": {
-    "@aws-sdk/client-dynamodb": "3.1189.0",
-    "@aws-sdk/client-secrets-manager": "3.1189.0",
+    "@aws-sdk/client-dynamodb": "3.1193.0",
+    "@aws-sdk/client-secrets-manager": "3.1193.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/gateway-runtime": "workspace:*",
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }
