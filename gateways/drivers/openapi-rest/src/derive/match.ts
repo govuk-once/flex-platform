@@ -227,10 +227,11 @@ export function couldReach(
   // The lengths are held above, so every segment offered has one of the path's to meet it.
   return offered.every((segment, index) => {
     const meeting = asked[index];
-    return (
-      meeting !== undefined &&
-      segmentCouldReach(segment, meeting, (text) => excludes(index, text))
-    );
+    // Never false: that would pass a path this couldn't judge.
+    if (meeting === undefined) {
+      throw new Error(`The path has no segment ${String(index + 1)}`);
+    }
+    return segmentCouldReach(segment, meeting, (text) => excludes(index, text));
   });
 }
 
