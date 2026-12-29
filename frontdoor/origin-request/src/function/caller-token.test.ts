@@ -321,6 +321,26 @@ describe("createSigningKeyLoader", () => {
     );
   });
 
+  it("signs with none of its keys once a read finds none that has started, and reads again after 30 seconds", async () => {
+    const keys = [KEY];
+    const aws = fakeAws(keys);
+    let now = 0;
+    const load = loader(aws, () => now);
+    await load();
+
+    keys.pop();
+    now = SIGNING_KEY_REFRESH_MS;
+    await expect(load()).rejects.toThrow("No signing key has started");
+    const calls = aws.call.mock.calls.length;
+
+    keys.push(KEY);
+    now += SIGNING_KEY_RETRY_MS - 1;
+    await expect(load()).rejects.toThrow("No signing key has started");
+    expect(aws.call).toHaveBeenCalledTimes(calls);
+    now += 1;
+    expect((await load()).kid).toBe(KEY.kid);
+  });
+
   it("refuses a key that isn't Ed25519", async () => {
     const rsa = {
       ...generateKeyPairSync("rsa", { modulusLength: 2048 }),

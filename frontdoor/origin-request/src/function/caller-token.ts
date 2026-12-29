@@ -29,7 +29,7 @@ import type { DerivePushId } from "./push-id.ts";
 /** How long the edge signs with the keys it holds before reading them again. */
 export const SIGNING_KEY_REFRESH_MS = 5 * 60 * 1000;
 
-/** After a failed read, how long the edge goes on with what it has before trying again. */
+/** How long the edge goes on with what it has after a read that failed or fell short. */
 export const SIGNING_KEY_RETRY_MS = 30 * 1000;
 
 /**
@@ -71,8 +71,8 @@ export interface SigningKeyLoaderOptions {
 /**
  * Loads the keys to sign with, keeps them, and gives the one that signs now. A read that fails
  * keeps the keys the edge has, which hold the next key in its last hour; with none that has
- * started, it fails the request, so nothing unsigned is forwarded. A key that hasn't started and
- * can't be decrypted is left out, and tried again in 30 seconds.
+ * started, it fails the request, so nothing unsigned is forwarded. A read that leaves out a key it
+ * can't decrypt yet, or finds none that has started, is tried again in 30 seconds.
  */
 export function createSigningKeyLoader(
   options: SigningKeyLoaderOptions,
@@ -93,13 +93,15 @@ export function createSigningKeyLoader(
       try {
         const { keys, leftOut } = await read(options, held?.keys ?? [], at);
         if (leftOut !== undefined) unreported = loggableErrorName(leftOut);
+        // The table is the authority, so a read with no key to sign with still replaces those held.
+        // It is only read again sooner.
+        const complete =
+          leftOut === undefined &&
+          keys.some((key) => activeAt(key, Math.floor(at / 1000)));
         return {
           keys,
           until:
-            at +
-            (leftOut === undefined
-              ? SIGNING_KEY_REFRESH_MS
-              : SIGNING_KEY_RETRY_MS),
+            at + (complete ? SIGNING_KEY_REFRESH_MS : SIGNING_KEY_RETRY_MS),
         };
       } catch (error) {
         nextAttempt = at + SIGNING_KEY_RETRY_MS;
