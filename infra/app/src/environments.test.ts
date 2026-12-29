@@ -1,7 +1,7 @@
 import { cdkApp } from "@repo/infra-constructs";
 import { sortedNames } from "@repo/utils/sorted-names";
 import type { CloudAssembly } from "aws-cdk-lib/cx-api";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { synthesizedStage } from "../test/helpers.ts";
 import { buildApp } from "./build-app.ts";
@@ -73,6 +73,10 @@ function templates(
 ): Record<string, unknown> {
   const identity = identityOf(environment);
   const upstream = upstreamNames(environment);
+  const accounts = new Set([
+    environment.frontdoor.account,
+    ...environment.domainAccounts.map(({ account }) => account),
+  ]);
   const normalise = (text: string) => {
     let out = text;
     // Before the name is replaced, since the twin has the same ones under another name.
@@ -85,6 +89,7 @@ function templates(
     // hash of what they deploy, so each of those hashes holds the identity too.
     return out
       .replaceAll(environment.name, "{environment}")
+      .replaceAll(environment.name.replaceAll("-", ""), "{environment}")
       .replace(/[0-9a-f]{64}\.zip/g, "{code}.zip")
       .replace(
         /((?:CurrentVersion|Deployment)[0-9A-F]{8})[0-9a-f]{32}/g,
@@ -93,12 +98,29 @@ function templates(
   };
   return Object.fromEntries(
     assembly.stacks
-      .filter(({ stackName }) => stackName.split("-")[1] === environment.name)
+      // By account, which no two environments share. A name can hold hyphens, so a stack's name
+      // doesn't say where its environment's ends.
+      .filter((stack) => accounts.has(stack.environment.account))
       .map((stack) => [
         normalise(stack.stackName),
         JSON.parse(normalise(JSON.stringify(stack.template))) as unknown,
       ]),
   );
+}
+
+function buildsTheSameAsItsTwin(
+  stage: StageConfig,
+  environment: EnvironmentConfig,
+  assembly: CloudAssembly,
+): void {
+  const app = cdkApp();
+  const twinnedEnvironment = twin(environment);
+  const twinned: StageConfig = { ...stage, environments: [twinnedEnvironment] };
+  buildApp(app, twinned, selectTarget(twinned, undefined));
+
+  const built = templates(assembly, environment);
+  expect(Object.keys(built)).not.toEqual([]);
+  expect(templates(app.synth(), twinnedEnvironment)).toEqual(built);
 }
 
 // Only config differs between environments, so an environment's config builds the same stacks
@@ -112,16 +134,18 @@ describe("an environment", () => {
       ),
     ),
   )("%s builds the same under another identity", (_, stage, environment) => {
-    const app = cdkApp();
-    const twinnedEnvironment = twin(environment);
-    const twinned: StageConfig = {
-      ...stage,
-      environments: [twinnedEnvironment],
-    };
-    buildApp(app, twinned, selectTarget(twinned, undefined));
+    buildsTheSameAsItsTwin(stage, environment, synthesizedStage(stage));
+  });
 
-    expect(templates(app.synth(), twinnedEnvironment)).toEqual(
-      templates(synthesizedStage(stage), environment),
-    );
+  it("with a hyphen in its name builds the same under another identity", () => {
+    const [stage] = STAGES;
+    const [first] = stage?.environments ?? [];
+    assert(stage !== undefined && first !== undefined);
+    const environment = { ...first, name: "pre-prod" };
+    const renamed: StageConfig = { ...stage, environments: [environment] };
+    const app = cdkApp();
+    buildApp(app, renamed, selectTarget(renamed, undefined));
+
+    buildsTheSameAsItsTwin(renamed, environment, app.synth());
   });
 });
