@@ -577,8 +577,23 @@ describe("the generated gateway", () => {
     expect(await readFile(bundlePath, "utf-8")).toBe(bundle);
   }, 60_000);
 
-  it("produces the same bundle from the same input", async () => {
-    await generate(fixtureDir);
+  it("produces the same bundle from the same input, wherever it is run from", async () => {
+    // In a process of its own: esbuild keeps the working directory it was loaded in.
+    const script = `
+      const { generate } = await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "generate.ts")).href)});
+      await generate(${JSON.stringify(fixtureDir)});
+    `;
+    await execFile(
+      process.execPath,
+      [
+        "--import",
+        import.meta.resolve("tsx"),
+        "--input-type=module",
+        "-e",
+        script,
+      ],
+      { cwd: os.tmpdir() },
+    );
 
     expect(await readFile(bundlePath, "utf-8")).toBe(bundle);
     expect(await readFile(scheduleBundlePath, "utf-8")).toBe(scheduleBundle);
