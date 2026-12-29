@@ -325,7 +325,7 @@ describe("createHandler", () => {
         const resp = await reject(rejectingWith(errors));
 
         expect(resp).toEqual({ ok: false, error: { code: "INVALID_INPUT" } });
-        expect(capturedOutput()).toContain("Input validation failed");
+        expect(capturedOutput()).toContain("Validation failed");
       },
     );
 
@@ -774,6 +774,40 @@ describe("createHandler", () => {
 
       assert.isFalse(resp.ok);
       expect(resp.error.code).toBe("UPSTREAM_CONTRACT_VIOLATION");
+    });
+
+    it("logs where an outcome failed its schema, never where in the data or the value", async () => {
+      const refusesValue: Validator = Object.assign(
+        (_data: unknown): _data is never => false,
+        {
+          errors: [
+            {
+              instancePath: "/SYNTHETIC_KEY",
+              schemaPath: "#/additionalProperties/type",
+              message: "must be string",
+            },
+          ],
+        },
+      );
+      const handler = createHandler(
+        testConfig(),
+        testDeps({
+          validators: {
+            ping: { input: alwaysValid, outcomes: { success: refusesValue } },
+          },
+          execute: () =>
+            Promise.resolve({
+              outcome: "success",
+              data: { SYNTHETIC_KEY: ["SYNTHETIC_VALUE"] },
+            }),
+        }),
+      );
+      await handler(envelope());
+
+      expect(capturedRecords().at(-1)).toMatchObject({
+        msg: 'Outcome "success" data failed validation for operation "ping": #/additionalProperties/type: must be string',
+      });
+      expect(capturedOutput()).not.toContain("SYNTHETIC");
     });
 
     it("returns UPSTREAM_CONTRACT_VIOLATION when the outcome's validator answered with a promise", async () => {

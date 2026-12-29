@@ -127,9 +127,9 @@ Name `address.postcode`, not `address`, so that new nested fields are not logged
 The allowlists control only payload fields. Diagnostic messages need separate care, and must not
 include sensitive values.
 
-- If input fails validation, the log records the schema locations that rejected it and the
-  keywords' own messages. It never records a path into the input. With a dictionary schema, the
-  parts of such a path come from the caller's keys, and no allowlist selected those.
+- If input or an outcome's data fails validation, the log records the schema locations that rejected
+  it and the keywords' own messages. It never records a path into the data. With a dictionary
+  schema, the parts of such a path are the payload's own keys, and no allowlist selected those.
 - The operation name also comes from the caller, until it matches a configured operation. If a
   request names no configured operation, its log line has no `operation` field. The message does
   not repeat the name the request sent. A recognised name belongs to the gateway, so the gateway

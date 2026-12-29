@@ -206,11 +206,11 @@ function acceptedMeta(
 }
 
 // Where validation failed, as schema locations. Never the instance path: its segments come from
-// the data, so under a dictionary schema they are the caller's own keys, and this message is
-// logged. Payload fields reach a log only through `log.input`. The keywords' own messages are
+// the data, so under a dictionary schema they are the payload's own keys, and this message is
+// logged. Payload fields reach a log only through the allowlists. The keywords' own messages are
 // written from the schema, never from the value, so they stay.
 function formatValidationErrors(errors: Validator["errors"]): string {
-  if (!errors || errors.length === 0) return "Input validation failed";
+  if (!errors || errors.length === 0) return "Validation failed";
   return errors
     .map((e) => `${e.schemaPath || "#"}: ${e.message ?? "invalid"}`)
     .join("; ");
@@ -425,7 +425,7 @@ export function createHandler<const TOps extends AnyOperations>(
       if (!passes(outcomeValidator, result.data)) {
         throw new GatewayError(
           "UPSTREAM_CONTRACT_VIOLATION",
-          `Outcome "${result.outcome}" data failed validation for operation "${envelope.operation}"`,
+          `Outcome "${result.outcome}" data failed validation for operation "${envelope.operation}": ${formatValidationErrors(outcomeValidator.errors)}`,
         );
       }
 
