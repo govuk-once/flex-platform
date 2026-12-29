@@ -96,6 +96,7 @@ circuit breaker.
   not feed back into it.
 - An upstream 429 also maps to `RATE_LIMITED` and is also neutral. The gateway's own limit should
   sit below any upstream limit, so reaching an upstream limit is a gateway configuration problem.
+- `INTERNAL` is unhandled: the gateway itself is at fault, such as when it can't read its secret.
 
 ## What reaches a log
 

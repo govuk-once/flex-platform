@@ -2110,6 +2110,32 @@ describe("createHandler, on a call's IDs and the line when it finishes", () => {
     });
   });
 
+  it.each([
+    ["INTERNAL", 50, "unhandled"],
+    ["INVALID_INPUT", 40, "none"],
+    ["UPSTREAM_TIMEOUT", 40, "upstream_failure"],
+  ] as const)(
+    "logs a call refused with %s at level %i",
+    async (code, level, signal) => {
+      const handle = createGatewayHandler(
+        testConfig(),
+        testDeps({
+          execute: () => Promise.reject(new GatewayError(code, "refused")),
+        }),
+      );
+
+      await handle(envelope(), INVOCATION);
+
+      expect(capturedRecords().at(-1)).toMatchObject({
+        level,
+        telemetry: {
+          event: "gateway_call_refused",
+          details: { code, signal },
+        },
+      });
+    },
+  );
+
   it("logs a call that failed with an undeclared error, with the step and where it was raised", async () => {
     const handle = createGatewayHandler(
       testConfig(),
