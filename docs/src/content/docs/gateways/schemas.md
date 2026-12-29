@@ -27,8 +27,10 @@ version.
 There is one escape hatch, meant for rare use. Someone who can label the pull request adds
 `schema-history-override`. A merged version that was never deployed, such as a placeholder, can
 then be replaced. Never use it for a version a caller may already depend on. Changing that version
-is exactly the break this check exists to stop. With or without the label, CI comments on the pull
-request with the merged versions it changes, so reviewers see the exception.
+is exactly the break this check exists to stop. So the label does nothing for a gateway whose
+client package has been [released](/flex-platform/start/releasing/). CI reads the release record
+from the pull request's base, not from the pull request. With or without the label, CI comments on
+the pull request with the merged versions it changes, so reviewers see the exception.
 
 Version names are four digits, numbered from `0001` with no gaps, so they sort in the order they
 were written. Generation fails if the directory holds anything else, or if the numbering has a gap.
