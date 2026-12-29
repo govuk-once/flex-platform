@@ -1,18 +1,8 @@
-import { fromTemporaryCredentials } from "@aws-sdk/credential-providers";
-import {
-  AWS_REQUEST_HANDLER,
-  cacheLoadTimer,
-  GatewayError,
-} from "@repo/gateway-runtime";
-import { keptWhile } from "@repo/utils/kept-while";
-import { Hash } from "@smithy/hash-node";
-import { SignatureV4 } from "@smithy/signature-v4";
-
+import type { SigV4Deps } from "../runtime/sigv4.ts";
 import type { OpenApiRestAuth } from "./auth.ts";
 import {
   isSecretField,
   type SecretField,
-  type SecretValues,
   type Setting,
 } from "./secret-field.ts";
 
@@ -47,82 +37,20 @@ export interface SigV4Options {
   readonly role: SigV4Role;
 }
 
-export interface Credentials {
-  readonly accessKeyId: string;
-  readonly secretAccessKey: string;
-  readonly sessionToken?: string;
-  readonly expiration?: Date;
-}
-
-// What assuming a role is given, read from the secret on the request that needs it.
-export interface AssumedRole {
-  readonly arn: string;
-  readonly externalId?: string;
-  readonly sessionName: string;
-}
-
-// What a test supplies in place of the platform's: credentials that STS did not issue, and a
-// time that is not now.
-export interface SigV4Deps {
-  readonly assumeRole?: (role: AssumedRole) => () => Promise<Credentials>;
-  readonly now?: () => Date;
-}
-
-// STS is called in the gateway's own region, the SDK's default from `AWS_REGION`, whatever region
-// the upstream signs in: that is where the network's STS endpoint is, and credentials from a
-// regional STS endpoint are valid in every region.
-const assumeWithSts = (role: AssumedRole): (() => Promise<Credentials>) =>
-  fromTemporaryCredentials({
-    params: {
-      RoleArn: role.arn,
-      RoleSessionName: role.sessionName,
-      ...(role.externalId === undefined ? {} : { ExternalId: role.externalId }),
-    },
-    clientConfig: {
-      // Bounded, since an assumption is shared by every request that waits for it.
-      requestHandler: AWS_REQUEST_HANDLER,
-    },
-  });
-
-// How long before they expire credentials are assumed again: a request signed with ones about
-// to lapse can be refused by the time it arrives.
-const RENEW_BEFORE_MS = 5 * 60 * 1000;
-
-// One role's credentials, assumed once and held until they are about to expire. Requests that
-// arrive while they are being assumed wait for the same assumption; one that fails is not held,
-// so the next request assumes the role again.
-function heldCredentials(
-  assume: () => Promise<Credentials>,
-): () => Promise<Credentials> {
-  return keptWhile(
-    assume,
-    ({ expiration }) =>
-      expiration === undefined ||
-      expiration.getTime() - Date.now() > RENEW_BEFORE_MS,
-  );
-}
-
 // The header a payload hash is written in. The signer takes the value already on a request as
 // the hash rather than computing one from the body, so a request that carried its own would be
 // signed over a body it did not send: a caller mapping this header and sending
 // "UNSIGNED-PAYLOAD" would sign every body the same. It is the authentication's, so nothing
 // else may set it, and it is taken off whatever reaches the signer.
-const PAYLOAD_HASH = "x-amz-content-sha256";
+export const PAYLOAD_HASH = "x-amz-content-sha256";
 
 // The headers a signature travels in. The session token is a role's; a long-lived key has none.
-const OWNED = [
+export const OWNED: readonly string[] = [
   "authorization",
   PAYLOAD_HASH,
   "x-amz-date",
   "x-amz-security-token",
 ];
-
-// A query name an object literal reads as its prototype rather than as a name. The signer
-// canonicalises a query through an ordinary object, so such a name would be left out of the
-// signature while the request still carried it, and the upstream would check a signature over a
-// query it did not receive. A null-prototype object here would not help: the loss is the
-// signer's, which is not this driver's to change.
-const UNSIGNABLE_QUERY = "__proto__";
 
 // What this signs for. Signing is not one algorithm with a service name in it: S3 wants the
 // payload hash in a header and its path left unnormalised, and others differ again. What is
@@ -130,7 +58,8 @@ const UNSIGNABLE_QUERY = "__proto__";
 // than by naming it, so one that is merely named is refused.
 const SERVICES: ReadonlySet<string> = new Set(["execute-api"]);
 
-const NAME = /^[a-z0-9-]+$/;
+// A service or a region, as AWS names one.
+export const NAME = /^[a-z0-9-]+$/;
 // What STS accepts as a session name.
 const SESSION_NAME = /^[\w+=,.@-]{2,64}$/;
 
@@ -150,13 +79,6 @@ function secretField(value: unknown, what: string): SecretField {
     );
   }
   return value;
-}
-
-// A value the secret holds, read for one request. A required field is always there, since the
-// secret is refused without it; a region is held to the shape of one, since the secret is not
-// the configuration's to check. Failures name the field, never what it held.
-function read(values: SecretValues, field: SecretField): string | undefined {
-  return values.get(field);
 }
 
 // The signing itself, under whatever service name it is given: AWS publishes the examples this
@@ -181,7 +103,6 @@ export function sigV4With(
       "sigV4 auth: role.sessionName must be 2 to 64 letters, digits or any of + = , . @ _ -",
     );
   }
-  const assume = deps.assumeRole ?? assumeWithSts;
 
   return {
     headers: OWNED,
@@ -190,106 +111,20 @@ export function sigV4With(
       ...(externalId === undefined ? [] : [externalId]),
       ...(typeof region === "string" ? [] : [region]),
     ],
-    create: ({ secret }) => {
-      // Each assumption is made for the call that needs it, and logged with its IDs. One timer for
-      // every role, so an assumption after a refusal or a rotation is a refresh.
-      const timeAssumption = cacheLoadTimer("role_credentials");
-
-      // One held set of credentials for each role the secret has named: usually one, and a new
-      // one when the secret is rotated to another role or another external ID.
-      const roles = new Map<string, () => Promise<Credentials>>();
-      const credentialsFor = (role: AssumedRole) => {
-        const key = JSON.stringify([role.arn, role.externalId]);
-        let credentials = roles.get(key);
-        if (credentials === undefined) {
-          const assumeRole = assume(role);
-          credentials = heldCredentials(() => timeAssumption(assumeRole));
-          roles.set(key, credentials);
-        }
-        return credentials;
-      };
-
-      return {
-        // Credentials the upstream refused are assumed again, not held until they expire.
-        refused: () => {
-          roles.clear();
+    // Loaded when the executor is created, so a configuration brings in no AWS code.
+    create: async ({ secret }) => {
+      const { createSigner } = await import("../runtime/sigv4.ts");
+      return createSigner(
+        {
+          service,
+          region,
+          arn,
+          ...(externalId === undefined ? {} : { externalId }),
+          sessionName,
         },
-        async headers({ method, url, headers, body }) {
-          const values = await secret.get();
-          const roleArn = read(values, arn);
-          const signingRegion =
-            typeof region === "string" ? region : read(values, region);
-          if (roleArn === undefined || signingRegion === undefined) {
-            throw new GatewayError(
-              "INTERNAL",
-              "sigV4 auth: the secret holds no role or no region to sign with",
-            );
-          }
-          if (!NAME.test(signingRegion)) {
-            throw new GatewayError(
-              "INTERNAL",
-              "sigV4 auth: the secret's region is not a region name",
-            );
-          }
-          const external =
-            externalId === undefined ? undefined : read(values, externalId);
-          const signer = new SignatureV4({
-            service,
-            region: signingRegion,
-            credentials: credentialsFor({
-              arn: roleArn,
-              ...(external === undefined ? {} : { externalId: external }),
-              sessionName,
-            }),
-            sha256: Hash.bind(null, "sha256"),
-            // The hash of the body is part of what is signed either way; the header that repeats
-            // it is for services that ask for it, which an API Gateway stage does not.
-            applyChecksum: false,
-          });
-
-          const query: Record<string, string | string[]> = {};
-          for (const name of new Set(url.searchParams.keys())) {
-            if (name === UNSIGNABLE_QUERY) {
-              throw new TypeError(
-                `sigV4 auth: a query parameter named "${UNSIGNABLE_QUERY}" cannot be signed, and a request carrying one would be refused`,
-              );
-            }
-            const repeated = url.searchParams.getAll(name);
-            query[name] =
-              repeated.length === 1 ? (repeated[0] ?? "") : repeated;
-          }
-          // The host is signed, and is the transport's to send: it is named here so the
-          // signature covers the one the request goes to. The payload hash is not taken from
-          // what reached here; the signer computes it from the body below.
-          const given: Record<string, string> = {
-            ...Object.fromEntries(headers),
-            host: url.host,
-          };
-          delete given[PAYLOAD_HASH];
-
-          const signed = await signer.sign(
-            {
-              method,
-              protocol: url.protocol,
-              hostname: url.hostname,
-              ...(url.port === "" ? {} : { port: Number(url.port) }),
-              path: url.pathname,
-              query,
-              headers: given,
-              ...(body === undefined ? {} : { body }),
-            },
-            deps.now === undefined ? {} : { signingDate: deps.now() },
-          );
-
-          const found = new Headers(signed.headers);
-          return Object.fromEntries(
-            OWNED.flatMap((name) => {
-              const value = found.get(name);
-              return value === null ? [] : [[name, value]];
-            }),
-          );
-        },
-      };
+        secret,
+        deps,
+      );
     },
   };
 }

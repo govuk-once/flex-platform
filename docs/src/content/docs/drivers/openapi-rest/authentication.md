@@ -140,7 +140,8 @@ A custom flow is one more part, written with `defineAuth`. A part is data. It de
 
 - the headers it owns;
 - the fields it reads;
-- a `create` function that builds its state for each executor.
+- a `create` function that builds its state for each executor. It may be asynchronous, to import
+  what it needs only when the gateway starts.
 
 Nothing in a part reads a secret or exchanges a token when the configuration is imported. This lets
 codegen load a configuration without an environment or AWS access. No two parts may own the same

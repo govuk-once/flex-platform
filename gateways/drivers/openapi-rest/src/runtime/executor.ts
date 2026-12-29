@@ -279,15 +279,16 @@ export async function buildExecutor(
     target,
     maxResponseBytes,
   });
-  const steps = claims.map(({ part, owned }, index): AuthStep => {
-    const instance: unknown = part.create({ secret, transport });
+  const steps: AuthStep[] = [];
+  for (const [index, { part, owned }] of claims.entries()) {
+    const instance: unknown = await part.create({ secret, transport }); // NOSONAR in turn
     if (!isAuthInstance(instance)) {
       throw new TypeError(
         `Gateway "${config.id}" driver auth part ${String(index)} create() must return an instance with a headers function`,
       );
     }
-    return { instance, owned };
-  });
+    steps.push({ instance, owned });
+  }
 
   const clientDeps: ClientDeps = {
     target,

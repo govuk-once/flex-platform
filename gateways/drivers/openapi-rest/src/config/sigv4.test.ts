@@ -11,6 +11,7 @@ import {
   passthroughContext,
 } from "../../test/helpers.ts";
 import { buildExecutor } from "../runtime/executor.ts";
+import type { AssumedRole, Credentials } from "../runtime/sigv4.ts";
 import { isHttpMethod } from "../types.ts";
 import type {
   OpenApiRestAuthRequest,
@@ -19,13 +20,7 @@ import type {
 import { apiKey } from "./auth.ts";
 import { openapiRest } from "./definition.ts";
 import { fromSecret, type SecretValues } from "./secret-field.ts";
-import {
-  type AssumedRole,
-  type Credentials,
-  sigV4,
-  type SigV4Options,
-  sigV4With,
-} from "./sigv4.ts";
+import { sigV4, type SigV4Options, sigV4With } from "./sigv4.ts";
 
 // The credentials and the moment of AWS's own published examples. Not a real key.
 const EXAMPLE = {
@@ -188,9 +183,9 @@ function apiKeyPart() {
 describe("sigV4", () => {
   it("signs AWS's own published example as AWS does", async () => {
     // "get-vanilla" from the Signature Version 4 test suite.
-    const headers = await signing().headers(
-      request({ url: new URL("https://example.amazonaws.com/") }),
-    );
+    const headers = await (
+      await signing()
+    ).headers(request({ url: new URL("https://example.amazonaws.com/") }));
 
     expect(headers).toEqual({
       authorization:
@@ -201,7 +196,9 @@ describe("sigV4", () => {
 
   it("signs AWS's own published example with a query as AWS does", async () => {
     // "get-vanilla-query-order-key-case" from the same suite: the names are signed in order.
-    const headers = await signing().headers(
+    const headers = await (
+      await signing()
+    ).headers(
       request({
         url: new URL(
           "https://example.amazonaws.com/?Param2=value2&Param1=value1",
@@ -230,7 +227,7 @@ describe("sigV4", () => {
       body: '[{"Namespace":"n","Group":"g","Action":"JOIN"}]',
     });
 
-    const headers = await signing(credentials, options).headers(posted);
+    const headers = await (await signing(credentials, options)).headers(posted);
 
     expect(headers).toEqual({
       authorization: bySpecification(posted, credentials, options),
@@ -253,7 +250,7 @@ describe("sigV4", () => {
       ),
     });
 
-    const headers = await signing(EXAMPLE, options).headers(sent);
+    const headers = await (await signing(EXAMPLE, options)).headers(sent);
 
     expect(headers.authorization).toBe(bySpecification(sent, EXAMPLE, options));
   });
@@ -262,7 +259,7 @@ describe("sigV4", () => {
     const options = { service: "execute-api", region: "eu-west-2" };
     const sent = request({ url: new URL("https://localhost:8443/prod/v1") });
 
-    const headers = await signing(EXAMPLE, options).headers(sent);
+    const headers = await (await signing(EXAMPLE, options)).headers(sent);
 
     expect(headers.authorization).toBe(bySpecification(sent, EXAMPLE, options));
   });
@@ -398,8 +395,10 @@ describe("sigV4", () => {
 
   it("hashes the body it is given, whatever a request claims the hash is", async () => {
     const url = new URL("https://example.amazonaws.com/things");
-    const signed = (headers: Headers, body: string) =>
-      signing().headers(request({ method: "POST", url, headers, body }));
+    const signed = async (headers: Headers, body: string) =>
+      (await signing()).headers(
+        request({ method: "POST", url, headers, body }),
+      );
     const claimed = new Headers({ "x-amz-content-sha256": "UNSIGNED-PAYLOAD" });
 
     // The claim is not what is signed: the same body signs the same way with it and without.
@@ -420,7 +419,7 @@ describe("sigV4", () => {
     const url = new URL("https://example.amazonaws.com/things");
     url.searchParams.set("__proto__", "one");
 
-    await expect(signing().headers(request({ url }))).rejects.toThrow(
+    await expect((await signing()).headers(request({ url }))).rejects.toThrow(
       /a query parameter named "__proto__" cannot be signed/,
     );
   });
@@ -463,7 +462,7 @@ describe("sigV4", () => {
       const assume = vi.fn(() =>
         Promise.resolve({ ...ROLE, expiration: new Date(60 * 60 * 1000) }),
       );
-      const instance = sigV4With(
+      const instance = await sigV4With(
         { service: "service", region: "us-east-1", role: ROLE_OPTIONS },
         { assumeRole: () => assume },
       ).create({ secret: fields({ roleArn: ROLE_ARN }), transport });
@@ -488,7 +487,7 @@ describe("sigV4", () => {
       .fn<() => Promise<Credentials>>()
       .mockRejectedValueOnce(new Error("SYNTHETIC STS failure"))
       .mockResolvedValue(ROLE);
-    const instance = sigV4With(
+    const instance = await sigV4With(
       { service: "service", region: "us-east-1", role: ROLE_OPTIONS },
       { assumeRole: () => assume },
     ).create({ secret: fields({ roleArn: ROLE_ARN }), transport });
@@ -504,7 +503,7 @@ describe("sigV4", () => {
 
   it("assumes the role again once the upstream has refused its credentials", async () => {
     const assume = vi.fn(() => Promise.resolve(ROLE));
-    const instance = sigV4With(
+    const instance = await sigV4With(
       { service: "service", region: "us-east-1", role: ROLE_OPTIONS },
       { assumeRole: () => assume },
     ).create({ secret: fields({ roleArn: ROLE_ARN }), transport });
@@ -517,7 +516,7 @@ describe("sigV4", () => {
   });
 
   it("logs each assumption for the call that made it, the one after a refusal as a refresh, and never the role", async () => {
-    const instance = sigV4With(
+    const instance = await sigV4With(
       { service: "service", region: "us-east-1", role: ROLE_OPTIONS },
       { assumeRole: () => () => Promise.resolve(ROLE) },
     ).create({ secret: fields({ roleArn: ROLE_ARN }), transport });
@@ -553,7 +552,7 @@ describe("sigV4", () => {
   it("assumes the new role when the secret is rotated to another", async () => {
     const assumed: string[] = [];
     let current = ROLE_ARN;
-    const instance = sigV4With(
+    const instance = await sigV4With(
       { service: "service", region: "us-east-1", role: ROLE_OPTIONS },
       {
         assumeRole: (role) => {
@@ -580,7 +579,7 @@ describe("sigV4", () => {
   });
 
   it("refuses a region from the secret that is not one, without quoting it", async () => {
-    const instance = sigV4With(
+    const instance = await sigV4With(
       {
         service: "service",
         region: fromSecret("region"),
@@ -603,7 +602,7 @@ describe("sigV4", () => {
   ])(
     "refuses to sign where an optional field leaves it %s",
     async (_what, secret) => {
-      const instance = sigV4With(
+      const instance = await sigV4With(
         {
           service: "service",
           region: fromSecret("region", { optional: true }),

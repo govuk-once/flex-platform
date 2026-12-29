@@ -50,7 +50,7 @@ describe("apiKey", () => {
     expect(auth.headers).toEqual(["x-api-key"]);
     expect(auth.fields).toEqual([key]);
 
-    const instance = auth.create({
+    const instance = await auth.create({
       secret: secretOf({ consumerApiKey: "k1" }, { consumerApiKey: "k2" }),
       transport,
     });
@@ -68,7 +68,7 @@ describe("apiKey", () => {
       header: "x-api-key",
       key: fromSecret("apiKey", { optional: true }),
     });
-    const instance = auth.create({ secret: secretOf({}), transport });
+    const instance = await auth.create({ secret: secretOf({}), transport });
     await expect(instance.headers(requestFor())).resolves.toEqual({});
   });
 
