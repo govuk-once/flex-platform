@@ -34,6 +34,9 @@ incomplete `.gen/`, which the next run replaces.
   gateway's function and its client package, and codegen writes generated code from it.
 - No operation may be named `then`. JavaScript would take a client with a `then` function for a
   promise. Returning the client from an async function would then call that operation.
+- No operation may be named `toJSON`, `toString`, `valueOf` or `constructor`. JavaScript, and
+  libraries such as a logger, call or read these on any object they are given. So logging the
+  client could call the gateway.
 - The driver must give `deriveSchemasModule` as a `file:` URL, because every gateway's schemas are
   derived. This check reads only the URL. Codegen loads the module later, to check
   [what the driver derives](/flex-platform/codegen/checks/#what-the-driver-derives).

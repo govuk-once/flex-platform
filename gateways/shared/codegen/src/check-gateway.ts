@@ -28,8 +28,16 @@ export class GatewayCheckError extends ProblemsError {
 const META_TYPES = ["string", "number", "integer", "boolean"];
 
 // A promise is anything with a `then` function, so a client holding one would be awaited as one:
-// returned from an async function, it would be called in place of the client being returned.
-const RESERVED_OPERATIONS = new Set(["then"]);
+// returned from an async function, it would be called in place of the client being returned. The
+// rest are what JavaScript, or code handed any object, calls on it: to write it as JSON or as
+// text, or to tell what made it. Each would call the gateway.
+const RESERVED_OPERATIONS: ReadonlyMap<string, string> = new Map([
+  ["then", "its client would be taken for a promise"],
+  ["toJSON", "writing its client as JSON would call it"],
+  ["toString", "writing its client as text would call it"],
+  ["valueOf", "converting its client to a value would call it"],
+  ["constructor", "it would be taken for what made its client"],
+]);
 
 // Whatever the gateway is called and generated from: its id, its operations' names and the module
 // its schemas are derived by.
@@ -45,9 +53,10 @@ function identityProblems(config: AnyGatewayConfig): string[] {
   }
 
   for (const name of Object.keys(config.operations)) {
-    if (RESERVED_OPERATIONS.has(name)) {
+    const reason = RESERVED_OPERATIONS.get(name);
+    if (reason !== undefined) {
       problems.push(
-        `an operation cannot be named ${JSON.stringify(name)}: its client would be taken for a promise`,
+        `an operation cannot be named ${JSON.stringify(name)}: ${reason}`,
       );
     }
   }
