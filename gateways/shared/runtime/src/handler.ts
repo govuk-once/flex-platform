@@ -416,9 +416,10 @@ export function createHandler<const TOps extends AnyOperations>(
       step = "outcome";
       const outcomeValidator = op.outcomes.get(result.outcome);
       if (outcomeValidator === undefined) {
+        // A handler may take the name from the upstream's answer, so it is not repeated here.
         throw new GatewayError(
           "UPSTREAM_CONTRACT_VIOLATION",
-          `Unknown outcome "${result.outcome}" for operation "${envelope.operation}"`,
+          `Unknown outcome for operation "${envelope.operation}"`,
         );
       }
       if (!passes(outcomeValidator, result.data)) {
