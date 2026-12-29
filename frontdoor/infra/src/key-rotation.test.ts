@@ -121,6 +121,12 @@ describe("KeyRotation", () => {
         RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 },
       },
     });
+    template.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+      FunctionName: { Ref: Match.stringLikeRegexp("^KeyRotationFunction") },
+      Qualifier: "$LATEST",
+      MaximumRetryAttempts: 0,
+      MaximumEventAgeInSeconds: 300,
+    });
     template.resourceCountIs("AWS::Events::Rule", 0);
     template.resourceCountIs("AWS::Lambda::Permission", 0);
     template.hasResourceProperties("AWS::Logs::LogGroup", {

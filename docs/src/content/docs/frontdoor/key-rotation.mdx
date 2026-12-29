@@ -12,7 +12,7 @@ next run retries a run that fails.
 
 | What | When |
 |---|---|
-| A run | Every 15 minutes, with no retry |
+| A run | Every 15 minutes. Neither Scheduler nor Lambda retries it |
 | The next key starts | Seven days after the current key started |
 | The least notice of a key | An hour ahead |
 | A replaced key leaves both tables | Five minutes after it is replaced |
@@ -89,7 +89,8 @@ request with a 500. Nothing else starts a run, so the schedule is the one place 
 ## Revoking a key
 
 To remove a key at once, invoke the function with `{ "revoke": "<kid>" }`. The function revokes
-the key, then does a run like any other.
+the key, then does a run like any other. Nothing retries a revocation that fails, so wait for the
+function's answer.
 
 The revocation needs nothing but the tables. It reads them, then writes one transaction that:
 
