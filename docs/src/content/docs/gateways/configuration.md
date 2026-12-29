@@ -134,6 +134,8 @@ include sensitive values.
   request names no configured operation, its log line has no `operation` field. The message does
   not repeat the name the request sent. A recognised name belongs to the gateway, so the gateway
   logs it.
+- A handler may take an outcome's name from the upstream's answer. If the operation doesn't declare
+  that outcome, the message names only the operation.
 
 ## Secure bindings
 

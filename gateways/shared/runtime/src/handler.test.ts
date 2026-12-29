@@ -751,7 +751,11 @@ describe("createHandler", () => {
 
       assert.isFalse(resp.ok);
       expect(resp.error.code).toBe("UPSTREAM_CONTRACT_VIOLATION");
-      expect(capturedOutput()).toContain("nonexistent");
+      expect(capturedRecords().at(-1)).toMatchObject({
+        operation: "ping",
+        msg: 'Unknown outcome for operation "ping"',
+      });
+      expect(capturedOutput()).not.toContain("nonexistent");
     });
 
     it("returns UPSTREAM_CONTRACT_VIOLATION when outcome data fails validation", async () => {
