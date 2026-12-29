@@ -17,16 +17,19 @@ const KID = "key-1";
 const ISSUER_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const OTHER_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
-const KEYS = {
+// What the issuer publishes when it signs with `key`, always under the one key ID.
+const keysOf = (key: typeof ISSUER_KEY) => ({
   keys: [
     {
-      ...ISSUER_KEY.publicKey.export({ format: "jwk" }),
+      ...key.publicKey.export({ format: "jwk" }),
       kid: KID,
       alg: "RS256",
       use: "sig",
     },
   ],
-};
+});
+
+const KEYS = keysOf(ISSUER_KEY);
 
 function fakeFetcher(
   documents: Record<string, unknown> = { [KEYS_URI]: KEYS },
@@ -162,6 +165,23 @@ describe("createJwtVerifier", () => {
     await verify(token({ exp: NOW + KEYS_MAX_AGE_MS / 1000 + 300 }));
 
     expect(fetched).toEqual([KEYS_URI, KEYS_URI]);
+  });
+
+  it("stops verifying with a key replaced under the same key ID, once the keys are too old", async () => {
+    const documents = { [KEYS_URI]: KEYS };
+    const verify = createJwtVerifier([TRUSTED], fakeFetcher(documents).fetcher);
+    await verify(token());
+
+    documents[KEYS_URI] = keysOf(OTHER_KEY);
+    vi.advanceTimersByTime(KEYS_MAX_AGE_MS);
+    const later = { exp: NOW + KEYS_MAX_AGE_MS / 1000 + 300 };
+
+    await expect(verify(token(later))).resolves.toEqual({
+      reason: "signature",
+    });
+    await expect(verify(token(later, OTHER_KEY))).resolves.toMatchObject({
+      payload: { iss: ISSUER },
+    });
   });
 
   it("tells a call how long the fetches it made took, and a call that used held keys nothing", async () => {
