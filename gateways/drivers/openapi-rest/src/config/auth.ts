@@ -84,8 +84,11 @@ export interface OpenApiRestAuth {
   // every one not marked optional, as a non-empty string a header can carry as written.
   readonly fields: readonly SecretField[];
   // Builds the mutable state for one executor. Never performs a retrieval or an exchange
-  // itself; those happen when a request's `headers` runs, inside its attempt.
-  create(deps: OpenApiRestAuthDeps): OpenApiRestAuthInstance;
+  // itself; those happen when a request's `headers` runs, inside its attempt. It may be
+  // asynchronous, to import what it runs on only when a gateway starts.
+  create(
+    deps: OpenApiRestAuthDeps,
+  ): OpenApiRestAuthInstance | Promise<OpenApiRestAuthInstance>;
 }
 
 // Types a part written for one gateway.

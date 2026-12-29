@@ -5,6 +5,7 @@ import { isRecord } from "@repo/utils/is-record";
 
 import type {
   OpenApiRestAuth,
+  OpenApiRestAuthDeps,
   OpenApiRestAuthInstance,
 } from "../config/auth.ts";
 import type { OpenApiRestGatewayConfig } from "../config/definition.ts";
@@ -90,6 +91,25 @@ function isAuthInstance(value: unknown): value is OpenApiRestAuthInstance {
 interface AuthStep {
   readonly instance: OpenApiRestAuthInstance;
   readonly owned: ReadonlySet<string>;
+}
+
+// Starts each part, one after another.
+async function createAuthSteps(
+  gatewayId: string,
+  claims: readonly Claim[],
+  deps: OpenApiRestAuthDeps,
+): Promise<readonly AuthStep[]> {
+  const steps: AuthStep[] = [];
+  for (const [index, { part, owned }] of claims.entries()) {
+    const instance: unknown = await part.create(deps); // NOSONAR in turn
+    if (!isAuthInstance(instance)) {
+      throw new TypeError(
+        `Gateway "${gatewayId}" driver auth part ${String(index)} create() must return an instance with a headers function`,
+      );
+    }
+    steps.push({ instance, owned });
+  }
+  return steps;
 }
 
 // Each part in order, shown the request with what the parts before it set, so a signature covers
@@ -279,15 +299,7 @@ export async function buildExecutor(
     target,
     maxResponseBytes,
   });
-  const steps = claims.map(({ part, owned }, index): AuthStep => {
-    const instance: unknown = part.create({ secret, transport });
-    if (!isAuthInstance(instance)) {
-      throw new TypeError(
-        `Gateway "${config.id}" driver auth part ${String(index)} create() must return an instance with a headers function`,
-      );
-    }
-    return { instance, owned };
-  });
+  const steps = await createAuthSteps(config.id, claims, { secret, transport });
 
   const clientDeps: ClientDeps = {
     target,
