@@ -467,8 +467,10 @@ export function createHandler<const TOps extends AnyOperations>(
 
         // As below: the envelope is returned whatever becomes of the log line.
         const meta = metaOf();
+        // The gateway's own fault is an error, as an undeclared one is.
+        const level = health.signal === "unhandled" ? "error" : "warn";
         try {
-          callLogger.warn(
+          callLogger[level](
             {
               operation,
               ...meta,
