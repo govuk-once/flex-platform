@@ -41,6 +41,12 @@ export const SUBSCHEMAS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Keywords Ajv still applies that 2020-12 replaced, and that hold schemas none of the walks above
+ * reach. A version may not use one: a definition it refers to would be compared as if it did not.
+ */
+export const UNREAD_KEYWORDS: ReadonlySet<string> = new Set(["dependencies"]);
+
+/**
  * The bounds that count matches rather than measure a value. With no `contains` to count they
  * constrain nothing.
  */
