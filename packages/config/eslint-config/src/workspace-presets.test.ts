@@ -1,0 +1,87 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { ESLint, type Linter } from "eslint";
+import { describe, expect, it } from "vitest";
+
+import { findUpSync } from "./find-up.ts";
+import { infraConstructs, sectionInfra } from "./infra.ts";
+import { service } from "./service.ts";
+
+const ROOT = path.dirname(findUpSync("pnpm-workspace.yaml"));
+
+function packagesAt(pattern: string): string[] {
+  return fs
+    .globSync(`${pattern}/package.json`, { cwd: ROOT })
+    .map(path.dirname);
+}
+
+function packageName(directory: string): string {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8"),
+  ) as { name: string };
+  return manifest.name;
+}
+
+// What holds a file of the package to its boundary, under the package's own config or a preset.
+async function boundary(
+  directory: string,
+  file: string,
+  preset?: Linter.Config[],
+): Promise<unknown> {
+  const eslint = new ESLint({
+    cwd: path.join(ROOT, directory),
+    ...(preset && { overrideConfigFile: true, overrideConfig: preset }),
+  });
+  const config = await eslint.calculateConfigForFile(file);
+  return {
+    imports: config?.rules?.["no-restricted-imports"],
+    globals: config?.rules?.["no-restricted-globals"],
+    noInlineConfig: config?.linterOptions?.noInlineConfig,
+  };
+}
+
+describe("a gateway's package", () => {
+  const gateways = packagesAt("gateways/services/*");
+
+  it("is found", () => {
+    expect(gateways).toContain("gateways/services/udp");
+  });
+
+  it.each(gateways)("%s uses the service preset", async (directory) => {
+    const file = "gateway.config.ts";
+    const expected = await boundary(directory, file, service);
+
+    expect(expected).toMatchObject({ noInlineConfig: true });
+    expect(await boundary(directory, file)).toEqual(expected);
+  });
+});
+
+describe("an infrastructure package", () => {
+  const sections = packagesAt("*/infra");
+
+  it("is found", () => {
+    expect(sections).toContain("frontdoor/infra");
+  });
+
+  it.each(sections)("%s uses its own section's preset", async (directory) => {
+    const section = /^@repo\/(.+)-infra$/.exec(packageName(directory))?.[1];
+    const file = "src/index.ts";
+    const expected = await boundary(
+      directory,
+      file,
+      sectionInfra(section ?? ""),
+    );
+
+    expect(section).toBeDefined();
+    expect(expected).toMatchObject({ noInlineConfig: true });
+    expect(await boundary(directory, file)).toEqual(expected);
+  });
+
+  it("infra/constructs uses the base layer's preset", async () => {
+    const file = "src/index.ts";
+    expect(await boundary("infra/constructs", file)).toEqual(
+      await boundary("infra/constructs", file, infraConstructs),
+    );
+  });
+});

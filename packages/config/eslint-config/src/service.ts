@@ -1,6 +1,7 @@
 import { defineConfig } from "eslint/config";
 
 import { base } from "./base.ts";
+import { NO_INLINE_CONFIG } from "./no-inline-config.ts";
 
 // Services must not make network calls directly — all upstream access goes through a gateway.
 const NETWORK_MESSAGE =
@@ -16,6 +17,7 @@ const NETWORK_PACKAGES = ["undici"];
 const NETWORK_GLOBALS = ["fetch", "WebSocket", "EventSource", "XMLHttpRequest"];
 
 export const service = defineConfig(...base, {
+  linterOptions: NO_INLINE_CONFIG,
   rules: {
     "no-restricted-globals": [
       "error",

@@ -2,6 +2,7 @@ import type { Linter } from "eslint";
 import { defineConfig } from "eslint/config";
 
 import { base } from "./base.ts";
+import { NO_INLINE_CONFIG } from "./no-inline-config.ts";
 
 // The infrastructure is layered, and imports run one way, so there are no cycles:
 //
@@ -20,6 +21,7 @@ function restrictWorkspaceImports(
 ): Linter.Config {
   return {
     files: FILES,
+    linterOptions: NO_INLINE_CONFIG,
     rules: {
       "no-restricted-imports": [
         "error",

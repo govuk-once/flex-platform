@@ -39,6 +39,15 @@
     "test": {
       "dependsOn": ["transit"]
     },
+    // Its test holds packages to their presets, so it reads configs that aren't its dependencies'.
+    "@repo/eslint-config#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/gateways/services/*/{package.json,eslint.config.ts}",
+        "$TURBO_ROOT$/*/{infra,constructs}/{package.json,eslint.config.ts}"
+      ]
+    },
     // The app's tests synthesize gateway stacks, which deploy the bundles codegen writes in each
     // gateway package the app depends on. The first task that waits on another package's.
     "@repo/infra-app#test": {

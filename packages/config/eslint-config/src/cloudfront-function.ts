@@ -1,5 +1,7 @@
 import type { Linter } from "eslint";
 
+import { NO_INLINE_CONFIG } from "./no-inline-config.ts";
+
 // The cloudfront-js-2.0 runtime, from CloudFront's list of what it supports. esbuild rewrites
 // syntax the runtime lacks, but not built-ins: Node has these, so the tests pass, and the function
 // fails only in CloudFront.
@@ -51,6 +53,7 @@ export function cloudfrontFunction(
     ...allowedImports.map((name) => `${RegExp.escape(name)}(/|$)`),
   ];
   return {
+    linterOptions: NO_INLINE_CONFIG,
     rules: {
       // What the base preset asks for in place of what the runtime has.
       "@typescript-eslint/prefer-for-of": "off",
