@@ -108,11 +108,10 @@ describe("createHandler", () => {
     expect(ports.publicKids()).toEqual([]);
     expect(lines).toEqual([
       telemetry("INFO", "key_revoked", { keyId: "20261106T120000Z" }),
-      telemetry(
-        "ERROR",
-        "key_rotation_failed",
-        expect.objectContaining({ name: "DisabledException" }),
-      ),
+      telemetry("ERROR", "key_rotation_failed", {
+        name: "DisabledException",
+        frames: expect.any(Array) as unknown,
+      }),
     ]);
   });
 

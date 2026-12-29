@@ -39,7 +39,7 @@ const ACCOUNT_STATEMENT = {
 };
 
 describe("WrappingKey", () => {
-  it("is a symmetric key, rotated, retained, and found by the alias every region shares", () => {
+  it("is a symmetric key, rotated, retained, and found by its alias", () => {
     const { stack } = build();
     const template = Template.fromStack(stack);
     template.hasResource("AWS::KMS::Key", {
