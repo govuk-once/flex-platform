@@ -310,6 +310,48 @@ describe("readSchemas", () => {
   });
 });
 
+describe("readSchemas, on a keyword the comparison cannot see into", () => {
+  const withInput = (input: object) =>
+    JSON.stringify({
+      defs: { Thing: { type: "string" } },
+      operations: { op: { input, outcomes: { ok: { type: "null" } } } },
+    });
+
+  it("refuses dependencies, wherever a schema holds it", async () => {
+    // A definition negated in here would be compared as if nothing negated it.
+    const dependencies = {
+      a: { properties: { b: { not: { $ref: "Thing" } } } },
+    };
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        dependencies,
+        properties: { inner: { type: "object", dependencies } },
+      }),
+    );
+
+    const uses =
+      'uses "dependencies", which JSON Schema 2020-12 replaced with "dependentSchemas" and "dependentRequired"';
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      `operations.op.input ${uses}`,
+      `operations.op.input.properties ${uses}`,
+    ]);
+  });
+
+  it("accepts a field or a value of that name", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        properties: { dependencies: { const: { dependencies: {} } } },
+      }),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
 describe("readSchemas, on text that does not display", () => {
   const describedAs = (description: string, name = "note") => ({
     operations: {

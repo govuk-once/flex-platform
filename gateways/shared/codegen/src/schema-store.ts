@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
+import { subschemasIn, UNREAD_KEYWORDS } from "@repo/gateway-schema";
 import { codePoint } from "@repo/utils/code-point";
 import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
@@ -131,15 +132,39 @@ function checkSchema(value: unknown, where: string, problems: string[]): void {
   }
 }
 
-// One schema, as far as its shape goes: that it is a schema object at all, and that nothing in
-// it is named what an object literal would read as its prototype.
+// The keywords the comparison cannot see into, found only where a schema is: a property may have
+// the same name.
+function checkKeywords(
+  schema: unknown,
+  where: string,
+  problems: string[],
+): void {
+  if (!isRecord(schema)) return;
+  for (const [key, held] of Object.entries(schema)) {
+    if (UNREAD_KEYWORDS.has(key)) {
+      problems.push(
+        `${where} uses "${key}", which JSON Schema 2020-12 replaced with "dependentSchemas" and "dependentRequired"`,
+      );
+    }
+    for (const inner of subschemasIn(key, held)) {
+      checkKeywords(inner, `${where}.${key}`, problems);
+    }
+  }
+}
+
+// One schema, as far as its shape goes: that it is a schema object at all, that nothing in it is
+// named what an object literal would read as its prototype, and that the comparison can read it.
 function checkSchemaEntry(
   schema: unknown,
   where: string,
   problems: string[],
 ): void {
-  if (isRecord(schema)) checkSchema(schema, where, problems);
-  else problems.push(`${where} must be a schema object`);
+  if (!isRecord(schema)) {
+    problems.push(`${where} must be a schema object`);
+    return;
+  }
+  checkSchema(schema, where, problems);
+  checkKeywords(schema, where, problems);
 }
 
 // A map of schemas by name: the names, and each schema under one. Every map a version holds is

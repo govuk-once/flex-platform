@@ -85,6 +85,9 @@ Codegen refuses:
   person reviews each version, and codegen writes its text into generated code. One of these
   characters could make a version show a reviewer one thing and hold another. Codegen reads the
   parsed value, so it also finds a character written as a `\u` escape.
+- **The keyword `dependencies`**, which JSON Schema 2020-12 replaced with `dependentSchemas` and
+  `dependentRequired`. Ajv still applies it, but the
+  [comparison](/flex-platform/gateways/compatibility/) can't see the schemas inside it.
 
 When codegen builds the validators, Ajv checks that each schema is a valid JSON Schema.
 
