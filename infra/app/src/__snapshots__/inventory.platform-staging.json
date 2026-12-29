@@ -178,6 +178,10 @@
         "type": "AWS::Lambda::Function"
       },
       {
+        "logicalId": "KeyRotationFunctionEventInvokeConfig5053B98B",
+        "type": "AWS::Lambda::EventInvokeConfig"
+      },
+      {
         "logicalId": "KeyRotationLogsLogGroupA2DE2F3C",
         "type": "AWS::Logs::LogGroup"
       },
@@ -316,6 +320,10 @@
       {
         "logicalId": "KeyRotationFunction96F96846",
         "type": "AWS::Lambda::Function"
+      },
+      {
+        "logicalId": "KeyRotationFunctionEventInvokeConfig5053B98B",
+        "type": "AWS::Lambda::EventInvokeConfig"
       },
       {
         "logicalId": "KeyRotationLogsLogGroupA2DE2F3C",

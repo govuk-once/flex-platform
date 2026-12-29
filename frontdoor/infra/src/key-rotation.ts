@@ -243,6 +243,13 @@ export class KeyRotation extends Construct {
     });
     this.function = fn;
 
+    // Scheduler invokes the function with an event, which Lambda would run twice more if it failed.
+    // An event kept waiting by a run under way, which takes a minute at most, still gets its run.
+    fn.configureAsyncInvoke({
+      retryAttempts: 0,
+      maxEventAge: Duration.minutes(5),
+    });
+
     functionSchedule(this, {
       scheduleId: "Scheduler",
       scheduleName: keyRotationFunctionName(environment, kind),
