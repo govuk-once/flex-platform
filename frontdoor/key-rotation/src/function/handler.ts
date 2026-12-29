@@ -6,6 +6,7 @@ import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { isKeyId } from "@repo/platform-contract/key-id";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { loggableErrorName } from "@repo/utils/loggable-error-name";
 
 import type { KeyPolicy } from "./policy.ts";
 import { revoke } from "./revoke.ts";
@@ -59,14 +60,13 @@ export function createHandler(
         );
         throw error;
       }
-      // The name is AWS's error code, such as AccessDeniedException, or Error. A message from
-      // this package names only key IDs, tables and kinds.
+      // The name is AWS's error code, such as AccessDeniedException, or Error. Never the message,
+      // which AWS may have written.
       logTelemetry(
         "ERROR",
         "key_rotation_failed",
         {
-          name: error instanceof Error ? error.name : typeof error,
-          message: error instanceof Error ? error.message : undefined,
+          name: loggableErrorName(error),
           frames: describeUnexpectedError(error).frames,
         },
         lambdaFields,
