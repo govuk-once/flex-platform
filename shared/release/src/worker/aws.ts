@@ -84,7 +84,11 @@ export function releaseClients(region: string): ReleaseClients {
   };
 }
 
-export function createReleaseAws(clients: ReleaseClients): ReleaseAws {
+/** `bucketOwner` is the account that must own the bucket, which S3 checks on each read. */
+export function createReleaseAws(
+  clients: ReleaseClients,
+  bucketOwner: string,
+): ReleaseAws {
   const { s3 } = clients;
 
   return {
@@ -94,6 +98,7 @@ export function createReleaseAws(clients: ReleaseClients): ReleaseAws {
           const { TagSet = [] } = await s3.send(
             new GetObjectTaggingCommand({
               Bucket: bucket,
+              ExpectedBucketOwner: bucketOwner,
               Key: key,
               VersionId: versionId,
             }),
@@ -108,6 +113,7 @@ export function createReleaseAws(clients: ReleaseClients): ReleaseAws {
       const { Body } = await s3.send(
         new GetObjectCommand({
           Bucket: bucket,
+          ExpectedBucketOwner: bucketOwner,
           Key: key,
           VersionId: versionId,
         }),
@@ -387,6 +393,10 @@ function configuration(definition: FunctionDefinition) {
     LoggingConfig: { LogGroup: definition.logGroupName },
     Environment: { Variables: { ...definition.variables } },
     TracingConfig: { Mode: "Active" },
+    // None, said rather than left out: an update keeps whatever it doesn't name, and either could
+    // put code beside the bundle.
+    Layers: [],
+    FileSystemConfigs: [],
   } satisfies Partial<CreateFunctionCommandInput>;
 }
 

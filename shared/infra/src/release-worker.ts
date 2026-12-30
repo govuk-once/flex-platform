@@ -1,19 +1,24 @@
 import { platformFunction, requireRegion } from "@repo/infra-constructs";
 import { bundleKey } from "@repo/shared-common";
 import {
+  CODE_REFUSALS,
+  RELEASE_RETENTION_SECONDS,
   RELEASE_TIMEOUT_SECONDS,
   type ReleaseConfig,
   type ReleaseTarget,
 } from "@repo/shared-release";
 import { buildReleaseWorker } from "@repo/shared-release/build";
 import { Duration, Stack, Validations } from "aws-cdk-lib";
+import type { Alarm } from "aws-cdk-lib/aws-cloudwatch";
 import type { Role } from "aws-cdk-lib/aws-iam";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { Function as LambdaFunction } from "aws-cdk-lib/aws-lambda";
 import { EventSourceMapping } from "aws-cdk-lib/aws-lambda";
+import { FilterPattern, type ILogGroup } from "aws-cdk-lib/aws-logs";
 import { Queue, QueueEncryption, RedrivePermission } from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 
+import { logLineAlarm, releaseEvents } from "./log-line-alarm.ts";
 import {
   RELEASE_DEAD_LETTER_QUEUE_NAME,
   RELEASE_QUEUE_NAME,
@@ -22,6 +27,9 @@ import {
   SHARED_REGION,
 } from "./names.ts";
 import { RELEASE_WORKER_ACTIONS } from "./release-table.ts";
+
+const DOCS =
+  "See the release pipeline page of the platform's docs, \"When a release isn't what it says\".";
 
 /** What Lambda needs to give a function a queue's messages, and take them back. */
 export const QUEUE_READER_ACTIONS = [
@@ -83,8 +91,12 @@ export interface ReleaseWorkerProps {
  * Anything in the account that IAM allows can invoke the function, and a function's policy can't
  * refuse it. So a message only names a release, which the worker reads from the release table,
  * where no role but the pipeline API's may record one. The queue's policy refuses, from anyone, a
- * message from any role but the API's, taking one by any role but the worker's, a purge, and
+ * message from any role but the API's, taking one by any role but the worker's, and a purge of or
  * moving messages out of either queue.
+ *
+ * Two alarms on its log, with no action until the platform has alerting: a message that names no
+ * release the worker can do, and code that isn't what a release says it is. Neither happens to a
+ * release that only fails.
  */
 export class ReleaseWorker extends Construct {
   public readonly function: LambdaFunction;
@@ -93,6 +105,10 @@ export class ReleaseWorker extends Construct {
   public readonly deadLetters: Queue;
   /** The role the worker runs as, which every deploy role it assumes trusts. */
   public readonly role: Role;
+  /** A message named no release the worker can do. */
+  public readonly unrecognised: Alarm;
+  /** A bundle, or the code Lambda loaded, wasn't what the release said. */
+  public readonly mismatched: Alarm;
 
   constructor(scope: Construct, id: string, props: ReleaseWorkerProps) {
     super(scope, id);
@@ -132,6 +148,7 @@ export class ReleaseWorker extends Construct {
       // The pipeline API names each release, so asking twice for one starts one.
       contentBasedDeduplication: false,
       enforceSSL: true,
+      retentionPeriod: Duration.seconds(RELEASE_RETENTION_SECONDS),
       visibilityTimeout: RELEASE_VISIBILITY_TIMEOUT,
       deadLetterQueue: {
         queue: deadLetters,
@@ -154,6 +171,7 @@ export class ReleaseWorker extends Construct {
     const deployRoles = props.targets.map(({ deployRoleArn }) => deployRoleArn);
     const config: ReleaseConfig = {
       bucket: props.codeBucketName,
+      bucketOwner: stack.account,
       region: stack.region,
       table: props.releaseTable.name,
       targets: props.targets,
@@ -182,6 +200,10 @@ export class ReleaseWorker extends Construct {
             "s3:GetObjectVersionTagging",
           ],
           resources: [bundles],
+          // Bucket names are global, so the grant names the account that owns the bucket too.
+          conditions: {
+            StringEquals: { "aws:ResourceAccount": stack.account },
+          },
         }),
         ...(deployRoles.length === 0
           ? []
@@ -207,6 +229,8 @@ export class ReleaseWorker extends Construct {
     this.function = built.function;
     this.role = built.role;
     this.denyAllButTheApiAndWorker(deadLetters, props.producerRoleArn);
+    this.unrecognised = this.alarmOnUnrecognised(built.logGroup);
+    this.mismatched = this.alarmOnMismatched(built.logGroup);
 
     // One release at a time, so each attempt is its own, and a failed one is given back alone.
     new EventSourceMapping(this, "QueueSource", {
@@ -215,6 +239,41 @@ export class ReleaseWorker extends Construct {
       batchSize: 1,
       reportBatchItemFailures: true,
       maxConcurrency: RELEASE_CONCURRENCY,
+    });
+  }
+
+  private alarmOnUnrecognised(logGroup: ILogGroup): Alarm {
+    return logLineAlarm(this, logGroup, {
+      id: "Unrecognised",
+      pattern: releaseEvents(
+        "release_invalid",
+        "release_unknown",
+        "release_unknown_target",
+        "release_expired",
+      ),
+      name: "shared-release-unrecognised",
+      description: `The release worker was given an event the release queue doesn't send, a release the release table doesn't hold, one for a domain and environment it isn't built to release, or one older than the queue keeps. The pipeline API asks for none of these. ${DOCS}`,
+    });
+  }
+
+  // Not every refusal: one for a scan's result, or superseded, is a release working as it should.
+  private alarmOnMismatched(logGroup: ILogGroup): Alarm {
+    return logLineAlarm(this, logGroup, {
+      id: "Mismatched",
+      pattern: FilterPattern.all(
+        releaseEvents("release_refused"),
+        FilterPattern.any(
+          ...Object.values(CODE_REFUSALS).map((reason) =>
+            FilterPattern.stringValue(
+              "$.telemetry.details.reason",
+              "=",
+              reason,
+            ),
+          ),
+        ),
+      ),
+      name: "shared-release-mismatched",
+      description: `A release was refused because the bundle in the code bucket, or the code Lambda loaded, doesn't have the hash the release names. ${DOCS}`,
     });
   }
 
@@ -227,7 +286,7 @@ export class ReleaseWorker extends Construct {
     const deny = (
       sid: string,
       actions: string[],
-      conditions?: Record<string, Record<string, string>>,
+      conditions: Record<string, Record<string, string>>,
     ) =>
       new PolicyStatement({
         sid,
@@ -235,7 +294,7 @@ export class ReleaseWorker extends Construct {
         principals: [new AnyPrincipal()],
         actions,
         resources: [this.queue.queueArn],
-        ...(conditions !== undefined && { conditions }),
+        conditions,
       });
 
     this.queue.addToResourcePolicy(
@@ -254,8 +313,6 @@ export class ReleaseWorker extends Construct {
         { ArnNotEquals: { "aws:PrincipalArn": this.role.roleArn } },
       ),
     );
-    // A purge drops releases asked for, and nothing of the platform's needs one.
-    this.queue.addToResourcePolicy(deny("DenyPurging", ["sqs:PurgeQueue"]));
     // SQS moves a message to the dead-letter queue itself, as no principal, so no one sends one.
     // A message sent there would be taken for a release the queue gave up on.
     deadLetters.addToResourcePolicy(
@@ -267,8 +324,18 @@ export class ReleaseWorker extends Construct {
         resources: [deadLetters.queueArn],
       }),
     );
-    // Nothing of the platform's moves messages, and a pipeline asks for a failed release again.
+    // Nothing of the platform's purges or moves messages. A purge drops releases asked for, or ones
+    // yet to be recorded as given up, and a pipeline asks for a failed release again.
     for (const queue of [this.queue, deadLetters]) {
+      queue.addToResourcePolicy(
+        new PolicyStatement({
+          sid: "DenyPurging",
+          effect: Effect.DENY,
+          principals: [new AnyPrincipal()],
+          actions: ["sqs:PurgeQueue"],
+          resources: [queue.queueArn],
+        }),
+      );
       queue.addToResourcePolicy(
         new PolicyStatement({
           sid: "DenyMovingMessages",

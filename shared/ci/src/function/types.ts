@@ -27,6 +27,8 @@ export interface CiTesting {
 /** Where a domain's uploaded code is kept, and each version of it is recorded. */
 export interface CiUploads {
   readonly bucket: string;
+  /** The account that owns the bucket. Bucket names are global, so S3 checks it on each call. */
+  readonly bucketOwner: string;
   /** The bucket's region, which an upload's address and signature both name. */
   readonly region: string;
   /** The artefacts table, by name, in the bucket's region. */

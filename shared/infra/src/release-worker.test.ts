@@ -81,7 +81,11 @@ function roleStatements(built: Template) {
     role?.Properties as {
       Policies: {
         PolicyDocument: {
-          Statement: { Action: string | string[]; Resource: unknown }[];
+          Statement: {
+            Action: string | string[];
+            Resource: unknown;
+            Condition?: unknown;
+          }[];
         };
       }[];
     }
@@ -105,6 +109,7 @@ describe("ReleaseWorker", () => {
       FifoQueue: true,
       SqsManagedSseEnabled: true,
       ContentBasedDeduplication: false,
+      MessageRetentionPeriod: 4 * 24 * 60 * 60,
       VisibilityTimeout: 1200,
       RedrivePolicy: {
         deadLetterTargetArn: {
@@ -157,9 +162,9 @@ describe("ReleaseWorker", () => {
     );
   });
 
-  // A purge drops releases asked for. A message sent to the dead-letter queue would be taken for a
-  // release the queue gave up on.
-  it("refuses, from anyone, a purge, moving messages out of either queue, and sending one to the dead-letter queue", () => {
+  // A purge drops releases asked for, or yet to be recorded as given up. A message sent to the
+  // dead-letter queue would be taken for a release the queue gave up on.
+  it("refuses, from anyone, purging or moving messages out of either queue, and sending one to the dead-letter queue", () => {
     const built = Template.fromStack(build().stack);
     const denied = (queueName: string) =>
       queueStatements(built, queueName)
@@ -172,6 +177,7 @@ describe("ReleaseWorker", () => {
     ]);
     expect(denied("shared-release-dead-letter.fifo")).toEqual([
       "sqs:SendMessage",
+      "sqs:PurgeQueue",
       "sqs:StartMessageMoveTask",
     ]);
   });
@@ -276,6 +282,17 @@ describe("ReleaseWorker", () => {
     ]);
   });
 
+  // Bucket names are global.
+  it("may read a bundle only in a bucket its own account owns", () => {
+    const read = roleStatements(Template.fromStack(build().stack)).filter(
+      ({ Action }) => Action.includes("s3:GetObject"),
+    );
+
+    expect(read.map(({ Condition }) => Condition)).toEqual([
+      { StringEquals: { "aws:ResourceAccount": ACCOUNT } },
+    ]);
+  });
+
   it("assumes no role when it releases nothing", () => {
     const actions = roleStatements(
       Template.fromStack(
@@ -286,11 +303,46 @@ describe("ReleaseWorker", () => {
     expect(actions).not.toContain("sts:AssumeRole");
   });
 
+  it.each([
+    [
+      "shared-release-unrecognised",
+      '{ ($.telemetry.event = "release_invalid") || ($.telemetry.event = "release_unknown") || ($.telemetry.event = "release_unknown_target") || ($.telemetry.event = "release_expired") }',
+    ],
+    // No other refusal: a scan's, or one superseded.
+    [
+      "shared-release-mismatched",
+      '{ ($.telemetry.event = "release_refused") && (($.telemetry.details.reason = "bundle-hash") || ($.telemetry.details.reason = "code-hash")) }',
+    ],
+  ])("alarms as %s on any line of its log that matches", (name, pattern) => {
+    const built = Template.fromStack(build().stack);
+
+    built.hasResourceProperties("AWS::Logs::MetricFilter", {
+      FilterPattern: pattern,
+      LogGroupName: { Ref: Match.stringLikeRegexp("^ReleaseLogs") },
+      MetricTransformations: [
+        {
+          MetricNamespace: "flex/shared/release",
+          MetricName: name,
+          MetricValue: "1",
+        },
+      ],
+    });
+    built.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: name,
+      MetricName: name,
+      Namespace: "flex/shared/release",
+      Threshold: 1,
+      TreatMissingData: "notBreaching",
+      AlarmActions: Match.absent(),
+    });
+  });
+
   // What a release names is in the code itself, so it changes only with a deploy.
   it("is built with the bucket and each target", () => {
     const code = bundle();
 
     expect(code).toContain(`bucket: "${BUCKET}"`);
+    expect(code).toContain(`bucketOwner: "${ACCOUNT}"`);
     expect(code).toContain(`deployRoleArn: "${TARGET.deployRoleArn}"`);
     expect(code).toContain(`functionName: "${TARGET.functionName}"`);
     expect(code).toContain('table: "shared-releases"');

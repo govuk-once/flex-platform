@@ -11,6 +11,7 @@ import {
   InitiateAuthCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 
+import { awsClient } from "./aws-client.ts";
 import type { CiConfig, CiTesting } from "./types.ts";
 
 /** The most test users one request may ask for. */
@@ -47,7 +48,7 @@ const password = () => `${randomBytes(48).toString("base64url")}aA1!`;
 
 export function createTestUserMaker({
   region,
-  client = new CognitoIdentityProviderClient({ region }),
+  client = new CognitoIdentityProviderClient(awsClient(region)),
 }: {
   readonly region: string;
   readonly client?: CognitoIdentityProviderClient;

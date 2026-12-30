@@ -2,12 +2,7 @@ import type { InvocationContext } from "@repo/lambda-function";
 import type { ReleaseTable } from "@repo/shared-common/release-table";
 
 import type { MessageLog } from "../worker/message.ts";
-import {
-  askedFor,
-  eachMessage,
-  messageLog,
-  releaseFor,
-} from "../worker/message.ts";
+import { askedFor, eachMessage, releaseFor } from "../worker/message.ts";
 import type { SqsBatchResponse, SqsEvent } from "../worker/types.ts";
 
 export interface DeadLetterHandlerOptions {
@@ -35,12 +30,8 @@ export function createDeadLetterHandler(options: DeadLetterHandlerOptions) {
     event: SqsEvent,
     context: InvocationContext,
   ): Promise<SqsBatchResponse> =>
-    eachMessage(event, (record) =>
-      giveUp(
-        options,
-        messageLog(record, { context, now: options.now }),
-        record.body,
-      ),
+    eachMessage(event, { context, now: options.now }, (log, body) =>
+      giveUp(options, log, body),
     );
 }
 

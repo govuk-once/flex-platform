@@ -146,6 +146,9 @@ describe("DeployRole", () => {
               },
               {
                 Action: ["s3:GetObject", "s3:GetObjectVersion"],
+                Condition: {
+                  StringEquals: { "aws:ResourceAccount": SHARED_ACCOUNT },
+                },
                 Effect: "Allow",
                 Resource: BUNDLES,
               },

@@ -7,11 +7,13 @@ import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import type { ScanStatus } from "@repo/shared-common";
 
+/** Every event the workers log. An alarm on their logs names one by this type. */
 export type ReleaseEventName =
   | "release_done"
   | "release_invalid"
   | "release_unknown"
   | "release_unknown_target"
+  | "release_expired"
   | "release_not_claimed"
   | "release_abandoned"
   | "release_not_abandoned"
@@ -20,8 +22,11 @@ export type ReleaseEventName =
   | "release_failed";
 
 export interface ReleaseDetails {
-  /** The queue's ID for the message, which joins the attempts at one release. */
-  readonly messageId: string;
+  /**
+   * The queue's ID for the message, which joins the attempts at one release. An event the queue
+   * didn't send has none.
+   */
+  readonly messageId?: string;
   readonly durationMs: number;
   /** The pipeline API's ID for the release, which the release table holds it under. */
   readonly releaseId?: string;

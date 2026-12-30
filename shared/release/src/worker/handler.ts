@@ -1,4 +1,4 @@
-import type { ScanStatus } from "@repo/shared-common";
+import { releaseRequestedAt, type ScanStatus } from "@repo/shared-common";
 import {
   type ReleaseOutcome,
   type ReleaseTable,
@@ -7,7 +7,7 @@ import {
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import type { MessageLog } from "./message.ts";
-import { askedFor, eachMessage, messageLog, releaseFor } from "./message.ts";
+import { askedFor, eachMessage, releaseFor } from "./message.ts";
 import {
   release,
   type ReleaseAws,
@@ -15,18 +15,25 @@ import {
   type TimeLeft,
 } from "./release.ts";
 import type { ReleaseEventName } from "./telemetry.ts";
-import type {
-  LambdaContext,
-  ReleaseConfig,
-  ReleaseTarget,
-  SqsBatchResponse,
-  SqsEvent,
+import {
+  type LambdaContext,
+  RELEASE_RETENTION_SECONDS,
+  RELEASE_TIMEOUT_SECONDS,
+  type ReleaseConfig,
+  type ReleaseTarget,
+  type SqsBatchResponse,
+  type SqsEvent,
 } from "./types.ts";
 
 // What a release keeps back from its waits, in milliseconds: the time to move `live` and record
 // how it went before Lambda stops the worker. A wait that runs out fails the attempt, and the
 // queue gives it to another, which picks up where Lambda is.
 const RECORDING_TIME_MS = 30_000;
+
+// The oldest a release the queue delivers can be, in milliseconds. An attempt's length is added,
+// because the ID is made just before the message is sent, and Lambda may hold a message briefly.
+const OLDEST_RELEASE_MS =
+  (RELEASE_RETENTION_SECONDS + RELEASE_TIMEOUT_SECONDS) * 1000;
 
 export interface ReleaseHandlerOptions {
   readonly config: ReleaseConfig;
@@ -39,8 +46,9 @@ export interface ReleaseHandlerOptions {
 // Runs the release each message names, as the release table records it. Anything IAM lets invoke
 // the function could write the event, so a message is only a key: what is released is the
 // record's, which only the pipeline API writes. A final release isn't run again however often it
-// is named. Any other may be, even while an attempt runs: Lambda is the record of what is
-// deployed, and every step reads it before acting, so an attempt at what is done changes nothing.
+// is named, nor is one older than the queue keeps. Any other may be, even while an attempt runs:
+// Lambda is the record of what is deployed, and every step reads it before acting, so an attempt
+// at what is done changes nothing.
 //
 // The outcome is recorded before the message is let go, so a message is let go only once the
 // table says what happened. One that names no release is logged and let go, since there is
@@ -62,14 +70,8 @@ export function createReleaseHandler(options: ReleaseHandlerOptions) {
   ): Promise<SqsBatchResponse> => {
     const timeLeft = () =>
       context.getRemainingTimeInMillis() - RECORDING_TIME_MS;
-    return eachMessage(event, (record) =>
-      handle(
-        options,
-        targets,
-        timeLeft,
-        messageLog(record, { context, now: options.now }),
-        record.body,
-      ),
+    return eachMessage(event, { context, now: options.now }, (log, body) =>
+      handle(options, targets, timeLeft, log, body),
     );
   };
 }
@@ -117,6 +119,12 @@ async function handle(
   if (target === undefined) {
     log.write("ERROR", "release_unknown_target", asked);
     return finish({ status: "refused", reason: "unknown-target" });
+  }
+
+  // The queue no longer holds it, so something else named it.
+  if (options.now() - releaseRequestedAt(record.id) > OLDEST_RELEASE_MS) {
+    log.write("ERROR", "release_expired", asked);
+    return finish({ status: "refused", reason: "expired" });
   }
 
   // What GuardDuty said of the bundle, if this attempt got as far as reading it. Logged however

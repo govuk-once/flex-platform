@@ -6,6 +6,8 @@
 // workers' change one, and none change what was asked for. So a release the worker finds here is
 // one the API asked for, as it was asked.
 
+import { isDeepStrictEqual } from "node:util";
+
 import {
   type AttributeValue,
   ConditionalCheckFailedException,
@@ -29,8 +31,8 @@ import {
  * Where a release is. `failed` will be tried again by the queue. `refused` never will be: nothing
  * about the release would change. `abandoned` was tried as often as the queue tries, and won't be
  * again: the pipeline asks again. `released` and `refused` are final. `abandoned` isn't: anything
- * IAM lets invoke the dead-letter worker could write its event, so a release the queue still holds
- * is claimed and run however it was recorded.
+ * IAM lets invoke the dead-letter worker could write its event, so a release the queue may still
+ * hold is claimed and run however it was recorded.
  */
 export type ReleaseStatus =
   "queued" | "releasing" | "released" | "failed" | "refused" | "abandoned";
@@ -72,7 +74,10 @@ export type ReleaseOutcome =
     };
 
 export interface ReleaseTable {
-  /** Records a new release as `queued`. Throws if the ID is taken. */
+  /**
+   * Records a new release as `queued`. Throws if the ID is taken by another. The SDK sends a write
+   * again when its answer is lost, so finding this very record isn't a failure.
+   */
   create(
     id: string,
     request: ReleaseRequest,
@@ -147,28 +152,37 @@ export function createReleaseTable(
 
   return {
     create: async (id, request, requestedAt) => {
-      await client.send(
-        new PutItemCommand({
-          TableName: tableName,
-          Item: {
-            ...keyOf({ ...request, id }),
-            environment: { S: request.environment },
-            domain: { S: request.domain },
-            version: { S: request.version },
-            sha256: { S: request.sha256 },
-            versionId: { S: request.versionId },
-            ...(request.runId !== undefined && { runId: { S: request.runId } }),
-            ...(request.commit !== undefined && {
-              commit: { S: request.commit },
-            }),
-            status: { S: "queued" },
-            requestedAt: { N: String(requestedAt) },
-            updatedAt: { N: String(requestedAt) },
-            attempts: { N: "0" },
-          },
-          ConditionExpression: "attribute_not_exists(id)",
+      const Item: Record<string, AttributeValue> = {
+        ...keyOf({ ...request, id }),
+        environment: { S: request.environment },
+        domain: { S: request.domain },
+        version: { S: request.version },
+        sha256: { S: request.sha256 },
+        versionId: { S: request.versionId },
+        ...(request.runId !== undefined && { runId: { S: request.runId } }),
+        ...(request.commit !== undefined && {
+          commit: { S: request.commit },
         }),
-      );
+        status: { S: "queued" },
+        requestedAt: { N: String(requestedAt) },
+        updatedAt: { N: String(requestedAt) },
+        attempts: { N: "0" },
+      };
+      try {
+        await client.send(
+          new PutItemCommand({
+            TableName: tableName,
+            Item,
+            ConditionExpression: "attribute_not_exists(id)",
+            ReturnValuesOnConditionCheckFailure: "ALL_OLD",
+          }),
+        );
+      } catch (error) {
+        const recorded =
+          error instanceof ConditionalCheckFailedException &&
+          isDeepStrictEqual(error.Item, Item);
+        if (!recorded) throw error;
+      }
     },
 
     get: async (key) => {

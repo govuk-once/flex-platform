@@ -14,24 +14,44 @@ import type {
   ReleaseTable,
 } from "@repo/shared-common/release-table";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { isRecord } from "@repo/utils/is-record";
 
 import { reasonOf } from "./release.ts";
 import type { ReleaseDetails, ReleaseEventName } from "./telemetry.ts";
 import { logRelease } from "./telemetry.ts";
-import type { SqsBatchResponse, SqsEvent, SqsRecord } from "./types.ts";
+import type { SqsBatchResponse, SqsRecord } from "./types.ts";
+
+// The form of an ID SQS gives a message, a UUID.
+const MESSAGE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// Whether the queue could have written the record: what isn't one has no message to handle.
+function isSqsRecord(record: unknown): record is SqsRecord {
+  return (
+    isRecord(record) &&
+    typeof record["messageId"] === "string" &&
+    typeof record["body"] === "string"
+  );
+}
 
 /**
  * Handles each message in turn. `handle` answers whether the message is done with; one that isn't
- * is given back to the queue.
+ * is given back to the queue. Anything IAM lets invoke the function writes its event, so an event
+ * or a record the queue didn't write is logged as invalid, with nothing from it, and let go.
  */
 export async function eachMessage(
-  event: SqsEvent,
-  handle: (record: SqsRecord) => Promise<boolean>,
+  event: unknown,
+  options: MessageLogOptions,
+  handle: (log: MessageLog, body: string) => Promise<boolean>,
 ): Promise<SqsBatchResponse> {
   const failures: { itemIdentifier: string }[] = [];
-  for (const record of event.Records) {
+  const records: unknown = isRecord(event) ? event["Records"] : undefined;
+  for (const record of Array.isArray(records) ? records : [undefined]) {
+    if (!isSqsRecord(record)) {
+      messageLog(undefined, options).write("ERROR", "release_invalid");
+      continue;
+    }
     // In order, one at a time: a FIFO batch holds a group's messages in the order they were sent.
-    const done = await handle(record); // NOSONAR
+    const done = await handle(messageLog(record, options), record.body); // NOSONAR
     if (!done) failures.push({ itemIdentifier: record.messageId });
   }
   return { batchItemFailures: failures };
@@ -57,19 +77,21 @@ export interface MessageLogOptions {
   readonly now: () => number;
 }
 
-export function messageLog(
-  { messageId, attributes, messageAttributes }: SqsRecord,
+function messageLog(
+  record: SqsRecord | undefined,
   { context, now }: MessageLogOptions,
 ): MessageLog {
   const started = now();
 
-  const sentAt = Number(attributes?.SentTimestamp);
+  const sent = record?.attributes?.SentTimestamp;
+  const sentAt = typeof sent === "string" ? Number(sent) : Number.NaN;
+  const messageId = record?.messageId;
 
   const lambdaFields = {
     traceId:
-      releaseMessageTraceId(messageAttributes) ??
+      releaseMessageTraceId(record?.messageAttributes ?? undefined) ??
       traceIdFor(
-        messageId,
+        messageId ?? context.awsRequestId,
         (Number.isSafeInteger(sentAt) && sentAt > 0 ? sentAt : started) / 1000,
       ),
     ...invocationFields(context),
@@ -77,7 +99,8 @@ export function messageLog(
 
   const write: MessageLog["write"] = (level, event, details = {}) => {
     logRelease(level, event, lambdaFields, {
-      messageId,
+      ...(messageId !== undefined &&
+        MESSAGE_ID.test(messageId) && { messageId }),
       durationMs: now() - started,
       ...details,
     });

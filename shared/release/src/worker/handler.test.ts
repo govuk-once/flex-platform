@@ -21,7 +21,12 @@ import {
 } from "../../test/helpers.ts";
 import { createReleaseHandler } from "./handler.ts";
 import type { ReleaseAws } from "./release.ts";
-import type { SqsEvent, SqsRecord } from "./types.ts";
+import {
+  RELEASE_RETENTION_SECONDS,
+  RELEASE_TIMEOUT_SECONDS,
+  type SqsEvent,
+  type SqsRecord,
+} from "./types.ts";
 
 const MESSAGE_ID = "059f36b4-87a3-44ab-83d2-661975830a7d";
 
@@ -71,12 +76,12 @@ function contextWith(remainingMs: number) {
   };
 }
 
-function handlerWith(aws: ReleaseAws, table: FakeTable) {
+function handlerWith(aws: ReleaseAws, table: FakeTable, now = NOW) {
   const handler = createReleaseHandler({
     config: CONFIG,
     aws,
     table,
-    now: () => NOW,
+    now: () => now,
   });
   return (sqsEvent: SqsEvent) => handler(sqsEvent, contextWith(14 * 60_000));
 }
@@ -575,6 +580,54 @@ describe("createReleaseHandler", () => {
     ]);
   });
 
+  const OLDEST =
+    REQUESTED_AT + (RELEASE_RETENTION_SECONDS + RELEASE_TIMEOUT_SECONDS) * 1000;
+
+  it.each(["queued", "releasing", "failed", "abandoned"] as const)(
+    "refuses for good a release recorded %s that is older than the queue keeps",
+    async (status) => {
+      const logs = captureLogs();
+      const table = new FakeTable(queuedRecord({ status }));
+      const lambda = new FakeLambda();
+      const handler = handlerWith(fakeAws(lambda).aws, table, OLDEST + 1);
+
+      const response = await handler(event(messageFor()));
+      await handler(event(messageFor()));
+
+      expect(response).toEqual({ batchItemFailures: [] });
+      expect(lambda.calls).toEqual([]);
+      expect(table.record).toMatchObject({
+        status: "refused",
+        reason: "expired",
+        attempts: 1,
+      });
+      expect(logs).toEqual(
+        ["release_expired", "release_not_claimed"].map(
+          (name) =>
+            expect.objectContaining({
+              ...TARGET,
+              telemetry: expect.objectContaining({ event: name }) as unknown,
+            }) as unknown,
+        ),
+      );
+    },
+  );
+
+  it("runs a late attempt at a release the queue may still hold", async () => {
+    captureLogs();
+    const table = new FakeTable(
+      queuedRecord({ status: "failed", attempts: 2, reason: "Throttling" }),
+    );
+
+    await handlerWith(
+      fakeAws(new FakeLambda()).aws,
+      table,
+      OLDEST,
+    )(event(messageFor()));
+
+    expect(table.record).toMatchObject({ status: "released", attempts: 3 });
+  });
+
   it.each(["get", "claim", "finish"])(
     "gives the message back when the table fails to %s",
     async (call) => {
@@ -685,6 +738,64 @@ describe("createReleaseHandler", () => {
           details: { messageId: MESSAGE_ID, durationMs: 0 },
         },
       },
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["an event with no records", {}],
+    ["no event at all", null],
+    ["records that aren't a list", { Records: "SYNTHETIC" }],
+    ["a record that isn't one", { Records: [null] }],
+    [
+      "a message ID that isn't text",
+      { Records: [{ messageId: { text: "SYNTHETIC" }, body: messageFor() }] },
+    ],
+    [
+      "a body that isn't text",
+      { Records: [{ messageId: "SYNTHETIC", body: 5 }] },
+    ],
+  ])("lets go of %s, naming nothing from it", async (_, forged) => {
+    const logs = captureLogs();
+
+    const response = await handlerWith(
+      fakeAws(new FakeLambda()).aws,
+      new FakeTable(),
+    )(forged as SqsEvent);
+
+    expect(response).toEqual({ batchItemFailures: [] });
+    expect(logs).toEqual([
+      {
+        level: "ERROR",
+        message: "telemetry",
+        ...LAMBDA_FIELDS,
+        traceId: traceIdFor("lambda-request-1", NOW / 1000),
+        telemetry: { event: "release_invalid", details: { durationMs: 0 } },
+      },
+    ]);
+  });
+
+  it("logs no message ID that isn't of one's form, nor text beside it", async () => {
+    const logs = captureLogs();
+
+    const response = await handlerWith(
+      fakeAws(new FakeLambda()).aws,
+      new FakeTable(),
+    )({
+      Records: [
+        {
+          messageId: "SYNTHETIC",
+          body: "SYNTHETIC",
+          attributes: { SentTimestamp: { valueOf: "SYNTHETIC" } },
+          messageAttributes: null,
+        },
+      ],
+    } as unknown as SqsEvent);
+
+    expect(response).toEqual({ batchItemFailures: [] });
+    expect(logs).toEqual([
+      expect.objectContaining({
+        telemetry: { event: "release_invalid", details: { durationMs: 0 } },
+      }),
     ]);
   });
 });

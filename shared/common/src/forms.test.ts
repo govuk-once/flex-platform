@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isAccountId,
   isBucketName,
   isCommit,
   isGithubId,
@@ -34,6 +35,19 @@ describe("isRegion", () => {
     "refuses %o",
     (region) => {
       expect(isRegion(region)).toBe(false);
+    },
+  );
+});
+
+describe("isAccountId", () => {
+  it("takes 12 digits, a leading zero included", () => {
+    expect(isAccountId("012345678901")).toBe(true);
+  });
+
+  it.each(["", "12345678901", "1234567890123", "12345678901a"])(
+    "refuses %o",
+    (account) => {
+      expect(isAccountId(account)).toBe(false);
     },
   );
 });

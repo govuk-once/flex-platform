@@ -109,6 +109,10 @@ export class CiFunction extends Construct {
       account: "",
       resource: props.codeBucketName,
     });
+    // Bucket names are global, so each grant names the account that owns the bucket too.
+    const ownBucket = {
+      StringEquals: { "aws:ResourceAccount": stack.account },
+    };
     // The stage's test user pool, which every environment that trusts test users names: one, by
     // config's checks, or none.
     const testUserPools = [
@@ -136,6 +140,7 @@ export class CiFunction extends Construct {
         new PolicyStatement({
           actions: ["s3:GetObjectVersionTagging", "s3:PutObject"],
           resources: [bundles],
+          conditions: ownBucket,
         }),
         // To find the version of a bundle to release, by listing the versions of its key. A
         // listing shows an object whatever GuardDuty has tagged it, so a bundle is found as soon
@@ -144,7 +149,10 @@ export class CiFunction extends Construct {
         new PolicyStatement({
           actions: ["s3:ListBucketVersions"],
           resources: [bucket],
-          conditions: { StringLike: { "s3:prefix": bundleKey("*", "*") } },
+          conditions: {
+            ...ownBucket,
+            StringLike: { "s3:prefix": bundleKey("*", "*") },
+          },
         }),
         new PolicyStatement({
           actions: ["sqs:SendMessage"],
@@ -188,6 +196,7 @@ export class CiFunction extends Construct {
         domains: props.domains,
         uploads: {
           bucket: props.codeBucketName,
+          bucketOwner: stack.account,
           region: stack.region,
           table: props.artefactTable.name,
         },

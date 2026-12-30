@@ -33,6 +33,7 @@ import type {
 import { createReleaseTable } from "@repo/shared-common/release-table";
 import { uuidV7 } from "@repo/utils/uuid-v7";
 
+import { awsClient } from "./aws-client.ts";
 import type { CiReleases, CiUploads } from "./types.ts";
 
 /** The version of the object under a key, or `undefined` when there is none. */
@@ -66,12 +67,13 @@ export type FindRelease = (
 // as it is uploaded, and the release worker waits for its scan.
 export function createBundleFinder(
   uploads: CiUploads,
-  s3 = new S3Client({ region: uploads.region }),
+  s3 = new S3Client(awsClient(uploads.region)),
 ): FindBundle {
   return async (key) => {
     const { Versions = [] } = await s3.send(
       new ListObjectVersionsCommand({
         Bucket: uploads.bucket,
+        ExpectedBucketOwner: uploads.bucketOwner,
         Prefix: key,
         // S3 lists keys in order, and a key comes before every longer key it starts. So the
         // first entry is this key's newest version, if the key has one.
@@ -91,12 +93,13 @@ export function createBundleFinder(
 // role read a bundle's tags, never the bundle.
 export function createScanFinder(
   uploads: CiUploads,
-  s3 = new S3Client({ region: uploads.region }),
+  s3 = new S3Client(awsClient(uploads.region)),
 ): FindScan {
   return async (key, versionId) => {
     const { TagSet = [] } = await s3.send(
       new GetObjectTaggingCommand({
         Bucket: uploads.bucket,
+        ExpectedBucketOwner: uploads.bucketOwner,
         Key: key,
         VersionId: versionId,
       }),
@@ -122,8 +125,8 @@ export function createReleaseQueue(options: ReleaseQueueOptions): QueueRelease {
   const random = options.random ?? (() => randomBytes(10));
   const table =
     options.table ??
-    createReleaseTable(new DynamoDBClient({ region }), releases.table);
-  const sqs = options.sqs ?? new SQSClient({ region });
+    createReleaseTable(new DynamoDBClient(awsClient(region)), releases.table);
+  const sqs = options.sqs ?? new SQSClient(awsClient(region));
 
   return async (request, traceId) => {
     // What the worker will read the record back as, so none is recorded that it couldn't read.

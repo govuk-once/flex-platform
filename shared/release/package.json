@@ -20,6 +20,7 @@
     "@aws-sdk/credential-providers": "3.1189.0",
     "@repo/cloudfront-js-utils": "workspace:*",
     "@repo/lambda-function": "workspace:*",
+    "@repo/platform-contract": "workspace:*",
     "@repo/shared-common": "workspace:*",
     "@repo/utils": "workspace:*",
     "esbuild": "0.28.2"

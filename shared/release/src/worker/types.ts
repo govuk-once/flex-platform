@@ -30,10 +30,24 @@ export interface ReleaseTarget {
  */
 export const RELEASE_TIMEOUT_SECONDS = 15 * 60;
 
+/** How long the release queue keeps a message. The worker refuses a release older than that. */
+export const RELEASE_RETENTION_SECONDS = 4 * 24 * 60 * 60;
+
+/**
+ * Why a release is refused when code isn't what its record says: the bundle's object, or what
+ * Lambda loaded.
+ */
+export const CODE_REFUSALS = {
+  bundle: "bundle-hash",
+  loaded: "code-hash",
+} as const;
+
 // Baked into the worker when it is built, once per stage.
 export interface ReleaseConfig {
   /** The bucket every domain's bundles are kept in. */
   readonly bucket: string;
+  /** The account that owns the bucket. Bucket names are global, so S3 checks it on each call. */
+  readonly bucketOwner: string;
   /** The region the bucket, the worker and every domain's function are in. */
   readonly region: string;
   /** The release table, by name, in the same region. */

@@ -1342,10 +1342,44 @@ describe("createCiHandler", () => {
         ...REQUEST_IDS,
         telemetry: {
           event: "ci_failed",
-          details: { ...TIMINGS, frames: expect.any(Array) as unknown },
+          details: {
+            ...TIMINGS,
+            reason: expect.stringMatching(/^[A-Za-z]+$/) as unknown,
+            frames: expect.any(Array) as unknown,
+          },
         },
       },
     ]);
+  });
+
+  it("logs who asked and for what when a request fails, with the error's name and not its text", async () => {
+    const { handle } = handler();
+    releases.set(`development/example/${RELEASE_ID}`, RECORD);
+    scans.set(`${KEY}?versionId=${RECORD.versionId}`, "refused");
+
+    await handle(
+      functionUrlEvent({ method: "GET", path: `${RELEASES}/${RELEASE_ID}` }),
+    );
+
+    expect(logged).toEqual([
+      {
+        level: "ERROR",
+        message: "telemetry",
+        ...REQUEST_IDS,
+        environment: "development",
+        domain: "example",
+        telemetry: {
+          event: "ci_failed",
+          details: {
+            ...TIMINGS,
+            ...CALLER,
+            reason: "TypeError",
+            frames: expect.any(Array) as unknown,
+          },
+        },
+      },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("SYNTHETIC");
   });
 
   // A token in a log is a token anyone who reads the log can use until it expires. A repository's

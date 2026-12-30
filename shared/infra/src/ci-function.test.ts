@@ -153,6 +153,9 @@ describe("CiFunction", () => {
                 Effect: "Allow",
                 Action: ["s3:GetObjectVersionTagging", "s3:PutObject"],
                 Resource: `arn:aws:s3:::${BUCKET}/*/bundle/*.zip`,
+                Condition: {
+                  StringEquals: { "aws:ResourceAccount": ACCOUNT },
+                },
               },
             ]),
           },
@@ -179,7 +182,10 @@ describe("CiFunction", () => {
                 Effect: "Allow",
                 Action: "s3:ListBucketVersions",
                 Resource: `arn:aws:s3:::${BUCKET}`,
-                Condition: { StringLike: { "s3:prefix": "*/bundle/*.zip" } },
+                Condition: {
+                  StringEquals: { "aws:ResourceAccount": ACCOUNT },
+                  StringLike: { "s3:prefix": "*/bundle/*.zip" },
+                },
               },
             ]),
           },
@@ -342,6 +348,7 @@ describe("CiFunction", () => {
     const code = bundle();
 
     expect(code).toContain(`bucket: "${BUCKET}"`);
+    expect(code).toContain(`bucketOwner: "${ACCOUNT}"`);
     expect(code).toContain('region: "eu-west-2"');
     expect(code).toContain("publishes: true");
     expect(code).toContain(`queueUrl: "${QUEUE_URL}"`);

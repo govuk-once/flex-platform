@@ -11,8 +11,12 @@
 // attempt picks up where the last stopped, and an attempt at what is done changes nothing: a
 // release `live` already names is done, the function is created once, a function version with the
 // same code and configuration as the last is the one Lambda already has, and `live` moves only
-// from the function version it was read at. Two attempts at once are safe too: Lambda refuses a change to a
-// function it is still changing, and the one refused is tried again.
+// from the function version it was read at. Two attempts at one release at once are safe too:
+// Lambda refuses a change to a function it is still changing, and the one refused is tried again.
+//
+// The queue never runs two releases of one function at once, but anything IAM lets invoke the worker
+// can. Each then may replace the code the other loaded, so a release that finds other code loads its
+// own once more, and Lambda publishes only the code it is told to.
 //
 // `live` records the release that set it and that release's version. It never moves for a release
 // of an earlier version, or for one asked for before the release on it. The version holds a
@@ -21,16 +25,14 @@
 // pipeline release can put an earlier version on `live`, a release asked for before that can't
 // undo it. So an old release run again, however it was got, can't roll a domain back.
 
+import { LIVE_ALIAS } from "@repo/platform-contract/live-alias";
 import { bundleKey } from "@repo/shared-common";
 import { isScanStatus, SCAN_CLEAN, type ScanStatus } from "@repo/shared-common";
 import { releaseRequestedAt } from "@repo/shared-common";
 import type { ReleaseRequest } from "@repo/shared-common/release-request";
 import { compareBundleVersions } from "@repo/utils/compare-bundle-versions";
 
-import type { ReleaseTarget } from "./types.ts";
-
-/** The alias the domain's API invokes. */
-export const LIVE_ALIAS = "live";
+import { CODE_REFUSALS, type ReleaseTarget } from "./types.ts";
 
 /**
  * What the platform sets for every domain's function. The timeout is API Gateway's: the domain's
@@ -275,7 +277,7 @@ export async function release(
     aws.bundleSha256(bucket, key, request.versionId),
   );
   if (sha256 !== request.sha256) {
-    throw new ReleaseFailure("check-bundle", "bundle-hash", false);
+    throw new ReleaseFailure("check-bundle", CODE_REFUSALS.bundle, false);
   }
 
   // The deploy role refuses a function outside these subnets and this security group, so they are
@@ -298,6 +300,11 @@ export async function release(
     code: { bucket, key, versionId: request.versionId },
   };
 
+  const loadCode = async () => {
+    await lambda.updateCode(definition);
+    await lambda.waitUntilUpdated(definition.name);
+  };
+
   const existing = await at("read-function", () =>
     lambda.getFunction(definition.name),
   );
@@ -316,20 +323,28 @@ export async function release(
       await lambda.updateConfiguration(definition);
       await lambda.waitUntilUpdated(definition.name);
     });
-    await at("update-code", async () => {
-      await lambda.updateCode(definition);
-      await lambda.waitUntilUpdated(definition.name);
-    });
+    await at("update-code", loadCode);
   }
 
   // Lambda's hash of what it loaded, in base64, against the bundle's, in hex. Compared as bytes,
   // never as text.
   const codeSha256 = Buffer.from(request.sha256, "hex").toString("base64");
-  const loaded = await at("check-code", () =>
-    lambda.getFunction(definition.name),
-  );
-  if (loaded?.codeSha256 !== codeSha256) {
-    throw new ReleaseFailure("check-code", "code-hash", false);
+  const holdsBundle = async () => {
+    const loaded = await at("check-code", () =>
+      lambda.getFunction(definition.name),
+    );
+    return loaded?.codeSha256 === codeSha256;
+  };
+  if (!(await holdsBundle())) {
+    // Another release of the function may have replaced the code since. Lambda loading other code
+    // twice over is no overlap, so it is refused.
+    await at("update-code", async () => {
+      await lambda.waitUntilSettled(definition.name);
+      await loadCode();
+    });
+    if (!(await holdsBundle())) {
+      throw new ReleaseFailure("check-code", CODE_REFUSALS.loaded, false);
+    }
   }
 
   const functionVersion = await at("publish-version", async () => {

@@ -11,7 +11,10 @@ declare const RELEASE_CONFIG: ReleaseConfig;
 
 export const handler = createReleaseHandler({
   config: RELEASE_CONFIG,
-  aws: createReleaseAws(releaseClients(RELEASE_CONFIG.region)),
+  aws: createReleaseAws(
+    releaseClients(RELEASE_CONFIG.region),
+    RELEASE_CONFIG.bucketOwner,
+  ),
   table: createReleaseTable(
     new DynamoDBClient({ region: RELEASE_CONFIG.region }),
     RELEASE_CONFIG.table,

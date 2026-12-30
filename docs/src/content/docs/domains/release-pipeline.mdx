@@ -178,6 +178,12 @@ run, and the commit the job runs for. Each route adds more:
 - A plan's line adds the version, the bundle's key, the outcome, and the live version when the
   release table records one.
 
+A request that fails is answered with a 500 and logged as `ci_failed`, at `ERROR`. Its line holds
+the fields above, as far as the function got, with the error's name as its `reason`, and where in
+the code it failed. The reason is AWS's code when AWS answered with an error, and `TimeoutError`
+when a service didn't answer. The function tries each call to S3, DynamoDB, SQS and Cognito twice,
+for 1.5 seconds at most, so it still answers and logs inside its own 10-second timeout.
+
 The function never logs the token, the address it signed an upload for, or a test user's name or
 token. It never logs anything a
 repository's admin can write, such as the repository's name or an environment's.
@@ -248,6 +254,10 @@ and nothing else:
   [what the scan found](/flex-platform/domains/releasing/#how-a-release-went) for a release's
   bundle. A tag is never the bundle.
 
+Bucket names are global. So what the API's role, the release worker's and each deploy role may do in
+the bucket, they may do only while the shared account owns it, by `aws:ResourceAccount`. The API
+and the worker also name that account as the bucket's expected owner in each call they make to S3.
+
 The bucket is `shared-domain-code-<account>`, in the stage's shared account. `DomainCodeBucket` in
 `shared/infra` builds it. Its policy refuses, from anyone:
 
@@ -264,6 +274,7 @@ The bucket is `shared-domain-code-<account>`, in the stage's shared account. `Do
   with no tag yet is refused too;
 - a request on a presigned address signed more than five minutes before. So an address lasts no
   longer than the API says, even if the API signs for longer;
+- anything S3 replicates from another bucket, whether an object, a tag or a delete;
 - any delete of an object or of a version of one;
 - any change to the bucket's lifecycle rules, which could expire objects without a delete.
 
@@ -413,7 +424,7 @@ follows it. The table is retained, with point-in-time recovery, and has deletion
 Only the pipeline API can ask, for a pipeline it has [allowed](#what-the-api-checks). But anything
 that IAM lets invoke the worker can write its event, and a function's own policy holds no deny that
 could refuse it. So a message holds only a release's key: its environment, domain and ID. The
-worker releases what the table records under that key. Three rules hold this together:
+worker releases what the table records under that key. Four rules hold this together:
 
 - **Only the API records a release, and nothing changes what it asked for.** The table's
   [policy](/flex-platform/infrastructure/building-blocks/#a-tables-policy) denies:
@@ -433,12 +444,18 @@ worker releases what the table records under that key. Three rules hold this tog
   `refused`. So a repeated message, however it was sent, runs nothing that is released or refused.
   Any other release may be tried again, even while an attempt runs. Every step reads Lambda before
   it acts, so an attempt at something already done changes nothing. Lambda also refuses a change to
-  a function it is still changing.
+  a function it is still changing. The queue never runs two releases of one function at once. If
+  something else invokes the worker for a second one, and it replaces the code the first loaded,
+  the first [loads its own again](#what-a-release-does).
+- **An old release isn't run.** The queue keeps a message for four days. So the worker refuses, as
+  `expired`, a release its ID says was asked for longer ago than that and 15 minutes more, which
+  allow for the time between making the ID and the worker reading it. The refusal is final. A late
+  attempt that the queue makes is within the limit.
 - **The queue takes messages only from the API, and gives them only to the worker.** Its policy
   denies, to every principal:
   - sending a message, unless the principal is `shared-ci`'s role;
   - taking a message, unless the principal is `shared-release-worker`'s role;
-  - purging the queue;
+  - purging either queue;
   - moving messages out of either queue.
 
   Only the release queue may use the dead-letter queue, and no principal may send to it. SQS moves
@@ -479,8 +496,8 @@ A domain's releases in an environment run one at a time, in the order they were 
 release that fails holds back the ones after it until it succeeds or is given up. For example, if
 `1.2.0` then `1.2.1` are asked for and `1.2.0` fails, the worker runs `1.2.0` until it succeeds or
 is given up, and only then `1.2.1`. So the rules are for a release that comes back once a later one
-is live. One example is a release that was [given up](#the-dead-letter-worker) and then named again
-by an event the queue didn't send.
+is live. One example is a release that was [given up](#the-dead-letter-worker) and then, before it
+is [too old to run](#who-can-ask-for-a-release), named again by an event the queue didn't send.
 
 A superseded release is never tried again. Its version stays in the
 [artefacts table](#the-artefacts-table) and its bundle stays in the bucket. So a rollback, which is
@@ -517,7 +534,9 @@ For each release it claims, the worker:
    changing. The worker updates the function whatever state it settles in. An update reactivates
    a function that was idle long enough to become `Inactive`, and may mend one that `Failed`.
 5. **Checks the code Lambda loaded.** Lambda's hash of the code, in base64, must match the
-   bundle's, in hex, compared as bytes.
+   bundle's, in hex, compared as bytes. If it doesn't, the worker updates the code once more, in case
+   another release of the function replaced it, and checks again. If it still doesn't match, the
+   worker refuses the release.
 6. **Publishes a function version,** if the code still has that hash, and waits until it is active.
    A function version's description names the bundle and the commit it was built from. If the
    function's code and configuration haven't changed since its last function version, Lambda
@@ -550,7 +569,7 @@ runs. A step runs whether or not the worker could record it. The steps, in order
 | `read-network` | Reads the subnets and the security group |
 | `read-function` | Reads whether the function exists |
 | `create-function` | Creates the function, the first time |
-| `update-configuration`, `update-code` | Updates the function, every other time |
+| `update-configuration`, `update-code` | Updates the function, every other time. A release whose code was replaced goes back to `update-code` once |
 | `check-code` | Checks the code Lambda loaded |
 | `publish-version` | Publishes a function version |
 | `move-alias` | Points `live` at it |
@@ -565,6 +584,8 @@ A release sets the function's:
 - `FLEX_ENVIRONMENT`, the environment's name. The code uses it only to build names, such as a
   gateway's function name, and never to choose what it does;
 - tracing, active, so Lambda sends its traces to X-Ray;
+- layers and file systems, to none. A release sends both empty with every configuration, so it
+  removes any that were added by hand, and the function runs only the bundle's code;
 - runtime, `nodejs26.x`, on arm64, with the handler `index.handler`, 1,024 MB of memory and a
   29-second timeout. A domain doesn't choose these. The timeout is how long the domain's API waits
   for the function. On a cold start the API's wait begins before the invocation does, so the domain
@@ -583,7 +604,7 @@ The worker records how each release went in the table:
 |---|---|---|
 | A failure that might go differently next time, such as an AWS error | `failed` | The worker gives the message back to the queue, which delivers it again after 20 minutes. |
 | Three failed attempts | | The queue moves the message to the dead-letter queue, `shared-release-dead-letter.fifo`, where the [dead-letter worker](#the-dead-letter-worker) gives it up. |
-| A release that can never succeed, such as a bundle GuardDuty didn't tag clean, a bundle whose bytes aren't what its key says, or a release `live` is ahead of | `refused` | The worker drops the message. |
+| A release that can never succeed, such as a bundle GuardDuty didn't tag clean, a bundle whose bytes aren't what its key says, a release `live` is ahead of, or one [too old to run](#who-can-ask-for-a-release) | `refused` | The worker drops the message. |
 
 The worker records each outcome before it lets the message go. It records only over the claim it
 made, so it never overwrites what another writer recorded since. `released` is the exception.
@@ -605,7 +626,8 @@ happened, as a fixed code. At its top, it holds:
 
 Its details hold:
 
-- `messageId`, the queue's ID for the message;
+- `messageId`, the queue's ID for the message. It is left out if it isn't of an SQS message ID's
+  form;
 - `durationMs`, how long the attempt took;
 - once the table holds the release: its ID as `releaseId`, the version, the bundle's hash, GitHub's
   ID for the run and the commit.
@@ -616,7 +638,27 @@ A release that stopped adds the step and a reason. The reason is AWS's code for 
 version `live` points at, as `functionVersion`, and whether the release created the function and
 moved `live`. That `functionVersion` is the domain's. The one at the line's top is the worker's own. The worker logs a
 superseded release as `release_superseded`, at `INFO`, because a domain that releases quickly will
-see it. It logs every other refusal as `release_refused`, at `ERROR`.
+see it. It logs a release too old to run as `release_expired`, one for a domain and environment it
+isn't built to release as `release_unknown_target`, and every other refusal as `release_refused`,
+all at `ERROR`.
+
+A message that names no release, or an event that isn't one of the queue's, is logged as
+`release_invalid`, at `ERROR`, with nothing from it, and let go. The dead-letter worker does the
+same.
+
+### When a release isn't what it says
+
+Two alarms watch the release worker's log, built as the ones for
+[an abandoned release](#when-a-release-is-abandoned) are, in the same namespace, with no action
+until the platform has alerting. Neither goes off on a release that only fails, is superseded, or is
+refused for [what its scan found](#when-a-scan-needs-attention):
+
+| Alarm | Goes off on | Means |
+|---|---|---|
+| `shared-release-unrecognised` | `release_invalid`, `release_unknown`, `release_unknown_target` or `release_expired` | The worker was given an event the queue doesn't send, a release the table doesn't hold, one for a domain and environment it isn't built to release, or one older than the queue keeps. The API asks for none of these, so look for who invoked the function or changed the table. A domain taken out of config with a release still queued also gives `release_unknown_target`. |
+| `shared-release-mismatched` | `release_refused` with the reason `bundle-hash` or `code-hash` | With `bundle-hash`, the object in the code bucket isn't the bundle its key names. With `code-hash`, the function's code wasn't the bundle after the release loaded it twice, so Lambda loaded something else, or something keeps changing it. |
+
+### How the worker is built
 
 `buildReleaseWorker` builds the worker when the stage is synthesized. It builds it with each domain
 the worker may release, and everything a release of that domain names. These are every domain with
@@ -637,11 +679,11 @@ is still running may yet release it. Lambda says what is live, so the release wo
 `released` over `abandoned`.
 
 Anything that IAM lets invoke the function can write its event, and nothing in an event shows that
-the queue gave the release up. So `abandoned` can change: the release worker still claims and runs
-a release its queue gives it. If an event the queue didn't send gives a release up, the release is
-still run, and the alarm is all that shows it was given up. A message that the queue really moves
-to the dead-letter queue never returns to the release queue, because no principal may move one
-back.
+the queue gave the release up. So `abandoned` can change: the release worker still claims and runs a
+release its queue gives it, unless it is [too old](#who-can-ask-for-a-release). If an event the
+queue didn't send gives a release up, the release is still run, and the alarm is all that shows it
+was given up. A message that the queue really moves to the dead-letter queue never returns to the
+release queue, because no principal may move one back.
 
 The dead-letter worker records first and lets the message go after. Lambda deletes a message only
 once the function returns without giving it back. So if the function stops between the two, the
@@ -664,6 +706,8 @@ dead-letter queue's can be two minutes, rather than the release worker's 20.
 | Release worker's timeout, for each attempt | 15 minutes, less 30 seconds kept back |
 | Release worker's wait for a bundle's scan | what is left of the attempt, reading the tag every 5 seconds |
 | Release queue's redelivery | after 20 minutes |
+| Release queue's retention | 4 days |
+| Oldest release the worker runs | 4 days and 15 minutes after it was asked for |
 | Attempts before the dead-letter queue | 3 |
 | Dead-letter worker's timeout | 30 seconds |
 | Dead-letter queue's redelivery | every two minutes |
@@ -671,14 +715,16 @@ dead-letter queue's can be two minutes, rather than the release worker's 20.
 
 ### When a release is abandoned
 
-Two alarms watch the dead-letter worker's log. They have no action until the platform has alerting.
-Each counts lines of one event into the namespace `flex/shared/release`, and goes off on any line
-in five minutes:
+Three alarms watch for a release given up. They have no action until the platform has alerting. The
+first two count lines of one event in the dead-letter worker's log into the namespace
+`flex/shared/release`, and go off on any line in five minutes. The third watches the dead-letter
+queue itself, since a worker that isn't running logs nothing:
 
 | Alarm | Goes off on | Means |
 |---|---|---|
 | `shared-release-abandoned` | `release_abandoned` | A release was given up. The table holds the step and reason its last attempt stopped at, and the release worker's log, `/flex/shared/release-worker`, has each attempt under the release's ID. |
 | `shared-release-abandon-failed` | `release_failed` | A release couldn't be recorded as given up, so the table still says it may be tried. Its message is going round the dead-letter queue. |
+| `shared-release-abandon-waiting` | A message in the dead-letter queue for more than ten minutes | The dead-letter worker isn't taking messages, or can't record one. If the second alarm hasn't gone off too, the worker isn't running: look at the function and the queue's event source. |
 
 The pipeline that asked sees `abandoned`. It can ask again once whatever stopped the release is put
 right.

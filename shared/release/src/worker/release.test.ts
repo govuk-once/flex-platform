@@ -726,8 +726,56 @@ describe("release", () => {
       reason: "code-hash",
       retry: false,
     });
+    expect(lambda.calls.filter((call) => call === "updateCode")).toHaveLength(
+      1,
+    );
     expect(lambda.versions).toEqual([]);
     expect(lambda.alias).toBeUndefined();
+  });
+
+  // As another release of the function does, when something other than the queue runs it.
+  it("loads the bundle once more when the code was replaced since, and releases it", async () => {
+    const lambda = new FakeLambda();
+    const { aws } = fakeAws(lambda);
+    const began: string[] = [];
+
+    const released = await release(
+      aws,
+      BUCKET,
+      TARGET,
+      { ...REQUEST, id: RELEASE_ID },
+      TIME_LEFT,
+      {
+        began: (step) => {
+          if (step === "check-code" && !began.includes("check-code")) {
+            lambda.codeSha256 = "b3RoZXIgY29kZQ==";
+          }
+          began.push(step);
+          return Promise.resolve();
+        },
+      },
+    );
+
+    expect(released).toEqual({
+      functionVersion: "1",
+      created: true,
+      moved: true,
+    });
+    expect(began.slice(-6)).toEqual([
+      "create-function",
+      "check-code",
+      "update-code",
+      "check-code",
+      "publish-version",
+      "move-alias",
+    ]);
+    expect(lambda.calls.slice(4, 9)).toEqual([
+      "getFunction",
+      "waitUntilSettled",
+      "updateCode",
+      "waitUntilUpdated",
+      "getFunction",
+    ]);
   });
 
   it("names the step that failed and AWS's code for why, to try again", async () => {
