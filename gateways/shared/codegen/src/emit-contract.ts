@@ -1,4 +1,8 @@
-import type { GatewaySchemas, JSONSchema } from "@repo/gateway-core";
+import {
+  assertGatewayId,
+  type GatewaySchemas,
+  type JSONSchema,
+} from "@repo/gateway-core";
 import { isRecord } from "@repo/utils/is-record";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 
@@ -215,6 +219,7 @@ export async function emitContract(
   clientDir: string,
   options: ContractOptions = {},
 ): Promise<void> {
+  assertGatewayId(gatewayId);
   const claimed = new Map<string, string>([
     ...TYPESCRIPT_NAMES.map((name): [string, string] => [
       name,

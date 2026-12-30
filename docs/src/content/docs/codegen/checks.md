@@ -128,7 +128,9 @@ the driver's derivation, with the network refused, and compares the result with 
 version. It fails if `pnpm schemas` would write a new version. For a gateway whose configuration
 declares its schemas, that means they changed and nobody has run `pnpm schemas` since.
 
-Codegen compares them the way `pnpm schemas` does, using the
+Codegen first holds what was derived to
+[the rules for a version](/flex-platform/gateways/schemas/#a-version-is-data).
+Then it compares them the way `pnpm schemas` does, using the
 [compatibility rules](/flex-platform/gateways/compatibility/). A reworded `description` or a
 change of order writes no version, so it fails nothing here either.
 

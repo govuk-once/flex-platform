@@ -2,12 +2,12 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 
 import { checkDerivation, DerivationDriftError } from "./check-derivation.ts";
 import { SCHEMAS_DIR } from "./layout.ts";
 import { loadConfig } from "./load-config.ts";
-import { loadVersions, versionText } from "./schema-store.ts";
+import { loadVersions, SchemaStoreError, versionText } from "./schema-store.ts";
 
 // A gateway whose driver derives from what the gateway declares, in a file beside it: a case
 // decides what the configuration declares by writing that file.
@@ -127,6 +127,22 @@ describe("checkDerivation", () => {
       "0001 -> 0002: operations.getThing.outcomes.ok.properties.name: was removed",
     ]);
     expect(error.message).toContain("needs a gateway of its own");
+  });
+
+  it("refuses a derivation no version could hold, as pnpm schemas does", async () => {
+    await writeFile(
+      path.join(gatewayDir, "declared.json"),
+      JSON.stringify(COMMITTED).replace(
+        '"properties":{}',
+        '"properties":{"__proto__":{}}',
+      ),
+    );
+
+    const error = await check().catch((caught: unknown) => caught);
+    assert.instanceOf(error, SchemaStoreError);
+    expect(error.problems).toEqual([
+      'operations.getThing.input.properties cannot declare "__proto__"',
+    ]);
   });
 
   it("does not check a driver that has to fetch its upstream's description", async () => {

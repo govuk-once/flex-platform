@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assertGatewayId } from "@repo/gateway-core";
 import esbuild from "esbuild";
 
 import {
@@ -79,6 +80,7 @@ export async function emitEntry(
   gatewayId: string,
   runtimeDir: string,
 ): Promise<void> {
+  assertGatewayId(gatewayId);
   await writeGenerated(
     runtimeDir,
     ENTRY_MODULE,
