@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { assertGatewayId, assertScheduleName } from "@repo/gateway-core";
 import { parseDuration } from "@repo/utils/parse-duration";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 
@@ -47,10 +48,13 @@ export function scheduleManifest(config: AnyGatewayConfig): ScheduleManifest {
 // A schedule's entry point. It imports the schedule's script alone, never the configuration, so
 // the gateway's driver and its operations' handlers stay out of the bundle. What it needs of the
 // configuration, codegen writes in, through JSON.stringify.
-export const scheduleEntryModule = (
+export function scheduleEntryModule(
   gatewayId: string,
   schedule: ManifestSchedule,
-) => `
+): string {
+  assertGatewayId(gatewayId);
+  assertScheduleName(schedule.name);
+  return `
 // Entry point for schedule ${JSON.stringify(schedule.name)} of gateway ${JSON.stringify(gatewayId)}.
 // The platform calls the handler; nothing else is exported.
 import { createScheduleHandler } from "@repo/gateway-runtime/schedule";
@@ -70,6 +74,7 @@ export const handler = createScheduleHandler({
   ].join(",\n  ")},
 });
 `;
+}
 
 // Writes the manifest, then each schedule's entry point and bundle, each in a directory named for
 // it. The manifest is written when there are no schedules too, so a reader can tell a gateway with
