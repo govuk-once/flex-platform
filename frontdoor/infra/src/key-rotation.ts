@@ -39,6 +39,7 @@ import {
   privateKeysTableName,
   publicKeysTableName,
 } from "./names.ts";
+import type { WrappingKey } from "./wrapping-key.ts";
 
 /**
  * Often enough that a failed run is retried soon, and that a new environment's edge has a key
@@ -59,8 +60,8 @@ export interface KeyRotationProps {
   readonly environment: string;
   /** The kind of key, which chooses its policy and names its tables. */
   readonly kind: KeyKind;
-  /** The alias of the KMS key that wraps the kind's private keys, in this account. */
-  readonly keyAlias: string;
+  /** The KMS key that wraps the kind's private keys. */
+  readonly wrappingKey: WrappingKey;
   /**
    * The roles, by ARN, that may read the private keys besides rotation's own, in this account. Each
    * is named exactly: a pattern is refused.
@@ -82,9 +83,9 @@ export interface KeyRotationProps {
  * The function that makes, schedules and removes one kind of key, on a schedule, and the two tables
  * it keeps them in. Only one copy runs at a time.
  *
- * Its role may make key pairs only under the kind's KMS key, found by alias, and bound to the
- * kind's purpose; have KMS encrypt one again under the same key, which proves it decrypts without
- * returning it; and read and change only its two tables.
+ * Its role may make key pairs only under the kind's KMS key, and bound to the kind's purpose; have
+ * KMS encrypt one again under the same key, which proves it decrypts without returning it; and read
+ * and change only its two tables.
  *
  * Each table's policy admits its readers to scan it, by their accounts, held to their roles by
  * condition, and is a `tablePolicy`: anything to a reader but a scan, and anything to rotation but
@@ -113,7 +114,8 @@ export class KeyRotation extends Construct {
       SIGNING_KEY_REGION,
       `Key rotation runs in ${SIGNING_KEY_REGION}, beside the signing key`,
     );
-    const { environment, kind, keyAlias } = props;
+    const { environment, kind, wrappingKey } = props;
+    const { keyArn } = wrappingKey.key;
     const { policy } = KEY_KINDS[kind];
     const { purpose } = policy;
     // As the docs name it, such as "caller token".
@@ -184,25 +186,17 @@ export class KeyRotation extends Construct {
       props.publicKeysStream,
     );
 
-    const kmsKey = stack.formatArn({
-      service: "kms",
-      resource: "key",
-      resourceName: "*",
-    });
-
     const { function: fn } = platformFunction(this, {
       functionName: keyRotationFunctionName(environment, kind),
       roleName: keyRotationRoleName(environment, kind),
       logGroupName: keyRotationLogGroupName(environment, kind),
       policyName: "KeyRotation",
       statements: [
-        // KMS generates the key's ID, so it is found by its alias.
         new PolicyStatement({
           effect: Effect.ALLOW,
           actions: ["kms:GenerateDataKeyPairWithoutPlaintext"],
-          resources: [kmsKey],
+          resources: [keyArn],
           conditions: {
-            "ForAnyValue:StringEquals": { "kms:ResourceAliases": keyAlias },
             StringEquals: { "kms:EncryptionContext:purpose": purpose },
           },
         }),
@@ -211,9 +205,8 @@ export class KeyRotation extends Construct {
         new PolicyStatement({
           effect: Effect.ALLOW,
           actions: ["kms:ReEncryptFrom", "kms:ReEncryptTo"],
-          resources: [kmsKey],
+          resources: [keyArn],
           conditions: {
-            "ForAnyValue:StringEquals": { "kms:ResourceAliases": keyAlias },
             StringEquals: { "kms:EncryptionContext:purpose": purpose },
             Bool: { "kms:ReEncryptOnSameKey": "true" },
           },
@@ -227,16 +220,9 @@ export class KeyRotation extends Construct {
           ],
         }),
       ],
-      acknowledgements: [
-        {
-          id: `AwsSolutions-IAM5[Resource::${kmsKey}]`,
-          reason:
-            "KMS generates the key's ID, so the grant names its alias by condition, which holds it to the one key.",
-        },
-      ],
       code: buildKeyRotationFunction({
         policy,
-        keyAlias,
+        keyAlias: wrappingKey.aliasName,
         privateKeysTable,
         publicKeysTable,
       }),
