@@ -1,12 +1,15 @@
 import { Stack } from "aws-cdk-lib";
-import { Template } from "aws-cdk-lib/assertions";
+import { Match, Template } from "aws-cdk-lib/assertions";
 import { Code, Function, Runtime } from "aws-cdk-lib/aws-lambda";
 import { assert, describe, expect, it } from "vitest";
 
 import { cdkApp } from "./cdk-app.ts";
-import { functionSchedule } from "./function-schedule.ts";
+import {
+  functionSchedule,
+  type FunctionScheduleProps,
+} from "./function-schedule.ts";
 
-function build(): Stack {
+function build(props: Pick<FunctionScheduleProps, "input"> = {}): Stack {
   const stack = new Stack(cdkApp(), "Test", {
     env: { account: "123456789012", region: "eu-west-2" },
   });
@@ -23,6 +26,7 @@ function build(): Stack {
     scheduleExpression: "cron(0 3 * * ? *)",
     function: fn,
     roleName: "example-scheduler-role",
+    ...props,
   });
   return stack;
 }
@@ -118,7 +122,15 @@ describe("functionSchedule", () => {
         Arn: { "Fn::GetAtt": [functionId, "Arn"] },
         RoleArn: { "Fn::GetAtt": [roleId, "Arn"] },
         RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 },
+        Input: Match.absent(),
       },
     });
+  });
+
+  it("gives the function the event it is told to", () => {
+    Template.fromStack(build({ input: {} })).hasResourceProperties(
+      "AWS::Scheduler::Schedule",
+      { Target: { Input: "{}" } },
+    );
   });
 });

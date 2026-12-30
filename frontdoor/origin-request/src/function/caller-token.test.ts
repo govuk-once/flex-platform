@@ -51,6 +51,8 @@ interface FakeAwsOptions {
   /** The table's items, in place of the keys'. */
   readonly items?: () => Record<string, unknown>[];
   readonly lastEvaluatedKey?: Record<string, unknown>;
+  /** The keys KMS fails to decrypt, while they are in the set. */
+  readonly refused?: Set<string>;
 }
 
 // DynamoDB and KMS in the signing region: the table holds the keys, and KMS decrypts one only with
@@ -79,6 +81,13 @@ function fakeAws(keys: readonly TestKey[], options: FakeAwsOptions = {}) {
       const key = keys.find(
         ({ kid }) => Buffer.from(CiphertextBlob ?? []).toString() === kid,
       );
+      if (key !== undefined && options.refused?.has(key.kid) === true) {
+        return Promise.reject(
+          Object.assign(new Error("throttled"), {
+            name: "ThrottlingException",
+          }),
+        );
+      }
       if (
         key === undefined ||
         EncryptionContext?.purpose !== "flex-caller-token" ||
@@ -164,6 +173,35 @@ describe("createSigningKeyLoader", () => {
     expect(aws.decrypts()).toBe(2);
   });
 
+  it("leaves out a key that hasn't started when it can't be decrypted, and tries it again after 30 seconds", async () => {
+    const next = testKey("20261106T121500Z", 1800);
+    const refused = new Set([next.kid]);
+    const aws = fakeAws([KEY, next], { refused });
+    let now = 0;
+    const load = loader(aws, () => now);
+
+    expect((await load()).kid).toBe(KEY.kid);
+    expect(aws.decrypts()).toBe(2);
+    now = SIGNING_KEY_RETRY_MS - 1;
+    await load();
+    expect(aws.decrypts()).toBe(2);
+
+    refused.clear();
+    now = SIGNING_KEY_RETRY_MS;
+    expect((await load()).kid).toBe(KEY.kid);
+    expect(aws.decrypts()).toBe(3);
+    now = 1_800_000;
+    expect((await load()).kid).toBe(next.kid);
+    expect(aws.decrypts()).toBe(3);
+  });
+
+  it("fails the read when a key that has started can't be decrypted", async () => {
+    const aws = fakeAws([KEY, testKey("20261106T121500Z", 1800)], {
+      refused: new Set([KEY.kid]),
+    });
+    await expect(loader(aws, () => 0)()).rejects.toThrow("throttled");
+  });
+
   it("neither decrypts nor signs with a key that has stopped, which the table still holds", async () => {
     const stopped = testKey("20261106T110000Z", 0, 60);
     const aws = fakeAws([stopped, testKey(KEY.kid, 60)]);
@@ -240,6 +278,31 @@ describe("createSigningKeyLoader", () => {
     expect(aws.call.mock.calls.length).toBeGreaterThan(failedCalls);
   });
 
+  it("reports a failed read once, by the error's name, to the first request after it", async () => {
+    const down = { now: false };
+    const aws = fakeAws([KEY], { down });
+    let now = 0;
+    const load = loader(aws, () => now);
+    const reported = vi.fn<(reason: string) => void>();
+    await load(reported);
+    expect(reported).not.toHaveBeenCalled();
+
+    down.now = true;
+    now = SIGNING_KEY_REFRESH_MS;
+    await load(reported);
+    await load(reported);
+    expect(reported.mock.calls).toEqual([["Error"]]);
+  });
+
+  it("reports a key left out, by the error's name", async () => {
+    const aws = fakeAws([KEY, testKey("20261106T121500Z", 1800)], {
+      refused: new Set(["20261106T121500Z"]),
+    });
+    const reported = vi.fn<(reason: string) => void>();
+    await loader(aws, () => 0)(reported);
+    expect(reported.mock.calls).toEqual([["ThrottlingException"]]);
+  });
+
   it("fails with no key at all, and doesn't read again for every request", async () => {
     const aws = fakeAws([], { down: { now: true } });
     const load = loader(aws, () => 0);
@@ -256,6 +319,26 @@ describe("createSigningKeyLoader", () => {
     await expect(loader(aws, () => 0)()).rejects.toThrow(
       "No signing key has started",
     );
+  });
+
+  it("signs with none of its keys once a read finds none that has started, and reads again after 30 seconds", async () => {
+    const keys = [KEY];
+    const aws = fakeAws(keys);
+    let now = 0;
+    const load = loader(aws, () => now);
+    await load();
+
+    keys.pop();
+    now = SIGNING_KEY_REFRESH_MS;
+    await expect(load()).rejects.toThrow("No signing key has started");
+    const calls = aws.call.mock.calls.length;
+
+    keys.push(KEY);
+    now += SIGNING_KEY_RETRY_MS - 1;
+    await expect(load()).rejects.toThrow("No signing key has started");
+    expect(aws.call).toHaveBeenCalledTimes(calls);
+    now += 1;
+    expect((await load()).kid).toBe(KEY.kid);
   });
 
   it("refuses a key that isn't Ed25519", async () => {
@@ -314,7 +397,8 @@ describe("createCallerTokenSigner", () => {
     return JSON.parse(Buffer.from(segment, "base64url").toString());
   }
 
-  const loadKey = () => Promise.resolve({ kid: KEY.kid, key: KEY.privateKey });
+  const loadKey = () =>
+    Promise.resolve({ kid: KEY.kid, key: KEY.privateKey, at: NOW / 1000 });
 
   it("signs the caller's values with EdDSA, for a minute, for the gateways", async () => {
     const derivePushId = vi.fn((pairwiseId: string) =>
@@ -324,7 +408,6 @@ describe("createCallerTokenSigner", () => {
       loadKey,
       derivePushId,
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     const token = await sign({
       pairwiseId: "pairwise-id",
@@ -354,12 +437,49 @@ describe("createCallerTokenSigner", () => {
     ).toBe(true);
   });
 
+  it("issues a token at the moment its key was chosen for, though the reads end after a switch", async () => {
+    const last = testKey(KEY.kid, 0, 60);
+    const next = testKey("20261106T121500Z", 60);
+    const aws = fakeAws([last, next]);
+    let now = 59_000;
+    const sign = createCallerTokenSigner({
+      loadKey: createSigningKeyLoader({
+        dynamodb: aws.dynamodb,
+        kms: aws.kms,
+        tableName: TABLE,
+        now: () => now,
+      }),
+      derivePushId: () => {
+        now = 62_000;
+        return Promise.resolve("push-id");
+      },
+      audience: "flex:sandbox:gateways",
+    });
+    const claims = async () => {
+      const token = await sign({
+        pairwiseId: "pairwise-id",
+        domain: "domain-a",
+        jti: "request-id",
+      });
+      const [header = "", payload = ""] = token.split(".");
+      return [decode(header), decode(payload)];
+    };
+
+    expect(await claims()).toMatchObject([
+      { kid: last.kid },
+      { iat: 59, exp: 119 },
+    ]);
+    expect(await claims()).toMatchObject([
+      { kid: next.kid },
+      { iat: 62, exp: 122 },
+    ]);
+  });
+
   it("signs the mock gateways a test user requested, and adds the claim only when there is one", async () => {
     const sign = createCallerTokenSigner({
       loadKey,
       derivePushId: () => Promise.resolve("push-id"),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     const payload = async (mockGateways: readonly string[]) => {
       const token = await sign({
@@ -382,7 +502,6 @@ describe("createCallerTokenSigner", () => {
       loadKey,
       derivePushId: () => Promise.resolve("push-id"),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     const payload = async (mockAnswers: MockAnswers) => {
       const token = await sign({
@@ -406,7 +525,6 @@ describe("createCallerTokenSigner", () => {
       loadKey,
       derivePushId: () => Promise.reject(new Error("no push ID secret")),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     await expect(
       sign({
@@ -422,7 +540,6 @@ describe("createCallerTokenSigner", () => {
       loadKey: () => Promise.reject(new Error("no signing key")),
       derivePushId: () => Promise.resolve("push-id"),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     await expect(
       sign({

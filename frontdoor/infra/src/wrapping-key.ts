@@ -40,7 +40,7 @@ const ROTATION_DENIED_ACTIONS = [
 /**
  * The KMS key that wraps one kind of key's private keys, such as those the edge signs the caller
  * token with. Key rotation makes each key pair under it, and the kind's readers decrypt the
- * private key with it. Both find it by its alias, since the key's ID is generated.
+ * private key with it. Both call it by its alias, since the key's ID is generated.
  *
  * Its policy says who may use it, whatever a principal's own policy allows: only the roles given
  * decrypt, only rotation's role encrypts, and nothing is encrypted again under another key. Each
@@ -53,6 +53,7 @@ const ROTATION_DENIED_ACTIONS = [
  */
 export class WrappingKey extends Construct {
   public readonly key: Key;
+  public readonly aliasName: string;
 
   constructor(scope: Construct, id: string, props: WrappingKeyProps) {
     super(scope, id);
@@ -69,8 +70,9 @@ export class WrappingKey extends Construct {
       enableKeyRotation: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    this.aliasName = wrappingKeyAliasName(props.environment, props.kind);
     new Alias(this, "Alias", {
-      aliasName: wrappingKeyAliasName(props.environment, props.kind),
+      aliasName: this.aliasName,
       targetKey: this.key,
     });
 

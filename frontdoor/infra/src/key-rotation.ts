@@ -33,11 +33,13 @@ import {
   keyRotationAlarmName,
   keyRotationFunctionName,
   keyRotationLogGroupName,
+  keyRotationMissedAlarmName,
   keyRotationRoleName,
   keyRotationScheduleRoleName,
   privateKeysTableName,
   publicKeysTableName,
 } from "./names.ts";
+import type { WrappingKey } from "./wrapping-key.ts";
 
 /**
  * Often enough that a failed run is retried soon, and that a new environment's edge has a key
@@ -58,8 +60,8 @@ export interface KeyRotationProps {
   readonly environment: string;
   /** The kind of key, which chooses its policy and names its tables. */
   readonly kind: KeyKind;
-  /** The alias of the KMS key that wraps the kind's private keys, in this account. */
-  readonly keyAlias: string;
+  /** The KMS key that wraps the kind's private keys. */
+  readonly wrappingKey: WrappingKey;
   /**
    * The roles, by ARN, that may read the private keys besides rotation's own, in this account. Each
    * is named exactly: a pattern is refused.
@@ -81,9 +83,9 @@ export interface KeyRotationProps {
  * The function that makes, schedules and removes one kind of key, on a schedule, and the two tables
  * it keeps them in. Only one copy runs at a time.
  *
- * Its role may make key pairs only under the kind's KMS key, found by alias, and bound to the
- * kind's purpose; have KMS encrypt one again under the same key, which proves it decrypts without
- * returning it; and read and change only its two tables.
+ * Its role may make key pairs only under the kind's KMS key, and bound to the kind's purpose; have
+ * KMS encrypt one again under the same key, which proves it decrypts without returning it; and read
+ * and change only its two tables.
  *
  * Each table's policy admits its readers to scan it, by their accounts, held to their roles by
  * condition, and is a `tablePolicy`: anything to a reader but a scan, and anything to rotation but
@@ -100,6 +102,8 @@ export class KeyRotation extends Construct {
    * One failed run doesn't set it off: the next run is the retry.
    */
   public readonly failedRuns: Alarm;
+  /** No run in the last three periods. It has no actions either. */
+  public readonly missedRuns: Alarm;
 
   constructor(scope: Construct, id: string, props: KeyRotationProps) {
     super(scope, id);
@@ -110,7 +114,8 @@ export class KeyRotation extends Construct {
       SIGNING_KEY_REGION,
       `Key rotation runs in ${SIGNING_KEY_REGION}, beside the signing key`,
     );
-    const { environment, kind, keyAlias } = props;
+    const { environment, kind, wrappingKey } = props;
+    const { keyArn } = wrappingKey.key;
     const { policy } = KEY_KINDS[kind];
     const { purpose } = policy;
     // As the docs name it, such as "caller token".
@@ -181,25 +186,17 @@ export class KeyRotation extends Construct {
       props.publicKeysStream,
     );
 
-    const kmsKey = stack.formatArn({
-      service: "kms",
-      resource: "key",
-      resourceName: "*",
-    });
-
     const { function: fn } = platformFunction(this, {
       functionName: keyRotationFunctionName(environment, kind),
       roleName: keyRotationRoleName(environment, kind),
       logGroupName: keyRotationLogGroupName(environment, kind),
       policyName: "KeyRotation",
       statements: [
-        // KMS generates the key's ID, so it is found by its alias.
         new PolicyStatement({
           effect: Effect.ALLOW,
           actions: ["kms:GenerateDataKeyPairWithoutPlaintext"],
-          resources: [kmsKey],
+          resources: [keyArn],
           conditions: {
-            "ForAnyValue:StringEquals": { "kms:ResourceAliases": keyAlias },
             StringEquals: { "kms:EncryptionContext:purpose": purpose },
           },
         }),
@@ -208,9 +205,8 @@ export class KeyRotation extends Construct {
         new PolicyStatement({
           effect: Effect.ALLOW,
           actions: ["kms:ReEncryptFrom", "kms:ReEncryptTo"],
-          resources: [kmsKey],
+          resources: [keyArn],
           conditions: {
-            "ForAnyValue:StringEquals": { "kms:ResourceAliases": keyAlias },
             StringEquals: { "kms:EncryptionContext:purpose": purpose },
             Bool: { "kms:ReEncryptOnSameKey": "true" },
           },
@@ -224,16 +220,9 @@ export class KeyRotation extends Construct {
           ],
         }),
       ],
-      acknowledgements: [
-        {
-          id: `AwsSolutions-IAM5[Resource::${kmsKey}]`,
-          reason:
-            "KMS generates the key's ID, so the grant names its alias by condition, which holds it to the one key.",
-        },
-      ],
       code: buildKeyRotationFunction({
         policy,
-        keyAlias,
+        keyAlias: wrappingKey.aliasName,
         privateKeysTable,
         publicKeysTable,
       }),
@@ -243,6 +232,13 @@ export class KeyRotation extends Construct {
     });
     this.function = fn;
 
+    // Scheduler invokes the function with an event, which Lambda would run twice more if it failed.
+    // An event kept waiting by a run under way, which takes a minute at most, still gets its run.
+    fn.configureAsyncInvoke({
+      retryAttempts: 0,
+      maxEventAge: Duration.minutes(5),
+    });
+
     functionSchedule(this, {
       scheduleId: "Scheduler",
       scheduleName: keyRotationFunctionName(environment, kind),
@@ -251,6 +247,8 @@ export class KeyRotation extends Construct {
       scheduleExpression: `rate(${KEY_ROTATION_SCHEDULE.toMinutes()} minutes)`,
       function: this.function,
       roleName: keyRotationScheduleRoleName(environment, kind),
+      // The function refuses an event with a field it doesn't know, as Scheduler's own has.
+      input: {},
     });
 
     this.failedRuns = new Alarm(this, "FailedRuns", {
@@ -265,8 +263,24 @@ export class KeyRotation extends Construct {
       // Two of three, since a run close to a period's edge can fall either side of it.
       evaluationPeriods: 3,
       datapointsToAlarm: 2,
-      // Lambda publishes nothing for a period with no run.
+      // Lambda publishes nothing for a period with no run, which the other alarm watches.
       treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+
+    // What the first can't see: a schedule that is disabled, one Scheduler can't invoke, and an
+    // invocation Lambda throttles, none of which counts as a failed run.
+    this.missedRuns = new Alarm(this, "MissedRuns", {
+      alarmName: keyRotationMissedAlarmName(environment, kind),
+      alarmDescription: `The ${title} key rotation in ${environment} hasn't run in the last three ${KEY_ROTATION_SCHEDULE.toMinutes()}-minute periods. See the ${title} page of the platform's docs, "When a run fails".`,
+      metric: this.function.metricInvocations({
+        statistic: "Sum",
+        period: KEY_ROTATION_SCHEDULE,
+      }),
+      threshold: 1,
+      comparisonOperator: ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 3,
+      // Lambda publishes nothing for a period with no run.
+      treatMissingData: TreatMissingData.BREACHING,
     });
   }
 }

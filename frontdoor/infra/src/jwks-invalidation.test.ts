@@ -5,7 +5,7 @@ import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { assert, describe, expect, it } from "vitest";
 
-import { stackIn } from "../test/helpers.ts";
+import { stackIn, wrappingKeyIn } from "../test/helpers.ts";
 import { JwksInvalidation } from "./jwks-invalidation.ts";
 import { KeyRotation } from "./key-rotation.ts";
 
@@ -18,7 +18,7 @@ function build({ nag = false, stream = true } = {}) {
   const rotation = new KeyRotation(stack, "KeyRotation", {
     environment: "sandbox",
     kind: "sealing",
-    keyAlias: "alias/frontdoor-sandbox-sealing",
+    wrappingKey: wrappingKeyIn(stack, "sealing"),
     privateKeyReaderRoleArns: [],
     publicKeyReaderRoleArns: [],
     publicKeysStream: stream,

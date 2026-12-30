@@ -260,10 +260,11 @@ answers with a [503](#when-it-has-no-key-to-give).
 ### When a run fails
 
 The alarm `frontdoor-<environment>-sealing-key-rotation-failed` goes off when runs fail in two of
-the last three 15-minute periods. The function's log group,
-`/flex/frontdoor/<environment>/sealing-key-rotation`, says why. Its events are the ones
-[the key rotation page lists](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), with what
-to do for each.
+the last three 15-minute periods, and `frontdoor-<environment>-sealing-key-rotation-missed` when
+there is no run in three. The function's log group,
+`/flex/frontdoor/<environment>/sealing-key-rotation`, says why a run failed. Its events are the
+ones [the key rotation page lists](/flex-platform/frontdoor/key-rotation/#when-a-run-fails), with
+what to do for each.
 
 ### After revoking a key
 

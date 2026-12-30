@@ -9,7 +9,6 @@ import {
   keyRotationRoleName,
   publicKeysTableName,
   WrappingKey,
-  wrappingKeyAliasName,
 } from "@repo/frontdoor-infra";
 import { SIGNING_KEY_REGION } from "@repo/frontdoor-shared";
 import { CrossRegionParameters, roleArnOf } from "@repo/infra-constructs";
@@ -64,7 +63,7 @@ export class FrontdoorSealingKeysStack extends Stack {
     // The edge's role, which reads the private keys and decrypts them to unseal.
     const edgeRoleArn = roleArn(edgeRoleName(environment.name));
 
-    new WrappingKey(this, "SealingKey", {
+    const wrappingKey = new WrappingKey(this, "SealingKey", {
       environment: environment.name,
       kind: SEALING_KIND,
       decryptRoleArns: [edgeRoleArn],
@@ -75,7 +74,7 @@ export class FrontdoorSealingKeysStack extends Stack {
     const rotation = new KeyRotation(this, "KeyRotation", {
       environment: environment.name,
       kind: SEALING_KIND,
-      keyAlias: wrappingKeyAliasName(environment.name, SEALING_KIND),
+      wrappingKey,
       privateKeyReaderRoleArns: [edgeRoleArn],
       publicKeyReaderRoleArns: [roleArn(jwksRoleName(environment.name))],
       publicKeysStream: true,

@@ -188,7 +188,6 @@ function issuerVerifier<Reason extends string>(
   const keys = new SimpleJwksCache({
     fetcher: backingOff(withFetchTiming(fetcher), KEYS_BACKOFF_MS, parseKeys),
   });
-  const keysAreFresh = keptFresh((uri) => keys.getJwks(uri), KEYS_MAX_AGE_MS);
   const reject = (reason: Reason): never => {
     throw new ClaimRejected(reason);
   };
@@ -204,6 +203,11 @@ function issuerVerifier<Reason extends string>(
     },
     { jwksCache: keys },
   );
+  // The verifier also holds each key it has parsed, by key ID. `cacheJwks` drops those, so a key
+  // the issuer replaced under the same ID stops verifying as well.
+  const keysAreFresh = keptFresh(async (uri) => {
+    verifier.cacheJwks(await keys.getJwks(uri));
+  }, KEYS_MAX_AGE_MS);
   return async (token) => {
     await keysAreFresh(trusted.keysUri);
     return verifier.verify(token);

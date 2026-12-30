@@ -8,7 +8,7 @@ import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { assert, describe, expect, it } from "vitest";
 
-import { stackIn } from "../test/helpers.ts";
+import { stackIn, wrappingKeyIn } from "../test/helpers.ts";
 import { KEY_KINDS } from "./key-kinds.ts";
 import { KeyRotation, type KeyRotationProps } from "./key-rotation.ts";
 
@@ -22,19 +22,28 @@ const GATEWAY_ROLES = [
   "arn:aws:iam::100000000004:role/gateway-sandbox-*",
 ];
 
-const PROPS: KeyRotationProps = {
+type Props = Omit<KeyRotationProps, "wrappingKey">;
+
+const PROPS: Props = {
   environment: "sandbox",
   kind: "caller-token",
-  keyAlias: "alias/frontdoor-sandbox-caller-token",
   privateKeyReaderRoleArns: [EDGE_ROLE],
   publicKeyReaderRoleArns: GATEWAY_ROLES,
 };
 
 function build(region = "eu-west-2", nag = false, props = PROPS) {
   const stack = stackIn(region, nag);
-  new KeyRotation(stack, "KeyRotation", props);
+  new KeyRotation(stack, "KeyRotation", {
+    ...props,
+    wrappingKey: wrappingKeyIn(stack, props.kind),
+  });
   return { stack };
 }
+
+// The kind's KMS key, as the role's policy names it.
+const WRAPPING_KEY_ARN = {
+  "Fn::GetAtt": [Match.stringLikeRegexp("^WrappingKey"), "Arn"],
+};
 
 const root = (account: string) => `arn:aws:iam::${account}:root`;
 
@@ -119,7 +128,14 @@ describe("KeyRotation", () => {
           ],
         },
         RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 },
+        Input: "{}",
       },
+    });
+    template.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+      FunctionName: { Ref: Match.stringLikeRegexp("^KeyRotationFunction") },
+      Qualifier: "$LATEST",
+      MaximumRetryAttempts: 0,
+      MaximumEventAgeInSeconds: 300,
     });
     template.resourceCountIs("AWS::Events::Rule", 0);
     template.resourceCountIs("AWS::Lambda::Permission", 0);
@@ -156,6 +172,33 @@ describe("KeyRotation", () => {
     );
   });
 
+  it("alarms on three periods with no run, with no action", () => {
+    Template.fromStack(build().stack).hasResourceProperties(
+      "AWS::CloudWatch::Alarm",
+      {
+        AlarmName: "frontdoor-sandbox-caller-token-key-rotation-missed",
+        AlarmDescription: Match.stringLikeRegexp(
+          "^The caller token key rotation in sandbox hasn't run .* See the caller token page ",
+        ),
+        Namespace: "AWS/Lambda",
+        MetricName: "Invocations",
+        Dimensions: [
+          {
+            Name: "FunctionName",
+            Value: { Ref: Match.stringLikeRegexp("^KeyRotationFunction") },
+          },
+        ],
+        Statistic: "Sum",
+        Period: 900,
+        Threshold: 1,
+        ComparisonOperator: "LessThanThreshold",
+        EvaluationPeriods: 3,
+        TreatMissingData: "breaching",
+        AlarmActions: Match.absent(),
+      },
+    );
+  });
+
   it("builds the function with its kind's policy, KMS key and tables, and no other kind's", () => {
     const { stack } = build();
     const template = Template.fromStack(stack);
@@ -184,7 +227,7 @@ describe("KeyRotation", () => {
     expect(code).not.toContain("flex-sealing");
   });
 
-  it("makes key pairs only under the signing key, by alias, for the caller token's purpose", () => {
+  it("makes key pairs only under the signing key, by its ARN, for the caller token's purpose", () => {
     Template.fromStack(build().stack).hasResourceProperties("AWS::IAM::Role", {
       RoleName: "frontdoor-sandbox-caller-token-key-rotation",
       Policies: [
@@ -194,12 +237,8 @@ describe("KeyRotation", () => {
               {
                 Effect: "Allow",
                 Action: "kms:GenerateDataKeyPairWithoutPlaintext",
-                Resource: `arn:aws:kms:eu-west-2:${ACCOUNT}:key/*`,
+                Resource: WRAPPING_KEY_ARN,
                 Condition: {
-                  "ForAnyValue:StringEquals": {
-                    "kms:ResourceAliases":
-                      "alias/frontdoor-sandbox-caller-token",
-                  },
                   StringEquals: {
                     "kms:EncryptionContext:purpose": "flex-caller-token",
                   },
@@ -224,12 +263,8 @@ describe("KeyRotation", () => {
               {
                 Effect: "Allow",
                 Action: ["kms:ReEncryptFrom", "kms:ReEncryptTo"],
-                Resource: `arn:aws:kms:eu-west-2:${ACCOUNT}:key/*`,
+                Resource: WRAPPING_KEY_ARN,
                 Condition: {
-                  "ForAnyValue:StringEquals": {
-                    "kms:ResourceAliases":
-                      "alias/frontdoor-sandbox-caller-token",
-                  },
                   StringEquals: {
                     "kms:EncryptionContext:purpose": "flex-caller-token",
                   },
@@ -364,7 +399,6 @@ describe("KeyRotation", () => {
     const { stack } = build("eu-west-2", false, {
       environment: "sandbox",
       kind: "sealing",
-      keyAlias: "alias/frontdoor-sandbox-sealing",
       privateKeyReaderRoleArns: [],
       publicKeyReaderRoleArns: [
         `arn:aws:iam::${ACCOUNT}:role/frontdoor-sandbox-jwks`,
@@ -406,10 +440,8 @@ describe("KeyRotation", () => {
             Statement: Match.arrayWith([
               Match.objectLike({
                 Action: "kms:GenerateDataKeyPairWithoutPlaintext",
+                Resource: WRAPPING_KEY_ARN,
                 Condition: {
-                  "ForAnyValue:StringEquals": {
-                    "kms:ResourceAliases": "alias/frontdoor-sandbox-sealing",
-                  },
                   StringEquals: {
                     "kms:EncryptionContext:purpose": "flex-sealing",
                   },
@@ -417,6 +449,7 @@ describe("KeyRotation", () => {
               }),
               Match.objectLike({
                 Action: ["kms:ReEncryptFrom", "kms:ReEncryptTo"],
+                Resource: WRAPPING_KEY_ARN,
                 Condition: Match.objectLike({
                   StringEquals: {
                     "kms:EncryptionContext:purpose": "flex-sealing",

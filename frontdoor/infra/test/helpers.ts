@@ -5,8 +5,13 @@ import { AwsSolutionsChecks } from "cdk-nag";
 import { assert } from "vitest";
 
 import { Edge } from "../src/edge.ts";
-import { viewerRequestFunctionName } from "../src/names.ts";
+import type { KeyKind } from "../src/key-kinds.ts";
+import {
+  keyRotationRoleName,
+  viewerRequestFunctionName,
+} from "../src/names.ts";
 import { OriginRequestFunction } from "../src/origin-request-function.ts";
+import { WrappingKey } from "../src/wrapping-key.ts";
 
 export const ISSUERS = [
   {
@@ -35,6 +40,16 @@ export function stackIn(region: string, nag = false): Stack {
   if (nag) Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
   return new Stack(app, "Test", {
     env: { account: "123456789012", region },
+  });
+}
+
+/** The KMS key key rotation makes a kind's keys under. */
+export function wrappingKeyIn(stack: Stack, kind: KeyKind): WrappingKey {
+  return new WrappingKey(stack, "WrappingKey", {
+    environment: "sandbox",
+    kind,
+    decryptRoleArns: [],
+    rotationRoleArn: `arn:aws:iam::${stack.account}:role/${keyRotationRoleName("sandbox", kind)}`,
   });
 }
 

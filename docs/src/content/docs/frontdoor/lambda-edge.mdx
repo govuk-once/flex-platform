@@ -77,9 +77,9 @@ while:
 | A token names a key ID it hasn't seen | Fetches them again, in case the issuer rotated its keys, then not again for 10 seconds |
 | A fetch fails, or returns something that isn't a set of keys | Doesn't try again for 5 seconds. A request that needs the keys meanwhile gets its 500 at once |
 
-So after 10 minutes, a key the issuer has removed verifies nothing. If the keys can't be fetched
-then, the request gets a 500. The 5-second wait means every request doesn't ask an issuer that
-can't be reached.
+So after 10 minutes, a key the issuer has removed or replaced verifies nothing. If the keys can't
+be fetched then, the request gets a 500. The 5-second wait means every request doesn't ask an
+issuer that can't be reached.
 
 ## Checking the request
 
@@ -133,6 +133,10 @@ Lambda@Edge writes one log line for every request, in the platform's
 - Its details hold `durationMs`, the function's time on the request, and `keysFetchMs`, when the
   request [fetched the issuer's keys](/flex-platform/reference/telemetry/#timing). A refusal adds a
   fixed reason code.
+- When a read of the caller token's signing keys fails, or leaves out a key that hasn't started,
+  and the edge signs with the keys it holds, the next request's line holds
+  `signingKeysReadFailed`: the error's name, never its message. Each failed read is on one line.
+  See [signing](/flex-platform/frontdoor/caller-token/#signing).
 - `origin_request_forwarded` names the domain at its top, as the config names it, and says whether
   the request carries an [unsealed value](/flex-platform/frontdoor/sealing-keys/#logs). No line
   holds the caller's path.

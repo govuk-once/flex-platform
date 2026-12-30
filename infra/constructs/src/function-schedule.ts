@@ -20,6 +20,8 @@ export interface FunctionScheduleProps {
   /** The function the schedule invokes, and the only one its role may. */
   readonly function: IFunction;
   readonly roleName: string;
+  /** The event the function is given. By default, one of Scheduler's own. */
+  readonly input?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -72,6 +74,7 @@ export function functionSchedule(
     target: {
       arn: props.function.functionArn,
       roleArn: role.roleArn,
+      ...(props.input && { input: JSON.stringify(props.input) }),
       // No retry: neither kind of schedule the platform has wants a failed run invoked again, and
       // each says why where it is built. 60 seconds is the shortest event age Scheduler takes.
       retryPolicy: { maximumRetryAttempts: 0, maximumEventAgeInSeconds: 60 },

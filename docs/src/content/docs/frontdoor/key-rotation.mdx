@@ -12,12 +12,13 @@ next run retries a run that fails.
 
 | What | When |
 |---|---|
-| A run | Every 15 minutes, with no retry |
+| A run | Every 15 minutes. Neither Scheduler nor Lambda retries it |
 | The next key starts | Seven days after the current key started |
 | The least notice of a key | An hour ahead |
 | A replaced key leaves both tables | Five minutes after it is replaced |
 | A revoked key's ID is kept | A day |
 | The failure alarm goes off | When runs fail in two of the last three 15-minute periods |
+| The missed run alarm goes off | When there is no run in the last three 15-minute periods |
 
 The function's code is the same for any kind of key. What is particular to the caller token's
 keys is its key policy, the `caller-token` entry of `KEY_KINDS` in `frontdoor/infra`: an Ed25519
@@ -89,7 +90,9 @@ request with a 500. Nothing else starts a run, so the schedule is the one place 
 ## Revoking a key
 
 To remove a key at once, invoke the function with `{ "revoke": "<kid>" }`. The function revokes
-the key, then does a run like any other.
+the key, then does a run like any other. Nothing retries a revocation that fails, so wait for the
+function's answer. The function refuses an event with any other field, such as a misspelt `revoke`,
+and changes nothing. The schedule sends an empty event, `{}`, which asks only for a run.
 
 The revocation needs nothing but the tables. It reads them, then writes one transaction that:
 
@@ -131,8 +134,14 @@ Once the revocation has written the tables:
 
 The alarm `frontdoor-<environment>-caller-token-key-rotation-failed` goes off when runs fail in two
 of the last three 15-minute periods. One failed run doesn't set it off, since the next run is the
-retry. The function's log group, `/flex/frontdoor/<environment>/caller-token-key-rotation`, says
-why. Its lines are in the platform's [telemetry layout](/flex-platform/reference/telemetry/), each
+retry.
+
+The alarm `frontdoor-<environment>-caller-token-key-rotation-missed` goes off when nothing runs in
+three 15-minute periods. A run that never starts isn't a failed run. Check that the schedule is
+enabled, and that its role may still invoke the function.
+
+The function's log group, `/flex/frontdoor/<environment>/caller-token-key-rotation`, says why a run
+failed. Its lines are in the platform's [telemetry layout](/flex-platform/reference/telemetry/), each
 with a `traceId` for the run, the invocation's `lambdaRequestId` and the function's
 `functionVersion` at its top. See
 [following a job](/flex-platform/reference/telemetry/#following-a-job).
@@ -168,8 +177,8 @@ After a [revocation](#revoking-a-key), the log says how far it got:
 
 The function's role, `frontdoor-<environment>-caller-token-key-rotation`, may:
 
-- make key pairs only under the signing key, found by its alias, since KMS generates the key's ID,
-  and only with the caller token's encryption context purpose;
+- make key pairs only under the signing key, named by its ARN, and only with the caller token's
+  encryption context purpose;
 - have KMS encrypt a private key again, only under that same key and with that purpose, which is
   how a run [checks](#checking-the-keys) one. It can't decrypt one. The
   [signing key's policy](/flex-platform/frontdoor/caller-token/#the-signing-keys-policy) denies it that, and every other way to encrypt

@@ -137,6 +137,14 @@ export function keyRotationAlarmName(
   return `frontdoor-${environment}-${kind}-key-rotation-failed`;
 }
 
+/** The alarm on a kind of key's rotation not running. */
+export function keyRotationMissedAlarmName(
+  environment: string,
+  kind: string,
+): string {
+  return `frontdoor-${environment}-${kind}-key-rotation-missed`;
+}
+
 /** A kind of key's rotation log group. */
 export function keyRotationLogGroupName(
   environment: string,
