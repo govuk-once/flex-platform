@@ -17,11 +17,12 @@ The package is split by when its code runs.
 | Directory | Holds | Runs |
 |---|---|---|
 | `src/config/` | The driver and authentication definitions, `defineHandler`, and the build-time check of an operation against its schemas. | When codegen loads a configuration. Nothing in it reaches the network or a secret. |
-| `src/runtime/` | The executor and everything under it. | When the gateway starts, through the definition's `createExecutor`, which imports it on first call. |
+| `src/runtime/` | The executor and everything under it, and `sigV4`'s signing. | When the gateway starts, through the definition's `createExecutor`, which imports it on first call. `sigV4`'s `create` imports its signing the same way. |
 | `src/derive/` | Schema derivation from the OpenAPI document, using `@scalar/openapi-parser`. | In `gateway-schemas`, and in codegen with the network refused, through `deriveSchemasModule`. Never bundled. |
 | `src/*.ts` | Code both sides use: the client and handler types, the upstream template parser, header rules and path parameter encoding. | Either. |
 
-A lint rule stops `config/` and the shared modules from importing `runtime/` statically. It also
+A lint rule stops `config/` and the shared modules from importing `runtime/`, the AWS SDK or the
+runtime package's main entry statically, so codegen loads none of them with a configuration. It also
 stops anything except tests from importing `derive/`.
 
 ## Input convention
@@ -103,7 +104,7 @@ without the schemas when it is created, so a gateway that skipped codegen still 
 | A `{param}` has no `parameters` entry with `in: "path"`, or an entry names a parameter the template lacks | Yes | Yes |
 | Two fields supply the same path parameter, query parameter or header. Header names are compared without regard to case | Yes | Yes |
 | `payload` is mapped as a parameter | Yes | Yes |
-| A mapping names a header that is not a valid name, one the driver sets (`content-type`, `content-length`, `host`, `transfer-encoding`, `connection`), or one the authentication owns | Yes | Yes |
+| A mapping names a header that is not a valid name, one the driver sets (`content-type`, `content-length`, `host`, `transfer-encoding`, `connection`), one `fetch` never sends as given (`expect`, `keep-alive`, `upgrade`, `sec-fetch-mode`), or one the authentication owns | Yes | Yes |
 | The input schema does not describe an object, or its `$ref` resolves to no shared definition, or back to one it is reached from | Yes | |
 | A mapped field is not a field of the input schema | Yes | |
 | An input field is neither mapped nor `payload`, so nothing would carry it upstream | Yes | |
@@ -122,7 +123,8 @@ What else the executor checks as it starts is in
 
 The target comes from `FLEX_UPSTREAM_TARGET`, or from the secret field that the driver's `target`
 names, which is used instead when both are set. Either way, it must be an absolute https base URL
-with no query, fragment or credentials. A path prefix is kept. The driver accepts an http target
-only for a loopback host. So a local stub, or a sidecar that terminates TLS, still works, but a
-remote address cannot be configured without TLS. The same rule applies to every request an
-authentication part makes.
+with no query, fragment or credentials. A path prefix is kept.
+
+`FLEX_UPSTREAM_TARGET` may also be an http URL with a loopback host, which is how a local stub, or
+a sidecar that terminates TLS, is reached. An address from the secret, and any absolute URL an
+authentication part sends to, must use https whatever its host.

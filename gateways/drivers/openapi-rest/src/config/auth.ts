@@ -12,7 +12,7 @@ import {
 // endpoint's 401 means is the flow's decision.
 export interface OpenApiRestAuthCall {
   readonly method: HttpMethod;
-  // An absolute http or https URL, or a path beginning with "/" resolved against the upstream
+  // An absolute https URL, or a path beginning with "/" resolved against the upstream
   // target. An address is deployment configuration, so it usually comes from the secret.
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -84,8 +84,11 @@ export interface OpenApiRestAuth {
   // every one not marked optional, as a non-empty string a header can carry as written.
   readonly fields: readonly SecretField[];
   // Builds the mutable state for one executor. Never performs a retrieval or an exchange
-  // itself; those happen when a request's `headers` runs, inside its attempt.
-  create(deps: OpenApiRestAuthDeps): OpenApiRestAuthInstance;
+  // itself; those happen when a request's `headers` runs, inside its attempt. It may be
+  // asynchronous, to import what it runs on only when a gateway starts.
+  create(
+    deps: OpenApiRestAuthDeps,
+  ): OpenApiRestAuthInstance | Promise<OpenApiRestAuthInstance>;
 }
 
 // Types a part written for one gateway.

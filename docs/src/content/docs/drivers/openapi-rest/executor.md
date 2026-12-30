@@ -12,7 +12,7 @@ Deployment values, the target and the secret, arrive as executor options.
 |---|---|
 | `spec` | Where the OpenAPI document is: an https URL, ideally pinned to a release or commit, or a path within the gateway's directory. `gateway-schemas` reads it. Codegen reads it only if it is a path, to check [what the driver derives](/flex-platform/codegen/checks/#what-the-driver-derives). Codegen never fetches a URL. Nothing reads it at runtime. |
 | `auth` | Required. How requests are authenticated, as a list of parts (`[]` for none), and the secret fields each part reads. See [Authentication](/flex-platform/drivers/openapi-rest/authentication/). |
-| `target` | A secret field that holds the upstream's address, such as `fromSecret("apiUrl")`, for an upstream whose secret includes it. If both are set, it is used instead of `FLEX_UPSTREAM_TARGET`. Either follows [the same rules](/flex-platform/drivers/openapi-rest/overview/#the-upstream-must-use-https). If neither is set, the executor refuses to start. The driver reads it when the executor is created. |
+| `target` | A secret field that holds the upstream's address, such as `fromSecret("apiUrl")`, for an upstream whose secret includes it. If both are set, it is used instead of `FLEX_UPSTREAM_TARGET`. Each has [its rules](/flex-platform/drivers/openapi-rest/overview/#the-upstream-must-use-https). If neither is set, the executor refuses to start. The driver reads it when the executor is created. |
 | `headers` | Static headers sent on every request, such as an API version. |
 | `metadata` | What the gateway reports beside a result, read from response headers. See [Response metadata](/flex-platform/drivers/openapi-rest/metadata/). |
 | `maxResponseBytes` | The largest response body to buffer. Defaults to 1 MiB. |
@@ -54,9 +54,9 @@ still fail during a request. Creation runs in three steps.
 2. **The secret is retrieved and validated.** Creation fails if the secret is missing, unreadable
    or not a JSON object, or if a field the configuration names breaks
    [the rules for secret fields](/flex-platform/drivers/openapi-rest/authentication/#secret-fields).
-   An optional field that is absent is logged by name. The driver reads a `target` field's address
-   here, and holds it to the same rules as `FLEX_UPSTREAM_TARGET`. If that field is optional and
-   absent, and `FLEX_UPSTREAM_TARGET` is not set, creation fails here.
+   An optional field that is absent is logged by name. The driver reads and checks a `target`
+   field's address here. If that field is optional and absent, and `FLEX_UPSTREAM_TARGET` is not
+   set, creation fails here.
 3. **Authentication state is built** on the secret, one instance per part. Each part's `create`
    must return an instance with a `headers` function.
 

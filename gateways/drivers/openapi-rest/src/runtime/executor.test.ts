@@ -182,7 +182,7 @@ describe("createExecutor", () => {
     const secret = fakeSecret({});
     await expect(
       createExecutor(gateway, { target: "nope", secret: secret.provider }),
-    ).rejects.toThrow(/absolute http or https URL/);
+    ).rejects.toThrow(/absolute https URL/);
     expect(secret.reads()).toBe(0);
   });
 
@@ -626,23 +626,21 @@ describe("where the upstream is", () => {
     );
   });
 
-  it("refuses an address from the secret as FLEX_UPSTREAM_TARGET's is refused, never quoting it", async () => {
-    const err = await rejection(
-      createExecutor(gatewayWith([], { target: API_URL }), {
-        secret: fakeSecret({ apiUrl: "http://SYNTHETIC.test" }).provider,
-      }),
-    );
-    expect(err.message).toBe(
-      'Secret field "apiUrl" must use https; http is accepted only for a loopback host',
-    );
-
-    const scheme = await rejection(
-      createExecutor(gatewayWith([], { target: API_URL }), {
-        secret: fakeSecret({ apiUrl: "ftp://SYNTHETIC.test" }).provider,
-      }),
-    );
-    expect(scheme.message).toBe('Secret field "apiUrl" must use http or https');
-  });
+  it.each([
+    "http://SYNTHETIC.test",
+    "ftp://SYNTHETIC.test",
+    "http://localhost:3000",
+  ])(
+    "refuses an address from the secret that is not https, never quoting it: %s",
+    async (apiUrl) => {
+      const err = await rejection(
+        createExecutor(gatewayWith([], { target: API_URL }), {
+          secret: fakeSecret({ apiUrl }).provider,
+        }),
+      );
+      expect(err.message).toBe('Secret field "apiUrl" must use https');
+    },
+  );
 
   it("refuses a target that is not a secret field", async () => {
     await expect(

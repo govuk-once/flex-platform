@@ -11,7 +11,7 @@ signature can cover a key. The driver comes with two parts:
 | Part | Reads | Sends |
 |---|---|---|
 | `apiKey({ header, key })` | `key` | The key in the named header. |
-| `sigV4({ service, region, role })` | `role.arn`, `role.externalId`, and `region` where it names a field | An AWS Signature Version 4 over the request, in `Authorization`, `X-Amz-Date` and `X-Amz-Security-Token`. It also owns `X-Amz-Content-Sha256`, but does not set it. |
+| `sigV4({ service, region, role })` | `role.arn`, `role.externalId`, and `region` where it names a field | An AWS Signature Version 4 over the request, in `Authorization`, `X-Amz-Date` and `X-Amz-Security-Token`. It also owns `X-Amz-Content-Sha256` and `Date`, but sets neither. |
 
 This authenticates the gateway _to its upstream_. Authentication of the gateway's own callers is
 not implemented.
@@ -118,11 +118,11 @@ regional STS endpoint are valid in every region, and the gateway's
 
 The signature covers the method, the address, the headers set before it and a hash of the body.
 The signer leaves out `authorization`, which carries the signature. It also leaves out the headers
-a transport or a proxy may add or change: `cache-control`, `connection`, `expect`, `from`,
-`keep-alive`, `max-forwards`, `pragma`, `referer`, `te`, `trailer`, `transfer-encoding`,
-`upgrade`, `user-agent`, `x-amzn-trace-id`, and any `proxy-` or `sec-` header. These are sent
-unsigned. So if a mapping sets one, the upstream cannot tell whether its value was changed on the
-way.
+a transport or a proxy may add or change. Of those, a mapping can set `cache-control`, `from`,
+`max-forwards`, `pragma`, `referer`, `te`, `trailer`, `user-agent`, `x-amzn-trace-id`, and any
+`proxy-` or `sec-` header but `sec-fetch-mode`. These are sent unsigned. So if a mapping sets one,
+the upstream cannot tell whether its value was changed on the way. The driver refuses the rest:
+see [What is checked, and when](/flex-platform/drivers/openapi-rest/overview/#what-is-checked-and-when).
 
 The hash of the body is part of the signature and is not sent as a header. If a request already
 carries a hash, the signer uses it instead of hashing the body. So a mapping that sent
@@ -130,9 +130,14 @@ carries a hash, the signer uses it instead of hashing the body. So a mapping tha
 `X-Amz-Content-Sha256`: nothing else can supply one. If one reaches the signer anyway, it is
 removed first.
 
-The driver refuses a query parameter named `__proto__`, and does not sign it. The signer reads a
-query through an ordinary object, where `__proto__` is the object's prototype and not a key. The
-request would then carry a parameter the signature did not cover.
+`sigV4` also owns `Date`, which the signer leaves out because it signs `X-Amz-Date` in its place.
+
+`sigV4` refuses a request with a query parameter whose name the signature can't cover:
+
+- `__proto__`. The signer reads a query through an ordinary object, where `__proto__` is the
+  object's prototype and not a key.
+- Any name that starts `x-amz-`, in any case. These are Signature Version 4's own. The signer leaves
+  `X-Amz-Signature` out, and the others sign a request in its query, which `sigV4` doesn't do.
 
 ## Custom parts
 
@@ -140,7 +145,8 @@ A custom flow is one more part, written with `defineAuth`. A part is data. It de
 
 - the headers it owns;
 - the fields it reads;
-- a `create` function that builds its state for each executor.
+- a `create` function that builds its state for each executor. It may be asynchronous, to import
+  what it needs only when the gateway starts.
 
 Nothing in a part reads a secret or exchanges a token when the configuration is imported. This lets
 codegen load a configuration without an environment or AWS access. No two parts may own the same
@@ -197,7 +203,7 @@ token endpoint should see only one exchange, keep one pending promise for it.
 | `create` receives | |
 |---|---|
 | `secret` | `get()` returns the named fields of the current secret, already checked, as a map keyed by `fromSecret` field. |
-| `transport` | `request(call, signal)` sends one request to an absolute URL or a path on the target, with a JSON or form body. It applies the response limit and returns the raw status, headers and body. Statuses are not mapped. The same https-only rule as the target applies. This is the only way a part reaches the network. |
+| `transport` | `request(call, signal)` sends one request to an absolute URL or a path on the target, with a JSON or form body. It applies the response limit and returns the raw status, headers and body. Statuses are not mapped. An absolute URL must use https, whatever its host. This is the only way a part reaches the network. |
 
 | The instance returns | |
 |---|---|

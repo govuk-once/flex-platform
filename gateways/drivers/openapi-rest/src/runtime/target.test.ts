@@ -26,8 +26,8 @@ describe("parseUpstreamTarget", () => {
   });
 
   it.each([
-    ["not a url", /absolute http or https URL/],
-    ["/relative", /absolute http or https URL/],
+    ["not a url", /absolute https URL/],
+    ["/relative", /absolute https URL/],
     ["ftp://api.test", /must use http or https/],
     ["https://api.test/?x=1", /query string or fragment/],
     ["https://api.test/#top", /query string or fragment/],
@@ -41,5 +41,17 @@ describe("parseUpstreamTarget", () => {
     ["http://127.0.0.1.evil.test", /http is accepted only for a loopback host/],
   ])("rejects %j", (value, message) => {
     expect(() => parseUpstreamTarget(value)).toThrow(message);
+  });
+
+  it.each([
+    "http://localhost:3000",
+    "http://127.0.0.1:1",
+    "http://[::1]:8080",
+    "http://api.test",
+    "ftp://api.test",
+  ])("takes only https from anywhere but the environment: %j", (value) => {
+    expect(() => parseUpstreamTarget(value, 'Secret field "apiUrl"')).toThrow(
+      /^Secret field "apiUrl" must use https$/,
+    );
   });
 });

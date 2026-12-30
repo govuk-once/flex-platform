@@ -1,4 +1,4 @@
-import { GatewayError } from "@repo/gateway-runtime";
+import { GatewayError } from "@repo/gateway-runtime/errors";
 
 // Characters that delimit URL structure. An upstream that percent-decodes before it normalises
 // or routes would reinterpret them, so a path parameter can never contain one: "../../admin"
