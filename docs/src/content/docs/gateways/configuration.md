@@ -37,6 +37,7 @@ export default defineGateway({
     createUser: {
       description: "Create User Record",
       upstream: "POST /v1/user",
+      secure: { "payload.appId": "pairwiseId" },
     },
     getIdentityExchange: {
       description: "Look up a linked identity record for a different service",
@@ -46,6 +47,7 @@ export default defineGateway({
         requestingService: { in: "header", name: "requesting-service" },
         requestingServiceUserId: { in: "header", name: "requesting-service-user-id" },
       },
+      secure: { requestingService: "service", requestingServiceUserId: "pairwiseId" },
     },
     // …and each of UDP's other operations.
   },
@@ -69,7 +71,7 @@ silently ignores it.
 | Driver-specific fields | Defined by the driver type, such as `upstream` and `parameters` above. |
 | `description` | Optional description. The call contract writes it above the operation's types. |
 | `log` | Optional allowlists of input and output fields. |
-| `secure` | Optional mappings from input paths to envelope secure-value keys. |
+| `secure` | The input fields the gateway sets from the caller token: each field's path, and the claim it is set to. An operation that acts for a user [binds the fields that name them](#secure-bindings). |
 | `handler` | Optional custom handler, made with the driver's `defineHandler` and typed against the driver. The runtime and CLI ignore it. The driver's executor calls it. |
 
 A configuration never names an ARN, an address or a secret value. Importing a configuration never

@@ -95,7 +95,12 @@ export default defineGateway({
     getRecord: {
       description: "Read a record by its id",
       upstream: "GET /v1/records/{id}",
-      parameters: { recordId: { in: "path", name: "id" } },
+      parameters: {
+        recordId: { in: "path", name: "id" },
+        userId: { in: "header", name: "x-user-id" },
+      },
+      // Set from the caller token, so a domain never sends it.
+      secure: { userId: "pairwiseId" },
       log: { input: ["recordId"], output: ["status"] },
     },
   },
@@ -106,6 +111,11 @@ Choose `id` carefully. It is the gateway's identity. If the contract has to brea
 gateway needs a new one. See [Configuring a gateway](/flex-platform/gateways/configuration/) for
 every field, and [the openapi-rest overview](/flex-platform/drivers/openapi-rest/overview/) for
 `upstream` and `parameters`.
+
+Decide for each operation which input fields name the user it acts for, and bind each to a claim of
+the caller token with `secure`. Here the upstream takes the user's ID in a header, so `userId` is
+bound. If an operation has no such field, or one that no claim vouches for, say so in a comment
+beside it. See [Secure bindings](/flex-platform/gateways/configuration/#secure-bindings).
 
 ## 3. Derive the schemas
 
