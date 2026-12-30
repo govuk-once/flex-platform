@@ -132,22 +132,38 @@ function checkSchema(value: unknown, where: string, problems: string[]): void {
   }
 }
 
-// The keywords the comparison cannot see into, found only where a schema is: a property may have
-// the same name.
+// The keywords that refer to a schema. A dynamic one never names a definition, so it is refused.
+const REFERENCES: ReadonlySet<string> = new Set([
+  "$ref",
+  "$dynamicRef",
+  "$recursiveRef",
+]);
+
+// The keywords the comparison cannot see into, and references to anything but a definition, which
+// it cannot follow though Ajv can. Found only where a schema is: a property may have the same name.
 function checkKeywords(
   schema: unknown,
   where: string,
+  defs: Readonly<Record<string, unknown>>,
   problems: string[],
 ): void {
   if (!isRecord(schema)) return;
   for (const [key, held] of Object.entries(schema)) {
+    if (
+      REFERENCES.has(key) &&
+      !(key === "$ref" && typeof held === "string" && Object.hasOwn(defs, held))
+    ) {
+      problems.push(
+        `${where} has a "${key}" of ${JSON.stringify(held)}, which names no shared definition in "defs"`,
+      );
+    }
     if (UNREAD_KEYWORDS.has(key)) {
       problems.push(
         `${where} uses "${key}", which JSON Schema 2020-12 replaced with "dependentSchemas" and "dependentRequired"`,
       );
     }
     for (const inner of subschemasIn(key, held)) {
-      checkKeywords(inner, `${where}.${key}`, problems);
+      checkKeywords(inner, `${where}.${key}`, defs, problems);
     }
   }
 }
@@ -157,6 +173,7 @@ function checkKeywords(
 function checkSchemaEntry(
   schema: unknown,
   where: string,
+  defs: Readonly<Record<string, unknown>>,
   problems: string[],
 ): void {
   if (!isRecord(schema)) {
@@ -164,7 +181,7 @@ function checkSchemaEntry(
     return;
   }
   checkSchema(schema, where, problems);
-  checkKeywords(schema, where, problems);
+  checkKeywords(schema, where, defs, problems);
 }
 
 // A map of schemas by name: the names, and each schema under one. Every map a version holds is
@@ -174,6 +191,7 @@ function checkSchemaMap(
   label: string,
   where: string,
   what: string,
+  defs: Readonly<Record<string, unknown>>,
   problems: string[],
 ): void {
   if (!isRecord(value)) {
@@ -182,7 +200,7 @@ function checkSchemaMap(
   }
   checkNames(Object.keys(value), what, problems);
   for (const [name, schema] of Object.entries(value)) {
-    checkSchemaEntry(schema, `${where}.${name}`, problems);
+    checkSchemaEntry(schema, `${where}.${name}`, defs, problems);
   }
 }
 
@@ -250,6 +268,7 @@ function shapeProblems(value: unknown): readonly string[] {
 
   const problems: string[] = [];
   checkOnly(value, ["defs", "meta", "operations"], "the version", problems);
+  const defs = isRecord(value.defs) ? value.defs : {};
 
   if (Object.hasOwn(value, "defs")) {
     checkSchemaMap(
@@ -257,12 +276,20 @@ function shapeProblems(value: unknown): readonly string[] {
       `"defs"`,
       "defs",
       "a shared definition",
+      defs,
       problems,
     );
   }
 
   if (Object.hasOwn(value, "meta")) {
-    checkSchemaMap(value.meta, `"meta"`, "meta", "reported metadata", problems);
+    checkSchemaMap(
+      value.meta,
+      `"meta"`,
+      "meta",
+      "reported metadata",
+      defs,
+      problems,
+    );
   }
 
   if (!isRecord(value.operations)) {
@@ -278,12 +305,13 @@ function shapeProblems(value: unknown): readonly string[] {
       continue;
     }
     checkOnly(operation, ["input", "outcomes"], where, problems);
-    checkSchemaEntry(operation.input, `${where}.input`, problems);
+    checkSchemaEntry(operation.input, `${where}.input`, defs, problems);
     checkSchemaMap(
       operation.outcomes,
       `${where}.outcomes`,
       `${where}.outcomes`,
       "an outcome",
+      defs,
       problems,
     );
   }
