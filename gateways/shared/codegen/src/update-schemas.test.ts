@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GatewayCheckError } from "./check-gateway.ts";
 import { SchemaCompatibilityError } from "./compare-schemas.ts";
 import { SCHEMAS_DIR } from "./layout.ts";
-import { SchemaStoreError } from "./schema-store.ts";
+import { SchemaStoreError, versionText } from "./schema-store.ts";
 import { main } from "./schemas-cli.ts";
 import { formatReport, updateSchemas } from "./update-schemas.ts";
 
@@ -236,11 +236,11 @@ describe("updateSchemas", () => {
     await mkdir(path.join(gatewayDir, SCHEMAS_DIR));
     await writeFile(
       path.join(gatewayDir, SCHEMAS_DIR, "0001.json"),
-      JSON.stringify(FIRST),
+      versionText(FIRST),
     );
     await writeFile(
       path.join(gatewayDir, SCHEMAS_DIR, "0002.json"),
-      JSON.stringify(thing({ id: { type: "string" } })),
+      versionText(thing({ id: { type: "string" } })),
     );
     await upstreamSays(thing({ id: { type: "string" }, extra: {} }));
 
@@ -255,7 +255,7 @@ describe("updateSchemas", () => {
     await mkdir(path.join(gatewayDir, SCHEMAS_DIR));
     await writeFile(
       path.join(gatewayDir, SCHEMAS_DIR, "0001.json"),
-      JSON.stringify(FIRST),
+      versionText(FIRST),
     );
 
     await expect(updateSchemas(gatewayDir)).rejects.toThrow(
@@ -411,7 +411,7 @@ describe("gateway-schemas", () => {
     await mkdir(path.join(gatewayDir, SCHEMAS_DIR));
     await writeFile(
       path.join(gatewayDir, SCHEMAS_DIR, "0001.json"),
-      JSON.stringify({
+      versionText({
         operations: {
           getThing: {
             input: {

@@ -19,6 +19,7 @@ import {
   SchemaStoreError,
   schemaVersions,
   versionAfter,
+  versionText,
   writeVersion as writeNextVersion,
 } from "./schema-store.ts";
 
@@ -44,10 +45,11 @@ afterEach(async () => {
 
 const inStore = (name: string) => path.join(gatewayDir, SCHEMAS_DIR, name);
 
+// Content given as text is JSON an object literal cannot hold, such as a `__proto__` key.
 async function writeVersion(version: string, content: unknown): Promise<void> {
   await writeFile(
     inStore(`${version}.json`),
-    typeof content === "string" ? content : JSON.stringify(content),
+    versionText(typeof content === "string" ? JSON.parse(content) : content),
   );
 }
 
@@ -167,7 +169,7 @@ describe("readSchemas", () => {
   });
 
   it("refuses a version that is not JSON, naming the file", async () => {
-    await writeVersion("0001", "export default {};");
+    await writeFile(inStore("0001.json"), "export default {};");
 
     const error: unknown = await readSchemas(gatewayDir, "0001").catch(
       (reason: unknown) => reason,
@@ -456,6 +458,41 @@ describe("readSchemas, on a reference", () => {
         properties: { $ref: { const: { $ref: "op_other_input" } } },
       }),
     );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
+describe("readSchemas, on text gateway-schemas would not write", () => {
+  const text = versionText({
+    operations: {
+      op: {
+        input: { type: "object", additionalProperties: false },
+        outcomes: { ok: { type: "null" } },
+      },
+    },
+  });
+  const closed = `"additionalProperties": false`;
+
+  it.each([
+    ["a key given twice", text.replace(closed, `${closed}, ${closed}`)],
+    [
+      "a name written as an escape",
+      text.replace("input", String.raw`\u0069nput`),
+    ],
+    ["other spacing", text.replace(": ", ":")],
+    ["no line break at the end", text.trimEnd()],
+    ["a number written another way", text.replace("false", "1.0")],
+  ])("refuses %s", async (_what, written) => {
+    await writeFile(inStore("0001.json"), written);
+
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      "is not as gateway-schemas writes it: a version is never written or formatted by hand",
+    ]);
+  });
+
+  it("accepts a checkout's line endings", async () => {
+    await writeFile(inStore("0001.json"), text.replaceAll("\n", "\r\n"));
 
     await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
   });

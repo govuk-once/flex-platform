@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkDerivation, DerivationDriftError } from "./check-derivation.ts";
 import { SCHEMAS_DIR } from "./layout.ts";
 import { loadConfig } from "./load-config.ts";
-import { loadVersions } from "./schema-store.ts";
+import { loadVersions, versionText } from "./schema-store.ts";
 
 // A gateway whose driver derives from what the gateway declares, in a file beside it: a case
 // decides what the configuration declares by writing that file.
@@ -56,7 +56,7 @@ beforeEach(async () => {
   await mkdir(path.join(gatewayDir, SCHEMAS_DIR));
   await writeFile(
     path.join(gatewayDir, SCHEMAS_DIR, "0001.json"),
-    JSON.stringify(COMMITTED),
+    versionText(COMMITTED),
   );
 });
 
