@@ -184,9 +184,10 @@ upstream's role only by assuming it, and its role may assume only the roles it l
 
 The endpoint's private DNS answers for every name API Gateway gives an API in eu-west-2,
 `<api>.execute-api.eu-west-2.amazonaws.com`. It does so whoever owns the API, and whether the API
-is private or not. The endpoint reaches only private APIs. So nothing in the network, in either
-tier, can call a public API at a name of that form. Call an upstream with a public API at its
-custom domain name.
+is private or not. The endpoint reaches only private APIs. So in either tier, a workload that looks
+up a name of that form can't call a public API at it. Call an upstream with a public API at its
+custom domain name. Private DNS decides only what a name resolves to. What a tier may connect to
+is decided by its [route out](#tiers) and its security group.
 
 Config is checked when any stage is built. A gateway that lists a private API must:
 
