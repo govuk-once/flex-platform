@@ -8,6 +8,7 @@ import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
 
 import { scheduleProblems } from "./check-schedules.ts";
+import { hiddenInProse } from "./hidden-text.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
 
 // Everything that must hold before anything is emitted. A configuration and its schemas are
@@ -129,6 +130,34 @@ function metaProblems(schemas: GatewaySchemas): string[] {
   });
 }
 
+// The configuration's own text, held to what a version's descriptions are. An operation's is
+// written into the call contract, and a schedule's into its infrastructure.
+function descriptionProblems(config: AnyGatewayConfig): string[] {
+  const described: [string, unknown][] = [
+    ["the configuration", config.description],
+    ...Object.entries(config.operations).map(
+      ([name, { description }]): [string, unknown] => [
+        `operation "${name}"`,
+        description,
+      ],
+    ),
+    ...Object.entries(config.schedules ?? {}).map(
+      ([name, { description }]): [string, unknown] => [
+        `schedule "${name}"`,
+        description,
+      ],
+    ),
+  ];
+  return described.flatMap(([what, text]) => {
+    const hidden = typeof text === "string" ? hiddenInProse(text) : undefined;
+    return hidden === undefined
+      ? []
+      : [
+          `${what} has a description that holds a character that does not display (${hidden})`,
+        ];
+  });
+}
+
 const CLAIMS: ReadonlySet<string> = new Set(SECURE_CLAIMS);
 
 // The schema at a path of required properties, each a field the schema declares by name. Anything
@@ -195,6 +224,7 @@ function neutralProblems(
   return [
     ...identityProblems(config),
     ...operationProblems(config, schemas),
+    ...descriptionProblems(config),
     ...metaProblems(schemas),
     ...bindingProblems(config, schemas),
     ...scheduleProblems(config),

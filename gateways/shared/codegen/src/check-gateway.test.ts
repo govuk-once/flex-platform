@@ -247,6 +247,38 @@ describe("checkGateway", () => {
     ]);
   });
 
+  it("refuses a character that does not display in any of the configuration's descriptions", () => {
+    const config = (description: string) =>
+      ({
+        ...gateway({ ping: { description } }),
+        description,
+        schedules: {
+          tidy: {
+            description,
+            schedule: "cron(0 3 * * ? *)",
+            run: () => Promise.resolve(),
+          },
+        },
+      }) as unknown as AnyGatewayConfig;
+    const problems = (description: string) =>
+      problemsOf(() =>
+        checkGateway(config(description), schemas({ ping: opSchemas })),
+      );
+    const why =
+      "has a description that holds a character that does not display (U+202E)";
+
+    expect(problems("Reads\u202E a record")).toEqual(
+      expect.arrayContaining([
+        `the configuration ${why}`,
+        `operation "ping" ${why}`,
+        `schedule "tidy" ${why}`,
+      ]),
+    );
+    expect(problems("Reads\u00A0a\nrecord").join("\n")).not.toContain(
+      "does not display",
+    );
+  });
+
   it("puts the gateway id and every problem in the message", () => {
     expect(() => checkGateway(gateway({}), schemas({}))).toThrow(
       /Gateway "test" configuration and schemas do not agree:\n {2}- the configuration declares no operations/,

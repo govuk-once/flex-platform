@@ -85,10 +85,14 @@ Codegen refuses:
   - read a required property with that name from the prototype
   - write the schema back out as an object literal, whose shape the key would change
 - **A character that does not display**, anywhere in a version, in a name or a value. This means
-  control characters, and the format characters that reorder or hide the text around them. A
-  person reviews each version, and codegen writes its text into generated code. One of these
-  characters could make a version show a reviewer one thing and hold another. Codegen reads the
-  parsed value, so it also finds a character written as a `\u` escape.
+  control characters, the format characters that reorder or hide the text around them, the
+  characters Unicode has a renderer leave out, such as a variation selector or a Hangul filler, the
+  blank braille pattern, and any space but the ordinary one. A person reviews each version, and
+  codegen writes its text into generated code. One of these characters could make a version show a
+  reviewer one thing and hold another. Codegen reads the parsed value, so it also finds a character
+  written as a `\u` escape. Tabs and line breaks are allowed. A `description`, `title` or `$comment`
+  may also hold any space, and the selectors that show a symbol as text or as an emoji, because
+  people type them in prose and nothing is checked against it.
 - **The keyword `dependencies`**, which JSON Schema 2020-12 replaced with `dependentSchemas` and
   `dependentRequired`. Ajv still applies it, but the
   [comparison](/flex-platform/gateways/compatibility/) can't see the schemas inside it.

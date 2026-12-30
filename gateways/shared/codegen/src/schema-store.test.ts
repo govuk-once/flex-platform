@@ -515,6 +515,10 @@ describe("readSchemas, on text that does not display", () => {
     ["a byte order mark", "\uFEFF", "U+FEFF"],
     ["a control character", "\u0007", "U+0007"],
     ["a line separator", "\u2028", "U+2028"],
+    ["a Hangul filler", "\u3164", "U+3164"],
+    ["a blank braille pattern", "\u2800", "U+2800"],
+    ["the combining grapheme joiner", "\u034F", "U+034F"],
+    ["a supplementary variation selector", "\u{E0100}", "U+E0100"],
   ])(
     "refuses %s wherever a version holds one",
     async (_what, hidden, named) => {
@@ -544,6 +548,26 @@ describe("readSchemas, on text that does not display", () => {
       "operations.op.input.properties has a field whose name holds a character that does not display (U+200B)",
     ]);
   });
+
+  // Prose is typed with these. In a value or a name, each would read as one it isn't equal to.
+  it.each([
+    ["a no-break space", "\u00A0", "U+00A0"],
+    ["an ideographic space", "\u3000", "U+3000"],
+    ["an emoji's variation selector", "\uFE0F", "U+FE0F"],
+  ])(
+    "accepts %s in a description, and nowhere else",
+    async (_what, hidden, named) => {
+      await writeVersion(
+        "0001",
+        describedAs(`safe${hidden}text`, `no${hidden}te`),
+      );
+
+      expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+        `operations.op.input.properties has a field whose name holds a character that does not display (${named})`,
+        `operations.op.outcomes.ok.enum.0 holds a character that does not display (${named})`,
+      ]);
+    },
+  );
 
   it("accepts what a description is laid out with, and text in any script", async () => {
     const schemas = describedAs(
