@@ -5,7 +5,6 @@ import { validateHeaders } from "../headers.ts";
 import { buildUrl } from "./client.ts";
 import { requestFailure } from "./failure.ts";
 import { checkCall, sendRequest, serialiseJson } from "./http.ts";
-import { isCleartextAllowed } from "./target.ts";
 
 export interface AuthTransportDeps {
   readonly fetch: typeof fetch;
@@ -30,27 +29,21 @@ function resolveUrl(target: URL, url: string): URL {
   } catch {
     throw new GatewayError(
       "INTERNAL",
-      `Authentication request URL must be an absolute http or https URL or a path`,
+      `Authentication request URL must be an absolute https URL or a path`,
     );
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  // A token exchange carries the credentials that obtain the credential, and its address usually
+  // comes from the secret, so loopback is no exception here.
+  if (parsed.protocol !== "https:") {
     throw new GatewayError(
       "INTERNAL",
-      "Authentication request URL must use http or https",
+      "Authentication request URL must use https",
     );
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new GatewayError(
       "INTERNAL",
       "Authentication request URL must not embed credentials",
-    );
-  }
-  // A token exchange carries the credentials that obtain the credential, so it takes the same
-  // rule as the upstream target.
-  if (!isCleartextAllowed(parsed)) {
-    throw new GatewayError(
-      "INTERNAL",
-      "Authentication request URL must use https; http is accepted only for a loopback host",
     );
   }
   return parsed;

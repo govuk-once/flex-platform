@@ -203,7 +203,7 @@ token endpoint should see only one exchange, keep one pending promise for it.
 | `create` receives | |
 |---|---|
 | `secret` | `get()` returns the named fields of the current secret, already checked, as a map keyed by `fromSecret` field. |
-| `transport` | `request(call, signal)` sends one request to an absolute URL or a path on the target, with a JSON or form body. It applies the response limit and returns the raw status, headers and body. Statuses are not mapped. The same https-only rule as the target applies. This is the only way a part reaches the network. |
+| `transport` | `request(call, signal)` sends one request to an absolute URL or a path on the target, with a JSON or form body. It applies the response limit and returns the raw status, headers and body. Statuses are not mapped. An absolute URL must use https, whatever its host. This is the only way a part reaches the network. |
 
 | The instance returns | |
 |---|---|
