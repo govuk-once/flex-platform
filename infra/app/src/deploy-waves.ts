@@ -6,7 +6,7 @@ import type { StackInventory } from "./inventory.ts";
 
 /**
  * The waves `.github/workflows/_deploy.yml` has a job for. A stage whose stacks need more fails
- * its plan, before anything deploys, and a test holds every committed stage to it.
+ * its plan, before anything deploys. Tests hold the workflow and every committed stage to it.
  */
 export const DEPLOY_WAVES = 4;
 
