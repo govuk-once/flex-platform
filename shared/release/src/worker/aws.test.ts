@@ -17,7 +17,13 @@ import {
 import { type Answer, answering } from "@repo/shared-common/testing";
 import { assert, describe, expect, it, vi } from "vitest";
 
-import { BUCKET, CODE_SHA256, NETWORK, TARGET } from "../../test/helpers.ts";
+import {
+  BUCKET,
+  BUCKET_OWNER,
+  CODE_SHA256,
+  NETWORK,
+  TARGET,
+} from "../../test/helpers.ts";
 import { createReleaseAws } from "./aws.ts";
 import {
   FUNCTION_SETTINGS,
@@ -65,13 +71,16 @@ function setUp(answers: { s3?: Answer; lambda?: Answer; ssm?: Answer }) {
     ssm: answering(ssm, answers.ssm ?? nothing),
   };
   const roles: string[] = [];
-  const aws = createReleaseAws({
-    s3,
-    deployAs: (roleArn) => {
-      roles.push(roleArn);
-      return { lambda, ssm };
+  const aws = createReleaseAws(
+    {
+      s3,
+      deployAs: (roleArn) => {
+        roles.push(roleArn);
+        return { lambda, ssm };
+      },
     },
-  });
+    BUCKET_OWNER,
+  );
   return { aws, sent, roles };
 }
 
@@ -97,7 +106,12 @@ describe("scanTag", () => {
     expect(sent.s3).toEqual([
       {
         command: "GetObjectTaggingCommand",
-        input: { Bucket: BUCKET, Key: KEY, VersionId: VERSION_ID },
+        input: {
+          Bucket: BUCKET,
+          ExpectedBucketOwner: BUCKET_OWNER,
+          Key: KEY,
+          VersionId: VERSION_ID,
+        },
       },
     ]);
   });
@@ -185,7 +199,12 @@ describe("bundleSha256", () => {
     expect(sent.s3).toEqual([
       {
         command: "GetObjectCommand",
-        input: { Bucket: BUCKET, Key: KEY, VersionId: VERSION_ID },
+        input: {
+          Bucket: BUCKET,
+          ExpectedBucketOwner: BUCKET_OWNER,
+          Key: KEY,
+          VersionId: VERSION_ID,
+        },
       },
     ]);
   });

@@ -8,6 +8,7 @@
 // sends it: `@repo/platform-contract/headers`.
 export { bundleKey } from "./bundle-key.ts";
 export {
+  isAccountId,
   isBucketName,
   isCommit,
   isGithubId,

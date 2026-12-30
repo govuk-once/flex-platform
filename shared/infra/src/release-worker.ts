@@ -154,6 +154,7 @@ export class ReleaseWorker extends Construct {
     const deployRoles = props.targets.map(({ deployRoleArn }) => deployRoleArn);
     const config: ReleaseConfig = {
       bucket: props.codeBucketName,
+      bucketOwner: stack.account,
       region: stack.region,
       table: props.releaseTable.name,
       targets: props.targets,
@@ -182,6 +183,10 @@ export class ReleaseWorker extends Construct {
             "s3:GetObjectVersionTagging",
           ],
           resources: [bundles],
+          // Bucket names are global, so the grant names the account that owns the bucket too.
+          conditions: {
+            StringEquals: { "aws:ResourceAccount": stack.account },
+          },
         }),
         ...(deployRoles.length === 0
           ? []

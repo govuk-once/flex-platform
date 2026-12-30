@@ -47,6 +47,7 @@ export const CONFIG: CiConfig = {
   ],
   uploads: {
     bucket: "shared-domain-code-000000000000",
+    bucketOwner: "000000000000",
     region: "eu-west-2",
     table: "shared-release-artefacts",
   },

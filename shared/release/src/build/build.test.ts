@@ -96,6 +96,7 @@ describe("buildReleaseWorker", () => {
 
   it.each<[string, Partial<ReleaseConfig>, string]>([
     ["a bucket whose name S3 can't hold", { bucket: "Shared_Code" }, "bucket"],
+    ["a bucket whose owner isn't an account", { bucketOwner: "" }, "owner"],
     ["no region", { region: "" }, "bucket"],
     ["a target listed twice", { targets: [TARGET, TARGET] }, "listed twice"],
     [

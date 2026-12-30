@@ -1,6 +1,7 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { buildLambdaFunction } from "@repo/lambda-function/build";
 import {
+  isAccountId,
   isBucketName,
   isGithubId,
   isRegion,
@@ -49,6 +50,11 @@ function checkConfig(config: CiConfig): void {
     );
   }
 
+  if (!isAccountId(config.uploads.bucketOwner)) {
+    throw new Error(
+      `The pipeline API's bucket's owner, ${JSON.stringify(config.uploads.bucketOwner)}, is not an account's ID`,
+    );
+  }
   if (!isTableName(config.uploads.table)) {
     throw new Error(
       `The pipeline API's artefacts table, ${JSON.stringify(config.uploads.table)}, is not a table's name`,

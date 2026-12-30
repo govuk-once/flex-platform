@@ -34,6 +34,8 @@ export const RELEASE_TIMEOUT_SECONDS = 15 * 60;
 export interface ReleaseConfig {
   /** The bucket every domain's bundles are kept in. */
   readonly bucket: string;
+  /** The account that owns the bucket. Bucket names are global, so S3 checks it on each call. */
+  readonly bucketOwner: string;
   /** The region the bucket, the worker and every domain's function are in. */
   readonly region: string;
   /** The release table, by name, in the same region. */

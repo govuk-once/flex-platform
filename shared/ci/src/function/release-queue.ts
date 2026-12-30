@@ -72,6 +72,7 @@ export function createBundleFinder(
     const { Versions = [] } = await s3.send(
       new ListObjectVersionsCommand({
         Bucket: uploads.bucket,
+        ExpectedBucketOwner: uploads.bucketOwner,
         Prefix: key,
         // S3 lists keys in order, and a key comes before every longer key it starts. So the
         // first entry is this key's newest version, if the key has one.
@@ -97,6 +98,7 @@ export function createScanFinder(
     const { TagSet = [] } = await s3.send(
       new GetObjectTaggingCommand({
         Bucket: uploads.bucket,
+        ExpectedBucketOwner: uploads.bucketOwner,
         Key: key,
         VersionId: versionId,
       }),
