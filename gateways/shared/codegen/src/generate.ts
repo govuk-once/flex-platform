@@ -71,6 +71,7 @@ export async function generate(gatewayDir: string): Promise<void> {
     leaveOut: Object.keys(config.schedules ?? {}).map((name) =>
       path.join(dir, scriptFile(name)),
     ),
+    derive: config.driver.deriveSchemasModule,
   });
   await emitSchedules(config, path.join(outDir, SCHEDULES_DIR));
   await emitMock(config, fixtures, path.join(outDir, MOCK_DIR));

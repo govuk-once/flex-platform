@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { createRequire, isBuiltin } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import type * as DynamoDB from "@aws-sdk/client-dynamodb";
@@ -63,6 +63,7 @@ import {
   VALIDATORS_DIR,
 } from "./layout.ts";
 import { loadConfig } from "./load-config.ts";
+import { versionText } from "./schema-store.ts";
 
 const TARGET = "https://fixture.test";
 // Shaped as the runtime requires; nothing is retrieved from it, since the stub driver reads no
@@ -183,7 +184,7 @@ export default {
 
 // A gateway's schemas as its first version holds them.
 const schemasVersion = (operations: object): string =>
-  JSON.stringify({ operations });
+  versionText({ operations });
 
 const CREATE_USER_SCHEMAS = {
   createUser: {
@@ -319,6 +320,39 @@ describe("generate", () => {
       /default\.data is not what outcome "created" may hold/,
     );
     await expect(readdir(generated())).rejects.toThrow();
+  });
+
+  it("fails when the configuration imports the module that derives its schemas", async () => {
+    await writeGateway(
+      tmp,
+      `import derive from ${JSON.stringify(fileURLToPath(DERIVE_LATEST))};
+      export const used = derive;
+      ${gatewayModule("{ createUser: {} }")}`,
+      schemasVersion(CREATE_USER_SCHEMAS),
+    );
+
+    await expect(generate(tmp)).rejects.toThrow("derives the driver's schemas");
+  });
+
+  it("fails when a schedule's script imports the module that derives the schemas", async () => {
+    // The gateway's own bundle leaves the script out, so only the schedule's can fail.
+    await mkdir(path.join(tmp, "schedules"));
+    await writeFile(
+      path.join(tmp, "schedules", "tidy.ts"),
+      `import derive from ${JSON.stringify(fileURLToPath(DERIVE_LATEST))};
+      export default () => Promise.resolve(void derive);`,
+    );
+    await writeGateway(
+      tmp,
+      `import tidy from "./schedules/tidy.ts";
+      ${gatewayModule("{ createUser: {} }").replace(
+        "operations:",
+        'schedules: { tidy: { description: "Tidies", schedule: "cron(0 3 * * ? *)", run: tidy } },\n  operations:',
+      )}`,
+      schemasVersion(CREATE_USER_SCHEMAS),
+    );
+
+    await expect(generate(tmp)).rejects.toThrow("derives the driver's schemas");
   });
 
   it("generates from the latest version when each follows the one before it safely", async () => {
@@ -577,8 +611,23 @@ describe("the generated gateway", () => {
     expect(await readFile(bundlePath, "utf-8")).toBe(bundle);
   }, 60_000);
 
-  it("produces the same bundle from the same input", async () => {
-    await generate(fixtureDir);
+  it("produces the same bundle from the same input, wherever it is run from", async () => {
+    // In a process of its own: esbuild keeps the working directory it was loaded in.
+    const script = `
+      const { generate } = await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, "generate.ts")).href)});
+      await generate(${JSON.stringify(fixtureDir)});
+    `;
+    await execFile(
+      process.execPath,
+      [
+        "--import",
+        import.meta.resolve("tsx"),
+        "--input-type=module",
+        "-e",
+        script,
+      ],
+      { cwd: os.tmpdir() },
+    );
 
     expect(await readFile(bundlePath, "utf-8")).toBe(bundle);
     expect(await readFile(scheduleBundlePath, "utf-8")).toBe(scheduleBundle);

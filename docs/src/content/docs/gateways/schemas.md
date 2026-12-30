@@ -27,8 +27,10 @@ version.
 There is one escape hatch, meant for rare use. Someone who can label the pull request adds
 `schema-history-override`. A merged version that was never deployed, such as a placeholder, can
 then be replaced. Never use it for a version a caller may already depend on. Changing that version
-is exactly the break this check exists to stop. With or without the label, CI comments on the pull
-request with the merged versions it changes, so reviewers see the exception.
+is exactly the break this check exists to stop. So the label does nothing for a gateway whose
+client package has been [released](/flex-platform/start/releasing/). CI reads the release record
+from the pull request's base, not from the pull request. With or without the label, CI comments on
+the pull request with the merged versions it changes, so reviewers see the exception.
 
 Version names are four digits, numbered from `0001` with no gaps, so they sort in the order they
 were written. Generation fails if the directory holds anything else, or if the numbering has a gap.
@@ -61,9 +63,11 @@ A version holds:
 | `meta` | Optional. The names a gateway [reports alongside a result](/flex-platform/gateways/responses/#response-metadata). Each is the schema of one scalar. |
 | `operations` | For each configured operation, an `input`, and `outcomes` keyed by outcome name. Every operation declares at least one outcome. |
 
-A `$ref` names a key of `defs`. A pointer into the schema itself, such as `#/$defs/Body`, compiles
-to a validator. But it has no name the call contract can use, so generation fails. Declare the
-subschema in `defs` and reference it by that key instead.
+A `$ref` names a key of `defs`, and codegen refuses any other. A pointer into the schema itself,
+such as `#/$defs/Body`, has no name the call contract can use. The
+[comparison](/flex-platform/gateways/compatibility/) follows only a definition, so a change behind
+any other reference would go unnoticed. Declare the subschema in `defs` and reference it by that
+key instead.
 
 ## A version is data
 
@@ -81,10 +85,27 @@ Codegen refuses:
   - read a required property with that name from the prototype
   - write the schema back out as an object literal, whose shape the key would change
 - **A character that does not display**, anywhere in a version, in a name or a value. This means
-  control characters, and the format characters that reorder or hide the text around them. A
-  person reviews each version, and codegen writes its text into generated code. One of these
-  characters could make a version show a reviewer one thing and hold another. Codegen reads the
-  parsed value, so it also finds a character written as a `\u` escape.
+  control characters, the format characters that reorder or hide the text around them, the
+  characters Unicode has a renderer leave out, such as a variation selector or a Hangul filler, the
+  blank braille pattern, and any space but the ordinary one. A person reviews each version, and
+  codegen writes its text into generated code. One of these characters could make a version show a
+  reviewer one thing and hold another. Codegen reads the parsed value, so it also finds a character
+  written as a `\u` escape. Tabs and line breaks are allowed. A `description`, `title` or `$comment`
+  may also hold any space, and the selectors that show a symbol as text or as an emoji, because
+  people type them in prose and nothing is checked against it.
+- **The keyword `dependencies`**, which JSON Schema 2020-12 replaced with `dependentSchemas` and
+  `dependentRequired`. Ajv still applies it, but the
+  [comparison](/flex-platform/gateways/compatibility/) can't see the schemas inside it.
+- **A keyword that changes what a `$ref` names, or how a schema is read**: `$id`, `$anchor`, `$defs`,
+  `definitions`, `$schema`, `$vocabulary`, and the dynamic and recursive references and anchors. A
+  `$ref` in a version is always the name of a shared definition, for Ajv as for whoever reads it. A
+  field may have one of these names.
+- **The keywords `unevaluatedProperties` and `unevaluatedItems`**. What they refuse depends on what
+  the schemas around them matched. The comparison reads each schema on its own, so it can't place a
+  change to one. Close an object with `additionalProperties`, and an array with `items`.
+- **Text that isn't exactly what `gateway-schemas` writes** for the schemas it holds, apart from the
+  line endings. JSON allows a key to be given twice, and a parser keeps the last. So a version written
+  by hand could show a reviewer one schema and hold another.
 
 When codegen builds the validators, Ajv checks that each schema is a valid JSON Schema.
 

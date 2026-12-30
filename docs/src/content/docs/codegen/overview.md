@@ -94,7 +94,8 @@ function for each operation the latest schema version holds. The package lists t
 because the contract's types are gone at runtime.
 
 Codegen [refuses](/flex-platform/codegen/checks/#generic-checks) an id that can't name the
-package or the function, and an operation named `then`, before it writes anything.
+package or the function, and a name no operation may have, such as `then`, before it writes
+anything.
 
 rolldown builds the package in one pass from `client/index.ts` and `client/mock.ts`, so its
 modules and declarations agree on what is external:
@@ -155,4 +156,7 @@ satisfy a requirement for such a field.
 Codegen builds its Ajv with `schemaAjv`, from `@repo/gateway-schema`. A driver's deriving asks what
 an upstream's schema makes of a value with `checkValue`, from the same package, which builds its
 Ajv the same way. So both read a schema with one dialect, the same formats and an object's own
-fields. A test holds codegen's `ajv` and `ajv-formats` to the versions that package uses.
+fields. Neither applies `unevaluatedProperties` or `unevaluatedItems`, which
+[a version may not hold](/flex-platform/gateways/schemas/#a-version-is-data), so the validators
+hold none of the code Ajv writes to track what each schema matched. A test holds codegen's `ajv` and
+`ajv-formats` to the versions that package uses.

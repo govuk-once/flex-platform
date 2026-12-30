@@ -34,10 +34,16 @@ incomplete `.gen/`, which the next run replaces.
   gateway's function and its client package, and codegen writes generated code from it.
 - No operation may be named `then`. JavaScript would take a client with a `then` function for a
   promise. Returning the client from an async function would then call that operation.
+- No operation may be named `toJSON`, `toString`, `valueOf` or `constructor`. JavaScript, and
+  libraries such as a logger, call or read these on any object they are given. So logging the
+  client could call the gateway.
 - The driver must give `deriveSchemasModule` as a `file:` URL, because every gateway's schemas are
   derived. This check reads only the URL. Codegen loads the module later, to check
   [what the driver derives](/flex-platform/codegen/checks/#what-the-driver-derives).
 - The configuration must declare at least one operation.
+- No description in the configuration, its own, an operation's or a schedule's, may hold a character
+  that does not display. The rule is the one for
+  [a description in a version](/flex-platform/gateways/schemas/#a-version-is-data).
 - Each operation must have schemas, and each set of schemas must have an operation.
 - Every name in the schemas, of a shared definition, an operation, an outcome or a `meta` entry,
   must be a JavaScript identifier, `[A-Za-z_$][A-Za-z0-9_$]*`, because each names an export of
@@ -102,6 +108,11 @@ its own name. It gives each operation the types `<Operation>Input`, `<Operation>
 
 For a clash of names, rename one of them.
 
+Bundling a gateway or a schedule fails if anything in it imports the driver's
+[`deriveSchemasModule`](/flex-platform/drivers/contract/#deriveschemasmodule). If that module is
+named `index`, it stands for its directory, so importing any file under there fails too. This keeps
+the code that parses an upstream's description out of what is deployed.
+
 ## Driver checks
 
 The driver checks that an operation's fields and its schemas describe the same request,
@@ -117,7 +128,9 @@ the driver's derivation, with the network refused, and compares the result with 
 version. It fails if `pnpm schemas` would write a new version. For a gateway whose configuration
 declares its schemas, that means they changed and nobody has run `pnpm schemas` since.
 
-Codegen compares them the way `pnpm schemas` does, using the
+Codegen first holds what was derived to
+[the rules for a version](/flex-platform/gateways/schemas/#a-version-is-data).
+Then it compares them the way `pnpm schemas` does, using the
 [compatibility rules](/flex-platform/gateways/compatibility/). A reworded `description` or a
 change of order writes no version, so it fails nothing here either.
 

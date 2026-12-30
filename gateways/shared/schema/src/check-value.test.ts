@@ -126,6 +126,17 @@ describe("checkValue", () => {
     }
   });
 
+  it("does not answer for a schema with a keyword it does not apply", () => {
+    expect(
+      checkValue({ type: "object", unevaluatedProperties: false }, { a: 1 }),
+    ).toEqual({
+      verdict: "unchecked",
+      problems: [
+        'the schema cannot be read: "unevaluatedProperties" is not supported',
+      ],
+    });
+  });
+
   it("says so when the schema itself cannot be read", () => {
     const check = checkValue({ type: 1 }, "anything");
     expect(check.verdict).toBe("unchecked");

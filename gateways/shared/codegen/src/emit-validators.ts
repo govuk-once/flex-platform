@@ -19,6 +19,8 @@ const FORMATS_IMPORT =
 // unresolved CommonJS requires. Resolve from codegen's dependencies, independent of the caller.
 async function bundleModule(source: string): Promise<string> {
   const built = await esbuild.build({
+    // Module names in the output are relative to this, not to where generation was run from.
+    absWorkingDir: import.meta.dirname,
     stdin: { contents: source, resolveDir: import.meta.dirname, loader: "js" },
     bundle: true,
     format: "esm",

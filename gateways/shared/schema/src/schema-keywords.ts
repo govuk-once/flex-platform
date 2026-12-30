@@ -41,6 +41,51 @@ export const SUBSCHEMAS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Keywords Ajv still applies that 2020-12 replaced, and that hold schemas none of the walks above
+ * reach. A version may not use one: a definition it refers to would be compared as if it did not.
+ */
+export const UNREAD_KEYWORDS: ReadonlySet<string> = new Set(["dependencies"]);
+
+/**
+ * Keywords that change what a `$ref` around them names, or how the schema holding them is read.
+ * Every walk, and a reviewer, takes a `$ref` as the name of a shared definition, where Ajv would
+ * follow one of these to somewhere else. A gateway's schemas need none of them.
+ */
+const RESOLUTION_KEYWORDS: ReadonlySet<string> = new Set([
+  "$anchor",
+  "$defs",
+  "$dynamicAnchor",
+  "$dynamicRef",
+  "$id",
+  "$recursiveAnchor",
+  "$recursiveRef",
+  "$schema",
+  "$vocabulary",
+  "definitions",
+]);
+
+/**
+ * Keywords whose effect depends on what the schemas around them matched. Schemas are compared one
+ * at a time, which can't place such an effect, so no version holds one, and `schemaAjv` applies
+ * neither.
+ */
+export const UNEVALUATED_KEYWORDS: ReadonlySet<string> = new Set([
+  "unevaluatedItems",
+  "unevaluatedProperties",
+]);
+
+/** What is wrong with one keyword of the schema at `where`, if it is one of either set. */
+export function keywordProblem(key: string, where: string): string | undefined {
+  if (RESOLUTION_KEYWORDS.has(key)) {
+    return `${where} uses "${key}", which changes what a reference names or how a schema is read`;
+  }
+  if (UNEVALUATED_KEYWORDS.has(key)) {
+    return `${where} uses "${key}", whose effect depends on what the schemas around it match`;
+  }
+  return undefined;
+}
+
+/**
  * The bounds that count matches rather than measure a value. With no `contains` to count they
  * constrain nothing.
  */

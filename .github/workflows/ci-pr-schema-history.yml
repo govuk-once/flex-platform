@@ -23,9 +23,12 @@ jobs:
   # would pass it; a merged version is history, and only a new one may follow it.
   #
   # A version that was never deployed, a placeholder say, can be replaced once, by someone who can
-  # label the pull request with `schema-history-override`. Either way the pull request says so in a
-  # comment listing the versions changed, kept up to date as it changes, so a failure and an
-  # exception are both seen and not only logged.
+  # label the pull request with `schema-history-override`. The label does nothing for a gateway
+  # whose client package has been released, since a caller may be compiled against any of its
+  # versions. The base's release record says which those are, so a pull request can't change the
+  # answer by editing the record. Either way the pull request says so in a comment listing the
+  # versions changed, kept up to date as it changes, so a failure and an exception are both seen
+  # and not only logged.
   schema-history:
     name: Schema History
     runs-on: ubuntu-latest
@@ -53,6 +56,18 @@ jobs:
           changed=$(git diff --no-renames --name-only --diff-filter=DMT HEAD^1 HEAD \
             -- ':(glob)gateways/**/schemas/[0-9][0-9][0-9][0-9].json')
 
+          # Of those, the ones whose gateway has a released client package, which is named for the
+          # gateway's directory. The label doesn't cover these.
+          packages=$(git show HEAD^1:packages/release/releases.json | jq -r 'keys[]')
+          released=$(echo "$changed" | while IFS= read -r file; do
+            gateway=$(echo "$file" | sed -n 's|^gateways/services/\([^/]*\)/schemas/.*|\1|p')
+            if [ -n "$gateway" ] && grep -qxF "@govuk-once/flex-gateway-$gateway-client" <<< "$packages"; then
+              echo "$file"
+            fi
+          done)
+          ALLOWED=false
+          if [ "$OVERRIDDEN" = "true" ] && [ -z "$released" ]; then ALLOWED=true; fi
+
           # The one comment this keeps, found by its marker among the bot's own.
           MARKER="<!-- schema-history -->"
           COMMENT_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
@@ -69,7 +84,7 @@ jobs:
               echo
               echo "No merged schema version is changed or removed."
             else
-              if [ "$OVERRIDDEN" = "true" ]; then
+              if [ "$ALLOWED" = "true" ]; then
                 echo "### ⚠️ Schema History overridden"
                 echo
                 echo "The \`schema-history-override\` label lets these merged schema versions change:"
@@ -83,8 +98,14 @@ jobs:
               echo "$changed"
               echo '```'
               echo
-              if [ "$OVERRIDDEN" = "true" ]; then
+              if [ "$ALLOWED" = "true" ]; then
                 echo "Remove the label to refuse them again."
+              elif [ -n "$released" ]; then
+                echo "A merged version is never changed; add the next version instead. The \`schema-history-override\` label can't allow a change to these, because their gateway's client package has been released:"
+                echo
+                echo '```txt'
+                echo "$released"
+                echo '```'
               else
                 echo "A merged version is never changed; add the next version instead. Where one was never deployed, a placeholder say, someone who can label this pull request can allow it with \`schema-history-override\`."
               fi
@@ -98,7 +119,7 @@ jobs:
           fi
 
           if [ -z "$changed" ]; then exit 0; fi
-          if [ "$OVERRIDDEN" = "true" ]; then
+          if [ "$ALLOWED" = "true" ]; then
             echo "::warning::Merged schema versions changed, allowed by the schema-history-override label"
             echo "$changed" | sed 's/^/  - /'
             exit 0

@@ -19,6 +19,7 @@ import {
   SchemaStoreError,
   schemaVersions,
   versionAfter,
+  versionText,
   writeVersion as writeNextVersion,
 } from "./schema-store.ts";
 
@@ -44,10 +45,11 @@ afterEach(async () => {
 
 const inStore = (name: string) => path.join(gatewayDir, SCHEMAS_DIR, name);
 
+// Content given as text is JSON an object literal cannot hold, such as a `__proto__` key.
 async function writeVersion(version: string, content: unknown): Promise<void> {
   await writeFile(
     inStore(`${version}.json`),
-    typeof content === "string" ? content : JSON.stringify(content),
+    versionText(typeof content === "string" ? JSON.parse(content) : content),
   );
 }
 
@@ -167,7 +169,7 @@ describe("readSchemas", () => {
   });
 
   it("refuses a version that is not JSON, naming the file", async () => {
-    await writeVersion("0001", "export default {};");
+    await writeFile(inStore("0001.json"), "export default {};");
 
     const error: unknown = await readSchemas(gatewayDir, "0001").catch(
       (reason: unknown) => reason,
@@ -270,6 +272,7 @@ describe("readSchemas", () => {
     expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
       'meta.requestId.$defs.Held.properties cannot declare "__proto__"',
       'meta.requestId.$defs.Held.required cannot list "__proto__"',
+      'meta.requestId uses "$defs", which changes what a reference names or how a schema is read',
     ]);
   });
 
@@ -310,6 +313,234 @@ describe("readSchemas", () => {
   });
 });
 
+describe("readSchemas, on a keyword the comparison cannot see into", () => {
+  const withInput = (input: object) =>
+    JSON.stringify({
+      defs: { Thing: { type: "string" } },
+      operations: { op: { input, outcomes: { ok: { type: "null" } } } },
+    });
+
+  it("refuses dependencies, wherever a schema holds it", async () => {
+    // A definition negated in here would be compared as if nothing negated it.
+    const dependencies = {
+      a: { properties: { b: { not: { $ref: "Thing" } } } },
+    };
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        dependencies,
+        properties: { inner: { type: "object", dependencies } },
+      }),
+    );
+
+    const uses =
+      'uses "dependencies", which JSON Schema 2020-12 replaced with "dependentSchemas" and "dependentRequired"';
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      `operations.op.input ${uses}`,
+      `operations.op.input.properties ${uses}`,
+    ]);
+  });
+
+  it("accepts a field or a value of that name", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        properties: { dependencies: { const: { dependencies: {} } } },
+      }),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
+describe("readSchemas, on a keyword that moves what a reference names", () => {
+  const withInput = (input: object) =>
+    JSON.stringify({
+      defs: { Strict: { type: "object", additionalProperties: false } },
+      operations: { op: { input, outcomes: { ok: { type: "null" } } } },
+    });
+
+  it.each([
+    "$anchor",
+    "$defs",
+    "$dynamicAnchor",
+    "$dynamicRef",
+    "$id",
+    "$recursiveAnchor",
+    "$recursiveRef",
+    "$schema",
+    "$vocabulary",
+    "definitions",
+  ])("refuses %s, wherever a schema holds it", async (key) => {
+    await writeVersion(
+      "0001",
+      withInput({ [key]: "x", properties: { a: { [key]: "x" } } }),
+    );
+
+    const uses = `uses "${key}", which changes what a reference names or how a schema is read`;
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      `operations.op.input ${uses}`,
+      `operations.op.input.properties ${uses}`,
+    ]);
+  });
+
+  it("refuses the pair that would have a $ref admit any value", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        properties: {
+          a: { $id: "sub/", $defs: { S: { $id: "Strict" } }, $ref: "Strict" },
+        },
+      }),
+    );
+
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toHaveLength(3);
+  });
+
+  it("accepts a field or a value of such a name", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        properties: {
+          $id: { type: "string" },
+          definitions: { const: { $id: 1 } },
+        },
+      }),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
+describe("readSchemas, on a keyword that depends on what the rest matched", () => {
+  const withSchemas = (input: object, ok: object) =>
+    JSON.stringify({
+      defs: {},
+      operations: { op: { input, outcomes: { ok } } },
+    });
+
+  it.each(["unevaluatedItems", "unevaluatedProperties"])(
+    "refuses %s, whatever it holds and wherever a schema holds it",
+    async (key) => {
+      await writeVersion(
+        "0001",
+        withSchemas(
+          { [key]: false, allOf: [{ [key]: { type: "string" } }] },
+          { [key]: true },
+        ),
+      );
+
+      const uses = `uses "${key}", whose effect depends on what the schemas around it match`;
+      expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+        `operations.op.input ${uses}`,
+        `operations.op.input.allOf ${uses}`,
+        `operations.op.outcomes.ok ${uses}`,
+      ]);
+    },
+  );
+
+  it("accepts a field of such a name", async () => {
+    await writeVersion(
+      "0001",
+      withSchemas(
+        {
+          type: "object",
+          properties: { unevaluatedItems: { type: "string" } },
+        },
+        { type: "null" },
+      ),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
+describe("readSchemas, on a reference", () => {
+  const withInput = (input: object) =>
+    JSON.stringify({
+      defs: { Thing: { type: "object" } },
+      meta: { requestId: { type: "string" } },
+      operations: {
+        op: { input, outcomes: { ok: { type: "null" } } },
+        other: { input: {}, outcomes: { ok: { type: "null" } } },
+      },
+    });
+
+  // Ajv follows each of these, or compiles one as admitting everything, and the comparison none.
+  it.each([
+    ["$ref", "op_other_input"],
+    ["$ref", "meta_requestId"],
+    ["$ref", "Thing#/properties/id"],
+    ["$ref", "#/$defs/Thing"],
+    ["$ref", "#"],
+    ["$ref", "__proto__"],
+    ["$ref", "toString"],
+  ])("refuses a %s of %s, wherever a schema holds it", async (key, target) => {
+    const reference = { [key]: target };
+    await writeVersion(
+      "0001",
+      withInput({ not: reference, properties: { a: reference } }),
+    );
+
+    const problem = `has a "${key}" of "${target}", which names no shared definition in "defs"`;
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      `operations.op.input.not ${problem}`,
+      `operations.op.input.properties ${problem}`,
+    ]);
+  });
+
+  it("accepts one that names a definition, and a value written like one that doesn't", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        not: { $ref: "Thing" },
+        properties: { $ref: { const: { $ref: "op_other_input" } } },
+      }),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
+describe("readSchemas, on text gateway-schemas would not write", () => {
+  const text = versionText({
+    operations: {
+      op: {
+        input: { type: "object", additionalProperties: false },
+        outcomes: { ok: { type: "null" } },
+      },
+    },
+  });
+  const closed = `"additionalProperties": false`;
+
+  it.each([
+    ["a key given twice", text.replace(closed, `${closed}, ${closed}`)],
+    [
+      "a name written as an escape",
+      text.replace("input", String.raw`\u0069nput`),
+    ],
+    ["other spacing", text.replace(": ", ":")],
+    ["no line break at the end", text.trimEnd()],
+    ["a number written another way", text.replace("false", "1.0")],
+  ])("refuses %s", async (_what, written) => {
+    await writeFile(inStore("0001.json"), written);
+
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      "is not as gateway-schemas writes it: a version is never written or formatted by hand",
+    ]);
+  });
+
+  it("accepts a checkout's line endings", async () => {
+    await writeFile(inStore("0001.json"), text.replaceAll("\n", "\r\n"));
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
 describe("readSchemas, on text that does not display", () => {
   const describedAs = (description: string, name = "note") => ({
     operations: {
@@ -327,6 +558,10 @@ describe("readSchemas, on text that does not display", () => {
     ["a byte order mark", "\uFEFF", "U+FEFF"],
     ["a control character", "\u0007", "U+0007"],
     ["a line separator", "\u2028", "U+2028"],
+    ["a Hangul filler", "\u3164", "U+3164"],
+    ["a blank braille pattern", "\u2800", "U+2800"],
+    ["the combining grapheme joiner", "\u034F", "U+034F"],
+    ["a supplementary variation selector", "\u{E0100}", "U+E0100"],
   ])(
     "refuses %s wherever a version holds one",
     async (_what, hidden, named) => {
@@ -356,6 +591,26 @@ describe("readSchemas, on text that does not display", () => {
       "operations.op.input.properties has a field whose name holds a character that does not display (U+200B)",
     ]);
   });
+
+  // Prose is typed with these. In a value or a name, each would read as one it isn't equal to.
+  it.each([
+    ["a no-break space", "\u00A0", "U+00A0"],
+    ["an ideographic space", "\u3000", "U+3000"],
+    ["an emoji's variation selector", "\uFE0F", "U+FE0F"],
+  ])(
+    "accepts %s in a description, and nowhere else",
+    async (_what, hidden, named) => {
+      await writeVersion(
+        "0001",
+        describedAs(`safe${hidden}text`, `no${hidden}te`),
+      );
+
+      expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+        `operations.op.input.properties has a field whose name holds a character that does not display (${named})`,
+        `operations.op.outcomes.ok.enum.0 holds a character that does not display (${named})`,
+      ]);
+    },
+  );
 
   it("accepts what a description is laid out with, and text in any script", async () => {
     const schemas = describedAs(

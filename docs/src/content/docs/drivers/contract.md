@@ -117,7 +117,9 @@ configuration has no parser to keep out, but gives a URL all the same.
 
 `gateway-schemas` loads the module to write a version. Codegen loads it too, with the network
 refused, to check that the latest version is still what the driver derives. See
-[What codegen checks](/flex-platform/codegen/checks/#what-the-driver-derives). Nothing bundles it.
+[What codegen checks](/flex-platform/codegen/checks/#what-the-driver-derives). Nothing bundles it:
+the run fails if the gateway or a schedule's script
+[imports it](/flex-platform/codegen/checks/#while-writing).
 Its default export is a `DeriveSchemas`:
 
 ```ts

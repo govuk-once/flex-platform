@@ -13,6 +13,10 @@ export function isIdentifier(name: string): boolean {
 }
 
 export function assertIdentifier(name: string, what: string): void {
+  // An identifier, but as a key of a generated object it would set the prototype.
+  if (name === "__proto__") {
+    throw new Error(`${what} cannot be named "__proto__".`);
+  }
   if (!isIdentifier(name)) {
     throw new Error(
       `${what} "${name}" is not a valid JavaScript identifier, so it cannot be used as an export name.`,

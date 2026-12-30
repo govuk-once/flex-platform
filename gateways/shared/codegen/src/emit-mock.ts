@@ -1,3 +1,4 @@
+import { assertGatewayId } from "@repo/gateway-core";
 import type { GatewayFixtures } from "@repo/gateway-mock";
 import { sortedEntries } from "@repo/utils/sorted-entries";
 
@@ -93,6 +94,7 @@ export async function emitMock(
   fixtures: GatewayFixtures,
   mockDir: string,
 ): Promise<void> {
+  assertGatewayId(config.id);
   await writeGenerated(
     mockDir,
     MOCK_CONFIG_MODULE,

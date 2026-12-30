@@ -10,8 +10,10 @@ export {
 export {
   COMPOSITION,
   CONTAINS_BOUNDS,
+  keywordProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
   subschemasIn,
+  UNREAD_KEYWORDS,
 } from "./schema-keywords.ts";

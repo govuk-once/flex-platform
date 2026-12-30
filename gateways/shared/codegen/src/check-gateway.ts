@@ -8,6 +8,7 @@ import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
 
 import { scheduleProblems } from "./check-schedules.ts";
+import { hiddenInProse } from "./hidden-text.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
 
 // Everything that must hold before anything is emitted. A configuration and its schemas are
@@ -28,8 +29,16 @@ export class GatewayCheckError extends ProblemsError {
 const META_TYPES = ["string", "number", "integer", "boolean"];
 
 // A promise is anything with a `then` function, so a client holding one would be awaited as one:
-// returned from an async function, it would be called in place of the client being returned.
-const RESERVED_OPERATIONS = new Set(["then"]);
+// returned from an async function, it would be called in place of the client being returned. The
+// rest are what JavaScript, or code handed any object, calls on it: to write it as JSON or as
+// text, or to tell what made it. Each would call the gateway.
+const RESERVED_OPERATIONS: ReadonlyMap<string, string> = new Map([
+  ["then", "its client would be taken for a promise"],
+  ["toJSON", "writing its client as JSON would call it"],
+  ["toString", "writing its client as text would call it"],
+  ["valueOf", "converting its client to a value would call it"],
+  ["constructor", "it would be taken for what made its client"],
+]);
 
 // Whatever the gateway is called and generated from: its id, its operations' names and the module
 // its schemas are derived by.
@@ -45,9 +54,10 @@ function identityProblems(config: AnyGatewayConfig): string[] {
   }
 
   for (const name of Object.keys(config.operations)) {
-    if (RESERVED_OPERATIONS.has(name)) {
+    const reason = RESERVED_OPERATIONS.get(name);
+    if (reason !== undefined) {
       problems.push(
-        `an operation cannot be named ${JSON.stringify(name)}: its client would be taken for a promise`,
+        `an operation cannot be named ${JSON.stringify(name)}: ${reason}`,
       );
     }
   }
@@ -120,6 +130,34 @@ function metaProblems(schemas: GatewaySchemas): string[] {
   });
 }
 
+// The configuration's own text, held to what a version's descriptions are. An operation's is
+// written into the call contract, and a schedule's into its infrastructure.
+function descriptionProblems(config: AnyGatewayConfig): string[] {
+  const described: [string, unknown][] = [
+    ["the configuration", config.description],
+    ...Object.entries(config.operations).map(
+      ([name, { description }]): [string, unknown] => [
+        `operation "${name}"`,
+        description,
+      ],
+    ),
+    ...Object.entries(config.schedules ?? {}).map(
+      ([name, { description }]): [string, unknown] => [
+        `schedule "${name}"`,
+        description,
+      ],
+    ),
+  ];
+  return described.flatMap(([what, text]) => {
+    const hidden = typeof text === "string" ? hiddenInProse(text) : undefined;
+    return hidden === undefined
+      ? []
+      : [
+          `${what} has a description that holds a character that does not display (${hidden})`,
+        ];
+  });
+}
+
 const CLAIMS: ReadonlySet<string> = new Set(SECURE_CLAIMS);
 
 // The schema at a path of required properties, each a field the schema declares by name. Anything
@@ -186,6 +224,7 @@ function neutralProblems(
   return [
     ...identityProblems(config),
     ...operationProblems(config, schemas),
+    ...descriptionProblems(config),
     ...metaProblems(schemas),
     ...bindingProblems(config, schemas),
     ...scheduleProblems(config),

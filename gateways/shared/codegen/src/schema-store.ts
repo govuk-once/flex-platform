@@ -2,11 +2,16 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
-import { codePoint } from "@repo/utils/code-point";
+import {
+  keywordProblem,
+  subschemasIn,
+  UNREAD_KEYWORDS,
+} from "@repo/gateway-schema";
 import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedNames } from "@repo/utils/sorted-names";
 
+import { hiddenInName, hiddenInProse } from "./hidden-text.ts";
 import { SCHEMAS_DIR } from "./layout.ts";
 
 // A gateway's schemas as they are kept: one JSON file for each version, numbered from 0001 with
@@ -131,15 +136,52 @@ function checkSchema(value: unknown, where: string, problems: string[]): void {
   }
 }
 
-// One schema, as far as its shape goes: that it is a schema object at all, and that nothing in
-// it is named what an object literal would read as its prototype.
+// The keywords the comparison cannot see into or place, those that change what a reference names,
+// and references to anything but a definition, which it cannot follow though Ajv can. Found only
+// where a schema is: a property may have the same name.
+function checkKeywords(
+  schema: unknown,
+  where: string,
+  defs: Readonly<Record<string, unknown>>,
+  problems: string[],
+): void {
+  if (!isRecord(schema)) return;
+  for (const [key, held] of Object.entries(schema)) {
+    const problem = keywordProblem(key, where);
+    if (problem !== undefined) problems.push(problem);
+    if (
+      key === "$ref" &&
+      !(typeof held === "string" && Object.hasOwn(defs, held))
+    ) {
+      problems.push(
+        `${where} has a "${key}" of ${JSON.stringify(held)}, which names no shared definition in "defs"`,
+      );
+    }
+    if (UNREAD_KEYWORDS.has(key)) {
+      problems.push(
+        `${where} uses "${key}", which JSON Schema 2020-12 replaced with "dependentSchemas" and "dependentRequired"`,
+      );
+    }
+    for (const inner of subschemasIn(key, held)) {
+      checkKeywords(inner, `${where}.${key}`, defs, problems);
+    }
+  }
+}
+
+// One schema, as far as its shape goes: that it is a schema object at all, that nothing in it is
+// named what an object literal would read as its prototype, and that the comparison can read it.
 function checkSchemaEntry(
   schema: unknown,
   where: string,
+  defs: Readonly<Record<string, unknown>>,
   problems: string[],
 ): void {
-  if (isRecord(schema)) checkSchema(schema, where, problems);
-  else problems.push(`${where} must be a schema object`);
+  if (!isRecord(schema)) {
+    problems.push(`${where} must be a schema object`);
+    return;
+  }
+  checkSchema(schema, where, problems);
+  checkKeywords(schema, where, defs, problems);
 }
 
 // A map of schemas by name: the names, and each schema under one. Every map a version holds is
@@ -149,6 +191,7 @@ function checkSchemaMap(
   label: string,
   where: string,
   what: string,
+  defs: Readonly<Record<string, unknown>>,
   problems: string[],
 ): void {
   if (!isRecord(value)) {
@@ -157,7 +200,7 @@ function checkSchemaMap(
   }
   checkNames(Object.keys(value), what, problems);
   for (const [name, schema] of Object.entries(value)) {
-    checkSchemaEntry(schema, `${where}.${name}`, problems);
+    checkSchemaEntry(schema, `${where}.${name}`, defs, problems);
   }
 }
 
@@ -177,25 +220,31 @@ function checkOnly(
   }
 }
 
-// A character that does not display: a control character, or one of the format characters that
-// reorder or hide the text around them. A version is reviewed by a person and its text is written
+// The keywords that hold text about a schema, which is written for a person and checks nothing.
+const PROSE_KEYWORDS: ReadonlySet<string> = new Set([
+  "$comment",
+  "description",
+  "title",
+]);
+
+const hiddenUnder = (keyword: string) =>
+  PROSE_KEYWORDS.has(keyword) ? hiddenInProse : hiddenInName;
+
+// A character that does not display. A version is reviewed by a person and its text is written
 // into generated code, so one of these would let it show a reviewer one thing and hold another.
-// Tab and the line breaks are what a description is laid out with. Read from the parsed value,
-// so one written as an escape is found as surely as one written as itself.
-const HIDDEN = /(?![\t\n\r])[\p{Cc}\p{Cf}\u2028\u2029]/u;
-
-const hiddenCodePoint = (text: string): string =>
-  codePoint(HIDDEN.exec(text)?.[0] ?? "");
-
+// Read from the parsed value, so one written as an escape is found as surely as one written as
+// itself.
 function hiddenCharacters(
   value: unknown,
   where: string,
   problems: string[],
+  hiddenIn = hiddenInName,
 ): void {
   if (typeof value === "string") {
-    if (HIDDEN.test(value)) {
+    const hidden = hiddenIn(value);
+    if (hidden !== undefined) {
       problems.push(
-        `${where} holds a character that does not display (${hiddenCodePoint(value)})`,
+        `${where} holds a character that does not display (${hidden})`,
       );
     }
   } else if (Array.isArray(value)) {
@@ -204,13 +253,19 @@ function hiddenCharacters(
     });
   } else if (isRecord(value)) {
     for (const [key, held] of Object.entries(value)) {
-      if (HIDDEN.test(key)) {
+      const hidden = hiddenInName(key);
+      if (hidden !== undefined) {
         problems.push(
-          `${where} has a field whose name holds a character that does not display (${hiddenCodePoint(key)})`,
+          `${where} has a field whose name holds a character that does not display (${hidden})`,
         );
         continue;
       }
-      hiddenCharacters(held, where === "" ? key : `${where}.${key}`, problems);
+      hiddenCharacters(
+        held,
+        where === "" ? key : `${where}.${key}`,
+        problems,
+        hiddenUnder(key),
+      );
     }
   }
 }
@@ -225,6 +280,7 @@ function shapeProblems(value: unknown): readonly string[] {
 
   const problems: string[] = [];
   checkOnly(value, ["defs", "meta", "operations"], "the version", problems);
+  const defs = isRecord(value.defs) ? value.defs : {};
 
   if (Object.hasOwn(value, "defs")) {
     checkSchemaMap(
@@ -232,12 +288,20 @@ function shapeProblems(value: unknown): readonly string[] {
       `"defs"`,
       "defs",
       "a shared definition",
+      defs,
       problems,
     );
   }
 
   if (Object.hasOwn(value, "meta")) {
-    checkSchemaMap(value.meta, `"meta"`, "meta", "reported metadata", problems);
+    checkSchemaMap(
+      value.meta,
+      `"meta"`,
+      "meta",
+      "reported metadata",
+      defs,
+      problems,
+    );
   }
 
   if (!isRecord(value.operations)) {
@@ -253,12 +317,13 @@ function shapeProblems(value: unknown): readonly string[] {
       continue;
     }
     checkOnly(operation, ["input", "outcomes"], where, problems);
-    checkSchemaEntry(operation.input, `${where}.input`, problems);
+    checkSchemaEntry(operation.input, `${where}.input`, defs, problems);
     checkSchemaMap(
       operation.outcomes,
       `${where}.outcomes`,
       `${where}.outcomes`,
       "an outcome",
+      defs,
       problems,
     );
   }
@@ -274,6 +339,17 @@ export function schemasProblems(value: unknown): readonly string[] {
   return problems;
 }
 
+// A version's text: two-space JSON and nothing a formatter decides, so the same schemas are the
+// same bytes whatever is installed.
+export const versionText = (schemas: unknown): string =>
+  `${JSON.stringify(schemas, null, 2)}\n`;
+
+// Whether a version reads as what it holds. A parser keeps the last of two equal keys and decodes
+// an escaped name, so other text could show a reviewer one schema and hold another. A checkout may
+// have rewritten the line endings, which say nothing.
+const isAsWritten = (text: string, parsed: unknown): boolean =>
+  text.replaceAll("\r\n", "\n") === versionText(parsed);
+
 // One version, read from the bytes on disk each time it is asked for. Nothing is cached and
 // nothing is evaluated, so a run always generates from what the file says now.
 export async function readSchemas(
@@ -281,9 +357,11 @@ export async function readSchemas(
   version: string,
 ): Promise<GatewaySchemas> {
   const file = path.resolve(gatewayDir, SCHEMAS_DIR, `${version}.json`);
+  let text: string;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(file, "utf-8"));
+    text = await readFile(file, "utf-8");
+    parsed = JSON.parse(text);
   } catch (cause) {
     throw new SchemaStoreError(
       file,
@@ -294,7 +372,12 @@ export async function readSchemas(
     );
   }
 
-  const problems = schemasProblems(parsed);
+  const problems = [...schemasProblems(parsed)];
+  if (!isAsWritten(text, parsed)) {
+    problems.push(
+      "is not as gateway-schemas writes it: a version is never written or formatted by hand",
+    );
+  }
   if (problems.length > 0) throw new SchemaStoreError(file, problems);
   return parsed as GatewaySchemas;
 }
@@ -325,9 +408,8 @@ export const versionAfter = (versions: readonly string[]): string =>
 
 // Writes schemas as a version, in the order they were given: a version keeps the order its
 // source was written in, so the contract lists an object's fields as the upstream documents
-// them. Two-space JSON and nothing a formatter decides, so the same schemas are the same bytes
-// whatever is installed. Created exclusively, so a version that exists is never written over,
-// and of two runs writing the same version only one can.
+// them. Created exclusively, so a version that exists is never written over, and of two runs
+// writing the same version only one can.
 export async function writeVersion(
   gatewayDir: string,
   version: string,
@@ -337,9 +419,7 @@ export async function writeVersion(
   const file = path.join(dir, `${version}.json`);
   await mkdir(dir, { recursive: true });
   try {
-    await writeFile(file, `${JSON.stringify(schemas, null, 2)}\n`, {
-      flag: "wx",
-    });
+    await writeFile(file, versionText(schemas), { flag: "wx" });
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
     throw new SchemaStoreError(

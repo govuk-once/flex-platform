@@ -1,6 +1,14 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import esbuild from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,6 +127,54 @@ describe("bundleEntry", () => {
       await expect(
         bundleEntry(dir, { leaveOut: [path.join(dir, "left.ts")] }),
       ).rejects.toThrow(/No matching export/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["the module that derives", "derive/index.ts", "index.ts"],
+    ["a helper beside an index that derives", "derive/index.ts", "parse.ts"],
+    ["a deriving module that is a file of its own", "derive/own.ts", "own.ts"],
+  ])("fails when anything imports %s", async (_, derive, imported) => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "refuse-derive-"));
+    try {
+      await mkdir(path.join(dir, "derive"));
+      for (const name of ["index.ts", "parse.ts", "own.ts"]) {
+        await writeFile(
+          path.join(dir, "derive", name),
+          "export default () => 1;\n",
+        );
+      }
+      // Dynamically, since the bundler follows that too.
+      await writeFile(
+        path.join(dir, ENTRY_MODULE),
+        `export const handler = () => import("./derive/${imported}");\n`,
+      );
+      await expect(
+        bundleEntry(dir, {
+          derive: pathToFileURL(path.join(dir, derive)).href,
+        }),
+      ).rejects.toThrow("derives the driver's schemas");
+      await expect(readdir(dir)).resolves.not.toContain(BUNDLE_MODULE);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("bundles what is beside a deriving module that is a file of its own", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "refuse-derive-"));
+    try {
+      await writeFile(path.join(dir, "derive.ts"), "export default 1;\n");
+      await writeFile(path.join(dir, "beside.ts"), "export default 2;\n");
+      await writeFile(
+        path.join(dir, ENTRY_MODULE),
+        'import beside from "./beside.ts";\nexport const handler = () => beside;\n',
+      );
+      await bundleEntry(dir, {
+        derive: pathToFileURL(path.join(dir, "derive.ts")).href,
+      });
+      await expect(readdir(dir)).resolves.toContain(BUNDLE_MODULE);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

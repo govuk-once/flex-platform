@@ -39,6 +39,95 @@ describe("convertSchema, on either side", () => {
     ).toEqual({ type: "string", description: "kept" });
   });
 
+  it.each([
+    "$anchor",
+    "$defs",
+    "$dynamicAnchor",
+    "$dynamicRef",
+    "$id",
+    "$recursiveAnchor",
+    "$recursiveRef",
+    "$vocabulary",
+    "definitions",
+  ])("refuses %s, wherever a schema holds it", (key) => {
+    const { convert, conversion } = converting("input");
+    convert({
+      type: "object",
+      properties: { a: { [key]: {} } },
+      not: { type: "string", [key]: {} },
+    });
+
+    const uses = `uses "${key}", which changes what a reference names or how a schema is read`;
+    expect(conversion.problems).toEqual([
+      `here.properties.a ${uses}`,
+      `here.not ${uses}`,
+    ]);
+  });
+
+  it("refuses an input that closes itself by what the rest of it matched", () => {
+    const { convert, conversion } = converting("input");
+    convert({
+      type: "object",
+      anyOf: [{ type: "object", properties: { a: { type: "string" } } }],
+      unevaluatedProperties: false,
+      properties: { list: { type: "array", unevaluatedItems: false } },
+    });
+
+    expect(conversion.problems).toEqual([
+      'here uses "unevaluatedProperties", whose effect depends on what the schemas around it match',
+      'here.properties.list uses "unevaluatedItems", whose effect depends on what the schemas around it match',
+    ]);
+  });
+
+  it("refuses an outcome's too, where it is not only closing what is opened", () => {
+    const { convert, conversion } = converting("output");
+    convert({
+      type: "object",
+      unevaluatedProperties: { type: "string" },
+      properties: { list: { type: "array", unevaluatedItems: false } },
+      not: { type: "object", unevaluatedProperties: false },
+    });
+
+    expect(conversion.problems).toEqual([
+      'here uses "unevaluatedProperties", whose effect depends on what the schemas around it match',
+      'here.properties.list uses "unevaluatedItems", whose effect depends on what the schemas around it match',
+      'here.not uses "unevaluatedProperties", whose effect depends on what the schemas around it match',
+    ]);
+  });
+
+  it("keeps a field or a value of such a name", () => {
+    const { convert, conversion } = converting("output");
+    const schema = {
+      type: "object",
+      properties: {
+        $id: { type: "string" },
+        definitions: { const: { $id: 1 } },
+      },
+    };
+
+    expect(convert(schema)).toEqual(schema);
+    expect(conversion.problems).toEqual([]);
+  });
+
+  it("leaves out a $schema naming the dialect it is read as, and refuses any other", () => {
+    const { convert, conversion } = converting("output");
+    for (const $schema of [
+      "https://json-schema.org/draft/2020-12/schema",
+      "https://spec.openapis.org/oas/3.1/dialect/base",
+    ]) {
+      expect(convert({ $schema, type: "string" })).toEqual({ type: "string" });
+    }
+    expect(conversion.problems).toEqual([]);
+
+    convert({
+      $schema: "http://json-schema.org/draft-07/schema#",
+      type: "string",
+    });
+    expect(conversion.problems).toEqual([
+      'here uses "$schema", which changes what a reference names or how a schema is read',
+    ]);
+  });
+
   it("reads nullable as a type, and as nothing where there is no type for it to add to", () => {
     expect(asInput({ type: "string", nullable: true })).toEqual({
       type: ["string", "null"],

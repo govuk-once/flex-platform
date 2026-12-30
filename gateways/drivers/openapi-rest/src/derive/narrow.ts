@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import {
+  keywordProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
@@ -74,12 +75,9 @@ const isPlainArray = (schema: unknown): schema is Schema =>
 // of the narrowing rather than of the schema it was set into.
 const UNUSABLE_NAME = "__proto__";
 
-// References, which a narrowing has nothing to point at: it is written on its own, in the
-// configuration, with no document or definitions of its own around it.
-const REFERENCES = ["$ref", "$dynamicRef"];
-
 // Everything wrong with one schema of a narrowing, read before any of it is set into another:
-// its shape, a name that cannot be one, and a reference, which has nothing to refer to. Where a
+// its shape, a name that cannot be one, and a reference, which has nothing to refer to: a
+// narrowing is written on its own, with no document or definitions around it. Where a
 // schema goes is read the same way as everywhere else a schema is walked, so a reference inside
 // a composition is found and a field named "$ref" or "properties" is the field it is.
 export function narrowingProblems(
@@ -94,12 +92,14 @@ export function narrowingProblems(
     problems.push(`${where} must be a schema object`);
     return;
   }
-  for (const key of REFERENCES) {
-    if (Object.hasOwn(schema, key)) {
-      problems.push(
-        `${where} must be written out; it has nothing a "${key}" could refer to`,
-      );
-    }
+  if (Object.hasOwn(schema, "$ref")) {
+    problems.push(
+      `${where} must be written out; it has nothing a "$ref" could refer to`,
+    );
+  }
+  for (const key of Object.keys(schema)) {
+    const problem = keywordProblem(key, where);
+    if (problem !== undefined) problems.push(problem);
   }
   if (Object.hasOwn(schema, UNUSABLE_NAME)) {
     problems.push(`${where} cannot declare "${UNUSABLE_NAME}"`);

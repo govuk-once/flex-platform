@@ -1,6 +1,7 @@
 import {
   COMPOSITION,
   CONTAINS_BOUNDS,
+  keywordProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
@@ -69,6 +70,12 @@ const NOT_JSON_SCHEMA: ReadonlySet<string> = new Set([
   "xml",
 ]);
 
+// The dialects a schema is read as already, so saying so again changes nothing.
+const READ_AS: ReadonlySet<unknown> = new Set([
+  "https://json-schema.org/draft/2020-12/schema",
+  "https://spec.openapis.org/oas/3.1/dialect/base",
+]);
+
 // Constraints on a value rather than on its shape, which an outcome is not held to.
 const VALUE_CONSTRAINTS: ReadonlySet<string> = new Set([
   "exclusiveMaximum",
@@ -109,7 +116,6 @@ const APPLIES_TO: Readonly<Record<string, string>> = {
   minContains: "array",
   minItems: "array",
   prefixItems: "array",
-  unevaluatedItems: "array",
   uniqueItems: "array",
   maxLength: "string",
   minLength: "string",
@@ -268,6 +274,18 @@ function convertKey(
   position: Position,
 ): void {
   if (NOT_JSON_SCHEMA.has(key) || key.startsWith("x-") || key === "nullable") {
+    return;
+  }
+  if (key === "$schema" && READ_AS.has(value)) return;
+  // Dropped once the rest is converted, as `additionalProperties: false` is.
+  const opened =
+    key === "unevaluatedProperties" &&
+    value === false &&
+    conversion.side === "output" &&
+    !position.reversed;
+  const problem = opened ? undefined : keywordProblem(key, where);
+  if (problem !== undefined) {
+    conversion.problems.push(problem);
     return;
   }
   // `nullable: true` beside a type is how OpenAPI 3.0 admits null, and is a type by now. Read
@@ -506,8 +524,7 @@ function closedInput(
   if (
     !isObject ||
     converted.$ref !== undefined ||
-    converted.additionalProperties !== undefined ||
-    converted.unevaluatedProperties !== undefined
+    converted.additionalProperties !== undefined
   ) {
     return converted;
   }

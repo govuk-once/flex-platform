@@ -4,7 +4,12 @@ import { compareCandidate } from "./compare-schemas.ts";
 import { loadDerive } from "./derive-module.ts";
 import type { AnyGatewayConfig } from "./load-config.ts";
 import { OfflineSourceError, schemaSources } from "./schema-sources.ts";
-import { type SchemaVersion, versionAfter } from "./schema-store.ts";
+import {
+  schemasProblems,
+  SchemaStoreError,
+  type SchemaVersion,
+  versionAfter,
+} from "./schema-store.ts";
 
 // Whether the latest version is still what the gateway's driver derives. Generation reads the
 // committed version, not what it was derived from, so a configuration that declares its schemas
@@ -55,6 +60,15 @@ export async function checkDerivation(
   } catch (error) {
     if (offline(error)) return;
     throw error;
+  }
+
+  // As `pnpm schemas` holds it before comparing it, since the comparison reads what a version holds.
+  const unusable = schemasProblems(candidate);
+  if (unusable.length > 0) {
+    throw new SchemaStoreError(
+      `The schemas derived for gateway "${config.id}"`,
+      unusable,
+    );
   }
 
   const next = versionAfter(versions.map(({ version }) => version));

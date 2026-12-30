@@ -107,11 +107,13 @@ describe("checkGateway", () => {
   );
 
   it("does not mistake an inherited member for a declared operation", () => {
-    // A plain lookup of "constructor" finds Object.prototype's, so the missing schemas would
+    // A plain lookup of "hasOwnProperty" finds Object.prototype's, so the missing schemas would
     // pass unnoticed. The check reads own properties only.
     expect(
-      problemsOf(() => checkGateway(gateway({ constructor: {} }), schemas({}))),
-    ).toEqual(['operation "constructor" has no schemas']);
+      problemsOf(() =>
+        checkGateway(gateway({ hasOwnProperty: {} }), schemas({})),
+      ),
+    ).toEqual(['operation "hasOwnProperty" has no schemas']);
   });
 
   it("holds what is reported beside a result to one scalar type", () => {
@@ -207,17 +209,21 @@ describe("checkGateway", () => {
     },
   );
 
-  it("refuses an operation named then, which would make its client look like a promise", () => {
+  it.each([
+    ["then", "its client would be taken for a promise"],
+    ["toJSON", "writing its client as JSON would call it"],
+    ["toString", "writing its client as text would call it"],
+    ["valueOf", "converting its client to a value would call it"],
+    ["constructor", "it would be taken for what made its client"],
+  ])("refuses an operation named %s", (name, reason) => {
     expect(
       problemsOf(() =>
         checkGateway(
-          gateway({ getUser: {}, then: {} }),
-          schemas({ getUser: opSchemas, then: opSchemas }),
+          gateway({ getUser: {}, [name]: {} }),
+          schemas({ getUser: opSchemas, [name]: opSchemas }),
         ),
       ),
-    ).toEqual([
-      'an operation cannot be named "then": its client would be taken for a promise',
-    ]);
+    ).toEqual([`an operation cannot be named "${name}": ${reason}`]);
   });
 
   it("reports a schedule's problems beside every other", () => {
@@ -239,6 +245,38 @@ describe("checkGateway", () => {
       'schemas declare operation "pong", which the configuration does not',
       'schedule "tidy" runs at "rate(1 day)", which is not accepted: it must be cron(minutes hours day-of-month month day-of-week year): rate(...) and at(...) are not accepted',
     ]);
+  });
+
+  it("refuses a character that does not display in any of the configuration's descriptions", () => {
+    const config = (description: string) =>
+      ({
+        ...gateway({ ping: { description } }),
+        description,
+        schedules: {
+          tidy: {
+            description,
+            schedule: "cron(0 3 * * ? *)",
+            run: () => Promise.resolve(),
+          },
+        },
+      }) as unknown as AnyGatewayConfig;
+    const problems = (description: string) =>
+      problemsOf(() =>
+        checkGateway(config(description), schemas({ ping: opSchemas })),
+      );
+    const why =
+      "has a description that holds a character that does not display (U+202E)";
+
+    expect(problems("Reads\u202E a record")).toEqual(
+      expect.arrayContaining([
+        `the configuration ${why}`,
+        `operation "ping" ${why}`,
+        `schedule "tidy" ${why}`,
+      ]),
+    );
+    expect(problems("Reads\u00A0a\nrecord").join("\n")).not.toContain(
+      "does not display",
+    );
   });
 
   it("puts the gateway id and every problem in the message", () => {

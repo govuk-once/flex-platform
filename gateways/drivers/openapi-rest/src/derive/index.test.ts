@@ -2859,3 +2859,83 @@ describe("derive, what the document holds", () => {
     ]);
   });
 });
+
+// A document can hold an `$id` that turns a `$ref` beside it from the definition it reads as to a
+// schema that admits anything, so what a reviewer reads is not what the validator checks.
+describe("a document that moves what a reference names", () => {
+  const moved = (name: string) => ({
+    $id: "sub/",
+    $defs: { S: { $id: name } },
+    $ref: `#/components/schemas/${name}`,
+  });
+  const WHY = "which changes what a reference names or how a schema is read";
+
+  it("is refused in a body", async () => {
+    const spec = {
+      ...document(
+        {
+          "/things": {
+            post: {
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: { a: moved("Strict") },
+                    },
+                  },
+                },
+              },
+              responses: ok(THING),
+            },
+          },
+        },
+        { schemas: { Strict: THING } },
+      ),
+      openapi: "3.1.0",
+    };
+
+    const problems = await problemsOf(
+      deriving(spec, { add: { upstream: "POST /things" } }),
+    );
+    expect(problems).toEqual([
+      expect.stringContaining(`uses "$id", ${WHY}`),
+      expect.stringContaining(`uses "$defs", ${WHY}`),
+    ]);
+  });
+
+  it("is refused in a path parameter, where it would reach another path", async () => {
+    const spec = {
+      ...document(
+        {
+          "/v1/{id}": {
+            get: {
+              parameters: [
+                {
+                  name: "id",
+                  in: "path",
+                  required: true,
+                  schema: moved("Digits"),
+                },
+              ],
+              responses: ok(THING),
+            },
+          },
+          "/v1/admin": { get: { responses: ok(THING) } },
+        },
+        { schemas: { Digits: { type: "string", pattern: "^[0-9]+$" } } },
+      ),
+      openapi: "3.1.0",
+    };
+
+    const problems = await problemsOf(
+      deriving(spec, {
+        get: { upstream: "GET /v1/{id}", parameters: { id: { in: "path" } } },
+      }),
+    );
+    expect(problems).toEqual([
+      expect.stringContaining(`uses "$id", ${WHY}`),
+      expect.stringContaining(`uses "$defs", ${WHY}`),
+    ]);
+  });
+});
