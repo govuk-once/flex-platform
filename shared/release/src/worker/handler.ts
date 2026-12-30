@@ -7,7 +7,7 @@ import {
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 
 import type { MessageLog } from "./message.ts";
-import { askedFor, eachMessage, messageLog, releaseFor } from "./message.ts";
+import { askedFor, eachMessage, releaseFor } from "./message.ts";
 import {
   release,
   type ReleaseAws,
@@ -62,14 +62,8 @@ export function createReleaseHandler(options: ReleaseHandlerOptions) {
   ): Promise<SqsBatchResponse> => {
     const timeLeft = () =>
       context.getRemainingTimeInMillis() - RECORDING_TIME_MS;
-    return eachMessage(event, (record) =>
-      handle(
-        options,
-        targets,
-        timeLeft,
-        messageLog(record, { context, now: options.now }),
-        record.body,
-      ),
+    return eachMessage(event, { context, now: options.now }, (log, body) =>
+      handle(options, targets, timeLeft, log, body),
     );
   };
 }

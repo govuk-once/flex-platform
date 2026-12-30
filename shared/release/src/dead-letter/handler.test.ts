@@ -1,3 +1,4 @@
+import { traceIdFor } from "@repo/cloudfront-js-utils/trace-id-for";
 import type { ReleaseRecord } from "@repo/shared-common/release-table";
 import {
   messageFor,
@@ -198,6 +199,58 @@ describe("createDeadLetterHandler", () => {
           details: { messageId: MESSAGE_ID, durationMs: 0 },
         },
       },
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["an event with no records", {}],
+    ["no event at all", null],
+    ["records that aren't a list", { Records: "SYNTHETIC" }],
+    ["a record that isn't one", { Records: [null] }],
+    [
+      "a message ID that isn't text",
+      { Records: [{ messageId: { text: "SYNTHETIC" }, body: messageFor() }] },
+    ],
+    [
+      "a body that isn't text",
+      { Records: [{ messageId: "SYNTHETIC", body: 5 }] },
+    ],
+  ])("lets go of %s, naming nothing from it", async (_, forged) => {
+    const logs = captureLogs();
+
+    const response = await handlerWith(new FakeTable())(forged as SqsEvent);
+
+    expect(response).toEqual({ batchItemFailures: [] });
+    expect(logs).toEqual([
+      {
+        level: "ERROR",
+        message: "telemetry",
+        ...IDS,
+        traceId: traceIdFor("lambda-request-1", NOW / 1000),
+        telemetry: { event: "release_invalid", details: { durationMs: 0 } },
+      },
+    ]);
+  });
+
+  it("logs no message ID that isn't of one's form, nor text beside it", async () => {
+    const logs = captureLogs();
+
+    const response = await handlerWith(new FakeTable())({
+      Records: [
+        {
+          messageId: "SYNTHETIC",
+          body: "SYNTHETIC",
+          attributes: { SentTimestamp: { valueOf: "SYNTHETIC" } },
+          messageAttributes: null,
+        },
+      ],
+    } as unknown as SqsEvent);
+
+    expect(response).toEqual({ batchItemFailures: [] });
+    expect(logs).toEqual([
+      expect.objectContaining({
+        telemetry: { event: "release_invalid", details: { durationMs: 0 } },
+      }),
     ]);
   });
 });
