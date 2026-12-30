@@ -1,7 +1,7 @@
 import { Stack } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { Match } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { buildNetwork } from "../../test/network.ts";
 import { cdkApp } from "../cdk-app.ts";
@@ -230,6 +230,36 @@ describe("NetworkVpc", () => {
           "^NetworkRestrictDefaultSecurityGroupLogsPolicy",
         ),
       ]),
+    });
+  });
+
+  it("lets the function that empties the default security group write to its own log group alone", () => {
+    const template = Template.fromStack(buildNetwork().stack);
+    const [roleId] = Object.keys(
+      template.findResources("AWS::IAM::Role", {
+        Properties: {
+          Policies: Match.arrayWith([
+            Match.objectLike({ PolicyName: "Inline" }),
+          ]),
+        },
+      }),
+    );
+    assert.isDefined(roleId);
+
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyName: "WriteLogs",
+      Roles: [{ Ref: roleId }],
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: ["logs:CreateLogStream", "logs:PutLogEvents"],
+          }),
+        ]),
+      },
+    });
+    // CDK's default, AWS's managed policy, may write to any log group and create more.
+    template.allResourcesProperties("AWS::IAM::Role", {
+      ManagedPolicyArns: Match.absent(),
     });
   });
 

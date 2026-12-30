@@ -282,7 +282,9 @@ CDK empties the group with a function of its own. Lambda would give that functio
 its own making when it first writes. So `NetworkVpc` points the function's logging at a
 `PlatformLogGroup` instead, `/flex/network/<environment>/restrict-default-security-group`.
 `NetworkVpc` finds the function by its construct path. So if a CDK upgrade moves the function,
-synth fails, rather than leaving it to log somewhere unseen.
+synth fails, rather than leaving it to log somewhere unseen. The function's role may write to that
+log group alone: `NetworkVpc` removes the AWS managed policy CDK gives it, which allows any log
+group in the account.
 
 ## The caller token's keys
 
