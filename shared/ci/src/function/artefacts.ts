@@ -13,6 +13,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { isSha256Hex } from "@repo/cloudfront-js-utils/is-sha256-hex";
 
+import { awsClient } from "./aws-client.ts";
 import type { CiUploads } from "./types.ts";
 
 /** A version a domain uploaded, and the bundle it names. */
@@ -48,7 +49,7 @@ export interface VersionClaimOptions {
 
 export function createVersionClaim(options: VersionClaimOptions): ClaimVersion {
   const { table, region } = options.uploads;
-  const client = options.client ?? new DynamoDBClient({ region });
+  const client = options.client ?? new DynamoDBClient(awsClient(region));
 
   return async (artefact) => {
     try {
@@ -89,7 +90,7 @@ export function createArtefactFinder(
   options: ArtefactFinderOptions,
 ): FindArtefact {
   const { table, region } = options.uploads;
-  const client = options.client ?? new DynamoDBClient({ region });
+  const client = options.client ?? new DynamoDBClient(awsClient(region));
 
   return async (domain, version) => {
     const { Item } = await client.send(

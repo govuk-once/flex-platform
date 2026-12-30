@@ -7,7 +7,8 @@
 
 import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
-import type { UnexpectedErrorSummary } from "@repo/utils/describe-unexpected-error";
+import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { loggableErrorName } from "@repo/utils/loggable-error-name";
 
 export type CiEventName =
   | "ci_token_missing"
@@ -45,8 +46,9 @@ export interface RequestLine {
   readonly keysFetchMs: number | undefined;
 }
 
-// A reason is a fixed code. The IDs are GitHub's, from a verified token. The environment and
-// domain are there only once they are names the config holds.
+// A reason is a fixed code, or the name of the error that failed the request. The IDs are GitHub's,
+// from a verified token. The environment and domain are there only once they are names the config
+// holds.
 export interface OutcomeDetails {
   readonly reason?: string;
   readonly repositoryId?: string;
@@ -92,14 +94,22 @@ export function logOutcome(
   );
 }
 
+/** `details` is what the function knew of the request when it failed. */
 export function logFailure(
   { requestIds, durationMs, keysFetchMs }: RequestLine,
-  error: UnexpectedErrorSummary,
+  error: unknown,
+  { environment, domain, ...details }: OutcomeDetails = {},
 ): void {
   logTelemetry(
     "ERROR",
     "ci_failed",
-    { durationMs, keysFetchMs, frames: error.frames },
-    requestIds,
+    {
+      durationMs,
+      keysFetchMs,
+      ...details,
+      reason: loggableErrorName(error),
+      frames: describeUnexpectedError(error).frames,
+    },
+    { ...requestIds, environment, domain },
   );
 }

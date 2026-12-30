@@ -9,7 +9,6 @@ import {
   CI_TOKEN_HEADER,
   CORRELATION_ID_HEADER,
 } from "@repo/platform-contract/headers";
-import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
 import { heldValue } from "@repo/utils/held-value";
 import { isTraceId } from "@repo/utils/is-trace-id";
 
@@ -27,7 +26,7 @@ import {
   type RouteDefinition,
 } from "./router.ts";
 import { ROUTES } from "./routes/index.ts";
-import type { RequestLine } from "./telemetry.ts";
+import type { OutcomeDetails, RequestLine } from "./telemetry.ts";
 import { logFailure, logOutcome } from "./telemetry.ts";
 import type { Pipeline } from "./token.ts";
 
@@ -53,6 +52,8 @@ export function createCiHandler(
     const requestIds = { traceId, ...invocationFields(context) };
 
     let keysFetchMs: number | undefined;
+    // Who asked, once the token verifies, and for what, once that is allowed.
+    let known: OutcomeDetails = {};
 
     const request = (): RequestLine => ({
       requestIds,
@@ -84,6 +85,7 @@ export function createCiHandler(
         runId: pipeline.runId,
         commit: pipeline.commit,
       };
+      known = caller;
 
       const found = router(event.requestContext.http.method, event.rawPath);
       if (found.kind === "none") {
@@ -106,17 +108,19 @@ export function createCiHandler(
       }
 
       // Allowed, so the path's names are the config's from here on.
+      const details = { ...caller, ...target };
+      known = details;
       return await found.match.route.handle(options, {
         event,
         traceId,
         pipeline,
         target,
         params: found.match.params,
-        details: { ...caller, ...target },
+        details,
         request,
       });
     } catch (error) {
-      logFailure(request(), describeUnexpectedError(error));
+      logFailure(request(), error, known);
       return internalError(traceId);
     }
   };
