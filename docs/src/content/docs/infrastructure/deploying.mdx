@@ -63,7 +63,7 @@ For platform-dev, the waves are:
 
 The workflow has four wave jobs. If a stage's stacks would need a fifth wave, its plan fails
 before anything deploys. A test holds every stage in config to four waves. To add a wave, add a
-job to the workflow and change `DEPLOY_WAVES`.
+job and a plan output to the workflow and change `DEPLOY_WAVES`. A test holds the two to each other.
 
 One deploy of a stage runs at a time. The others wait, oldest first.
 
