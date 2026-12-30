@@ -9,6 +9,7 @@ import {
   crossRegionParameterName,
   CrossRegionParameters,
 } from "./cross-region-parameters.ts";
+import { FunctionLogGroupCheck } from "./validation/function-log-group-check.ts";
 import { LogGroupCheck } from "./validation/log-group-check.ts";
 
 const HOST = crossRegionParameterName("shared", "ci-origin-host");
@@ -28,6 +29,7 @@ function testStack(checks = false): { app: App; stack: Stack } {
     Validations.of(app).addPlugins(
       new AwsSolutionsChecks(app),
       new LogGroupCheck(),
+      new FunctionLogGroupCheck(),
     );
   }
   const stack = new Stack(app, "Test", {

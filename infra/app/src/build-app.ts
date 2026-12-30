@@ -2,6 +2,7 @@ import { ORIGIN_REQUEST_LOG_REGION } from "@repo/frontdoor-infra";
 import {
   ApiIamCheck,
   BucketHttpsCheck,
+  FunctionLogGroupCheck,
   FunctionUrlIamCheck,
   LogGroupCheck,
 } from "@repo/infra-constructs";
@@ -33,6 +34,7 @@ export function buildApp(app: App, stage: StageConfig, target: Target): void {
   Validations.of(app).addPlugins(
     new AwsSolutionsChecks(app, { verbose: true }),
     new LogGroupCheck(),
+    new FunctionLogGroupCheck(),
     new BucketHttpsCheck(),
     new ApiIamCheck(),
     new FunctionUrlIamCheck(),

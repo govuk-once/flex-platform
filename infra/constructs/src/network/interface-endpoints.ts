@@ -80,7 +80,7 @@ export interface InterfaceEndpointsProps {
  * through the accounts those roles are in instead.
  *
  * Private DNS on `execute-api` answers for every name API Gateway gives an API in the region,
- * so nothing in the VPC reaches a public API at such a name, by NAT or any other way.
+ * so a workload that looks such a name up is sent to the endpoint, which reaches no public API.
  *
  * An endpoint costs the same whether it's used or not, so one is added when something calls its
  * API. Traces need none: Lambda's X-Ray daemon sends from outside the VPC.

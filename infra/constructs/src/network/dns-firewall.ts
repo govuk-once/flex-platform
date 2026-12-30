@@ -47,8 +47,9 @@ export interface DnsFirewallProps {
  * - Two rule groups. The block is a group of its own, `*` with no exceptions, which no allowlist
  *   change touches, so an ordinary update or rollback of the allowlist never removes it. The allowlist
  *   is a domain list the allow group's one rule names, so a change to it changes only that list.
- * - Fail closed, set explicitly: if DNS Firewall can't answer, the resolver answers `SERVFAIL`.
- *   AWS applies it only while a rule group is associated with the VPC.
+ * - The VPC fails closed: if DNS Firewall can't answer, the resolver answers `SERVFAIL`. That is
+ *   AWS's default, which nothing here sets, so a deploy doesn't put back a change to it. AWS applies
+ *   it only while a rule group is associated with the VPC.
  * - Resolver query logging, with the firewall's decision and the address a query came from, to a
  *   `PlatformLogGroup`. Resolver doesn't log a query it answers from its cache, so the log shows
  *   names asked for, not how often. A query name can carry data a workload is trying to send out,

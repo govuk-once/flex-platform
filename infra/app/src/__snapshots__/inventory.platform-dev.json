@@ -262,6 +262,10 @@
         "type": "AWS::WAFv2::WebACL"
       },
       {
+        "logicalId": "EdgeWebAclLogDeliveryResourcePolicy0266B2F2",
+        "type": "AWS::Logs::ResourcePolicy"
+      },
+      {
         "logicalId": "EdgeWebAclLogging8385F5A7",
         "type": "AWS::WAFv2::LoggingConfiguration"
       },
@@ -1232,6 +1236,10 @@
       {
         "logicalId": "EdgeWebAcl44C47E06",
         "type": "AWS::WAFv2::WebACL"
+      },
+      {
+        "logicalId": "EdgeWebAclLogDeliveryResourcePolicy0266B2F2",
+        "type": "AWS::Logs::ResourcePolicy"
       },
       {
         "logicalId": "EdgeWebAclLogging8385F5A7",

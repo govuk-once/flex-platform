@@ -554,6 +554,47 @@ describe("validateStages", () => {
       }
     });
 
+    // The other stage, hosting domains that repositories release.
+    function otherStageWith(
+      ...domains: readonly HostedDomainConfig[]
+    ): StageConfig {
+      return {
+        ...OTHER_STAGE,
+        environments: OTHER_STAGE.environments.map((environment) => ({
+          ...environment,
+          domainAccounts: environment.domainAccounts.map((account) => ({
+            ...account,
+            domains,
+          })),
+        })),
+      };
+    }
+
+    it("accepts one repository for several of a stage's domains, and another for another stage's", () => {
+      const other = { ...REPOSITORY, id: "700000002" };
+      expect(() =>
+        validateStages([
+          withRepository({}),
+          otherStageWith(domain("domain-a", other), domain("domain-b", other)),
+        ]),
+      ).not.toThrow();
+    });
+
+    // By its ID, whatever it is called, and whether or not the domain is disabled.
+    it("refuses one repository in two stages", () => {
+      const renamed = { ...REPOSITORY, name: "example-org/renamed" };
+      for (const hosted of [
+        domain("domain-b", renamed),
+        { ...domain("domain-b", renamed), disabled: true as const },
+      ]) {
+        expect(() =>
+          validateStages([withRepository({}), otherStageWith(hosted)]),
+        ).toThrow(
+          "platform-prod domain-b domain: its repository example-org/renamed, 700000001, is one of platform-dev's too, and a repository releases to one stage",
+        );
+      }
+    });
+
     it.each(["example-org/domain-a", "a/b", "Example-Org/Domain.A_1"])(
       "accepts the repository %j",
       (name) => {
@@ -911,15 +952,15 @@ describe("validateStages", () => {
 
     it.each<[GatewayConfig["secret"], string]>([
       [
-        "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer",
+        "arn:aws:secretsmanager:eu-west-2:400000000001:secret:udp/flex/consumer",
         "without the characters Secrets Manager adds",
       ],
       [
-        "arn:aws:secretsmanager:eu-west-1:200000000001:secret:udp/flex/consumer-AbCdEf",
+        "arn:aws:secretsmanager:eu-west-1:400000000001:secret:udp/flex/consumer-AbCdEf",
         "in another region",
       ],
       [
-        "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/*",
+        "arn:aws:secretsmanager:eu-west-2:400000000001:secret:udp/*",
         "with a wildcard",
       ],
     ])("refuses the secret ARN %j, %s", (arn) => {
@@ -931,14 +972,47 @@ describe("validateStages", () => {
     });
 
     it.each([
-      "arn:aws:iam::200000000001:role/*",
-      "arn:aws:iam::200000000001:user/udp",
+      "arn:aws:iam::400000000001:role/*",
+      "arn:aws:iam::400000000001:user/udp",
       "udp-flex-consumer",
     ])("refuses the role ARN %j", (arn) => {
       expect(() =>
         validateStages([withGateways([{ ...UDP, roleArns: [arn] }])]),
       ).toThrow(`udp gateway: ${JSON.stringify(arn)} is not a role's ARN`);
     });
+
+    // The stage's own accounts, another environment's and another stage's.
+    it.each([
+      ["100000000001", "platform-dev shared account"],
+      ["100000000002", "platform-dev/sandbox frontdoor account"],
+      ["100000000003", "platform-dev/sandbox main domain account"],
+      ["300000000001", "platform-prod shared account"],
+      ["300000000002", "platform-prod/prod frontdoor account"],
+      ["300000000003", "platform-prod/prod main domain account"],
+    ])(
+      "refuses an upstream's ARN in the platform's own account %s, in any field",
+      (account, usedBy) => {
+        const secret =
+          `arn:aws:secretsmanager:eu-west-2:${account}:secret:udp/flex/consumer-AbCdEf` as const;
+        const role = `arn:aws:iam::${account}:role/udp-flex-consumer`;
+        const api = `arn:aws:execute-api:eu-west-2:${account}:a1b2c3d4e5`;
+        for (const [field, arn, gateway] of [
+          ["secret", secret, { ...UDP, secret }],
+          ["roleArns", role, { ...UDP, roleArns: [...UDP.roleArns, role] }],
+          [
+            "privateApiArns",
+            api,
+            { ...PRIVATE_API_GATEWAY, privateApiArns: [api] },
+          ],
+        ] as const) {
+          expect(() =>
+            validateStages([withGateways([gateway]), OTHER_STAGE]),
+          ).toThrow(
+            `platform-dev/sandbox main domain account udp gateway: its ${field} names ${arn}, which is in the ${usedBy}, and an upstream is never in an account of the platform's`,
+          );
+        }
+      },
+    );
 
     it("refuses a role listed twice", () => {
       expect(() =>
@@ -958,12 +1032,12 @@ describe("validateStages", () => {
 
     it.each([
       [
-        "arn:aws:execute-api:eu-west-2:200000000001:a1b2c3d4e5/dev/GET/v1",
+        "arn:aws:execute-api:eu-west-2:400000000001:a1b2c3d4e5/dev/GET/v1",
         "with a stage and path",
       ],
-      ["arn:aws:execute-api:eu-west-2:200000000001:*", "with a wildcard"],
+      ["arn:aws:execute-api:eu-west-2:400000000001:*", "with a wildcard"],
       [
-        "arn:aws:execute-api:eu-west-1:200000000001:a1b2c3d4e5",
+        "arn:aws:execute-api:eu-west-1:400000000001:a1b2c3d4e5",
         "in another region",
       ],
       ["a1b2c3d4e5", "by its ID alone"],

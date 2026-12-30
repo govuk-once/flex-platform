@@ -210,6 +210,10 @@ export class ProxyApi extends Construct {
             responseLatency: AccessLogField.contextResponseLatency(),
             integrationLatency: AccessLogField.contextIntegrationLatency(),
             errorResponseType: AccessLogField.contextErrorResponseType(),
+            // Who called, by the connection and by the signature, never by what the request says.
+            sourceIp: AccessLogField.contextIdentitySourceIp(),
+            callerAccount: AccessLogField.contextCallerAccountId(),
+            callerArn: AccessLogField.contextIdentityUserArn(),
             environment,
             domain,
           }),

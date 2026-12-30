@@ -39,7 +39,7 @@ GatewayConfig       { id, hostnames, placement, secret, target, roleArns, privat
 - A domain is defined in `domains.ts`, under the stage that hosts it, with the GitHub repository
   that may release it. The repository is `null` until it exists. One definition serves every
   environment in the stage that hosts the domain, because a domain's code is uploaded once and
-  promoted. One repository may release several domains.
+  promoted. One repository may release several domains, all in one stage.
   - A repository's `id` and `ownerId` are GitHub's IDs for it and for its owner, in digits. A
     repository keeps them when it is renamed or transferred. A repository created later under the
     same name has different IDs.
@@ -135,6 +135,8 @@ of these hold:
 - A domain has the same one repository wherever its stage hosts it, or none anywhere, since one
   upload goes through every environment. A repository's name is `<owner>/<repository>`, and its IDs
   are digits with no leading zero.
+- A repository, by its ID, releases domains in one stage alone. A job chooses the stage it asks,
+  and two stages may have an environment of the same name.
 - Every `promoteFrom` names another environment of its stage. The promotions lead back to an
   environment that publishes. Every domain an environment hosts is also hosted in the environment
   it is promoted from.
@@ -149,4 +151,6 @@ of these hold:
 - An upstream's secret is named by its full ARN in eu-west-2, with the six characters Secrets
   Manager adds. A policy naming anything else would match nothing.
 - Each role ARN names a role, without a wildcard, once.
+- No secret, role or private API ARN is in an account of the platform's, in any stage. An upstream
+  is never one of the platform's own. A secret set to `"create"` names no ARN.
 - A target is `null` or not empty.

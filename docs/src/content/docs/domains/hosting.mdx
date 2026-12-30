@@ -100,7 +100,8 @@ Before it builds any stage, the app checks every domain, including disabled ones
   end with a hyphen.
 - Its name is used once in its environment, across all of the environment's domain accounts. This
   is because the Frontdoor routes by name alone.
-- It has the same repository, or none, wherever its stage hosts it.
+- It has the same repository, or none, wherever its stage hosts it. No other stage's domain has
+  that repository.
 - If its environment's `release` promotes from another environment, the domain is hosted in that
   environment too.
 - Its execution role's name, `domain-<environment>-<name>-execution`, is within IAM's 64
@@ -155,7 +156,11 @@ function: the API reaches the domain's function by name. A domain
 The stage is traced with X-Ray and logs errors. It never logs request or response bodies:
 
 - Its access logs go to `/flex/domain/<environment>/<domain>/api-access`, one JSON line per
-  request.
+  request. A line says who called: `sourceIp`, the address that connected to the API, and
+  `callerAccount` and `callerArn`, the account and principal API Gateway names for the signature.
+  For a request through the Frontdoor, these are CloudFront's address and the edge role. A value
+  API Gateway doesn't have, such as the principal of an unsigned request, is `-`. A line holds none
+  of the headers or path the caller sent.
 - Its execution logs go to `API-Gateway-Execution-Logs_<api id>/default`. The stack creates this
   log group before the stage, so it is encrypted and kept for a year, and API Gateway never creates
   it first.
@@ -282,7 +287,8 @@ alerting, so they notify no one. Someone has to look at them.
 ### Investigating an origin refusal alarm
 
 1. In Logs Insights, query `/flex/domain/<environment>/<domain>/api-access` for the alarm's
-   `errorResponseType` values in its period. Note when they started and how many there were.
+   `errorResponseType` values in its period. Note when they started, how many there were, and the
+   `sourceIp`, `callerAccount` and `callerArn` they came from.
 2. For signing faults, check whether requests through the Frontdoor are failing too. The Frontdoor
    answers them with `x-rejected-by: api-gateway`. At the same time,
    `/flex/frontdoor/<environment>/origin-request`, in the frontdoor account in eu-west-2, logs
@@ -293,8 +299,9 @@ alerting, so they notify no one. Someone has to look at them.
    get a 403 `auth_error` with `x-rejected-by: api-gateway`, while the edge logs
    `origin_request_forwarded`. If so, the API's resource policy no longer allows the edge role.
    Check the domain's stack for drift, and deploy it again. Otherwise, judge the volume and
-   pattern. A scanner's requests are few and spread out. A sustained stream of requests,
-   especially signed ones, is a security incident. Escalate it with the log lines as evidence.
+   pattern. A scanner's requests are few, unsigned and spread out. A sustained stream of requests,
+   especially signed ones, is a security incident. Escalate it with the log lines as evidence. A
+   `callerAccount` that is one of the platform's says where to look first.
 
 ### Errors
 

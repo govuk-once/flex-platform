@@ -62,9 +62,9 @@ export const UDP = {
   hostnames: ["api.udp.example", "auth.udp.example"],
   placement: "private",
   secret:
-    "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer-AbCdEf",
+    "arn:aws:secretsmanager:eu-west-2:400000000001:secret:udp/flex/consumer-AbCdEf",
   target: null,
-  roleArns: ["arn:aws:iam::200000000001:role/udp-flex-consumer"],
+  roleArns: ["arn:aws:iam::400000000001:role/udp-flex-consumer"],
   privateApiArns: [],
 } as const satisfies GatewayConfig;
 
@@ -74,7 +74,7 @@ export const PRIVATE_API_GATEWAY = {
   ...UDP,
   hostnames: ["a1b2c3d4e5.execute-api.eu-west-2.amazonaws.com"],
   placement: "isolated",
-  privateApiArns: ["arn:aws:execute-api:eu-west-2:200000000001:a1b2c3d4e5"],
+  privateApiArns: ["arn:aws:execute-api:eu-west-2:400000000001:a1b2c3d4e5"],
 } as const satisfies GatewayConfig;
 
 // The same gateway with a secret its stack creates, so it assumes no upstream role, and its target
@@ -116,17 +116,22 @@ export function domain(
   return { name, repository };
 }
 
-// One domain with a repository that may release it, and one whose repository doesn't exist yet.
+// The repository that releases platform-prod's domain.
 export const REPOSITORY = {
   name: "example-org/domain-a",
   id: "700000001",
   ownerId: "800000001",
 };
 
-const FIXTURE_DOMAINS: readonly DomainConfig[] = [
-  domain("domain-a", REPOSITORY),
-  domain("domain-b"),
-];
+// One domain with a repository that may release it, and one whose repository doesn't exist yet.
+function fixtureDomains(repository: RepositoryConfig): DomainConfig[] {
+  return [domain("domain-a", repository), domain("domain-b")];
+}
+
+// A repository releases to one stage, so each stage's domain has its own.
+const DEV_DOMAINS = fixtureDomains({ ...REPOSITORY, id: "700000002" });
+const STAGING_DOMAINS = fixtureDomains({ ...REPOSITORY, id: "700000003" });
+const PROD_DOMAINS = fixtureDomains(REPOSITORY);
 
 // A stage's shared account, with its zone named after the account as the others are.
 export function shared(account: string): SharedConfig {
@@ -146,7 +151,7 @@ export const FIXTURE_STAGES = [
         name: "sandbox",
         release: "publish",
         domainAccounts: [
-          domainAccount("sandbox", "main", "100000000003", FIXTURE_DOMAINS),
+          domainAccount("sandbox", "main", "100000000003", DEV_DOMAINS),
         ],
         frontdoor: frontdoor("sandbox", "100000000002"),
         testing: null,
@@ -161,7 +166,7 @@ export const FIXTURE_STAGES = [
         name: "sandbox",
         release: "publish",
         domainAccounts: [
-          domainAccount("sandbox", "main", "200000000003", FIXTURE_DOMAINS),
+          domainAccount("sandbox", "main", "200000000003", STAGING_DOMAINS),
         ],
         frontdoor: frontdoor("sandbox", "200000000002"),
         testing: null,
@@ -180,7 +185,7 @@ export const FIXTURE_STAGES = [
             "dev",
             "main",
             "300000000003",
-            FIXTURE_DOMAINS,
+            PROD_DOMAINS,
             THREE_ZONES,
           ),
         ],
@@ -195,7 +200,7 @@ export const FIXTURE_STAGES = [
             "staging",
             "main",
             "300000000005",
-            FIXTURE_DOMAINS,
+            PROD_DOMAINS,
             THREE_ZONES,
           ),
         ],
@@ -210,7 +215,7 @@ export const FIXTURE_STAGES = [
             "prod",
             "main",
             "300000000007",
-            FIXTURE_DOMAINS,
+            PROD_DOMAINS,
             THREE_ZONES,
           ),
           domainAccount("prod", "second", "300000000008", [], THREE_ZONES),

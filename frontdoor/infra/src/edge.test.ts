@@ -650,7 +650,9 @@ describe("Edge", () => {
       PolicyName: "frontdoor-sandbox-access-logs",
     });
     const [policy] = Object.values(
-      template.findResources("AWS::Logs::ResourcePolicy"),
+      template.findResources("AWS::Logs::ResourcePolicy", {
+        Properties: { PolicyName: "frontdoor-sandbox-access-logs" },
+      }),
     );
     const document = JSON.stringify(
       (policy?.Properties as { PolicyDocument: unknown }).PolicyDocument,
