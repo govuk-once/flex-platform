@@ -55,7 +55,7 @@ in the app:
 - a missing upstream record;
 - an upstream failure.
 
-<Aside type="caution" title="Bindings hold a call to its user, not to a service's records">
+<Aside type="caution" title="A binding holds only the fields it names">
 A gateway verifies the caller token and sets the fields an operation binds from its
 `pairwiseId` and `service`. A field naming the user at another service is not bound, because no
 claim vouches for it. A domain must still check that such an ID belongs to its caller, through the
