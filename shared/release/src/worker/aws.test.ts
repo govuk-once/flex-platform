@@ -323,6 +323,8 @@ describe("the function", () => {
           LoggingConfig: { LogGroup: TARGET.logGroupName },
           Environment: { Variables: { FLEX_ENVIRONMENT: "development" } },
           TracingConfig: { Mode: "Active" },
+          Layers: [],
+          FileSystemConfigs: [],
           Code: {
             S3Bucket: BUCKET,
             S3Key: KEY,
@@ -333,6 +335,25 @@ describe("the function", () => {
           PackageType: "Zip",
           Publish: false,
         },
+      },
+    ]);
+  });
+
+  // An update leaves a setting it doesn't name as it was.
+  it("is updated to have no layers and no file systems, whatever it had", async () => {
+    const { aws, sent } = setUp({});
+
+    await aws
+      .deployAs(TARGET.deployRoleArn, countdown())
+      .lambda.updateConfiguration(DEFINITION);
+
+    expect(sent.lambda).toEqual([
+      {
+        command: "UpdateFunctionConfigurationCommand",
+        input: expect.objectContaining({
+          Layers: [],
+          FileSystemConfigs: [],
+        }) as unknown,
       },
     ]);
   });

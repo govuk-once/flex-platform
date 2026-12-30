@@ -570,6 +570,8 @@ A release sets the function's:
 - `FLEX_ENVIRONMENT`, the environment's name. The code uses it only to build names, such as a
   gateway's function name, and never to choose what it does;
 - tracing, active, so Lambda sends its traces to X-Ray;
+- layers and file systems, to none. A release sends both empty with every configuration, so it
+  removes any that were added by hand, and the function runs only the bundle's code;
 - runtime, `nodejs26.x`, on arm64, with the handler `index.handler`, 1,024 MB of memory and a
   29-second timeout. A domain doesn't choose these. The timeout is how long the domain's API waits
   for the function. On a cold start the API's wait begins before the invocation does, so the domain

@@ -393,6 +393,10 @@ function configuration(definition: FunctionDefinition) {
     LoggingConfig: { LogGroup: definition.logGroupName },
     Environment: { Variables: { ...definition.variables } },
     TracingConfig: { Mode: "Active" },
+    // None, said rather than left out: an update keeps whatever it doesn't name, and either could
+    // put code beside the bundle.
+    Layers: [],
+    FileSystemConfigs: [],
   } satisfies Partial<CreateFunctionCommandInput>;
 }
 
