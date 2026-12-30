@@ -1,6 +1,11 @@
 import { isPlatformName } from "@repo/cloudfront-js-utils/is-platform-name";
 import { buildLambdaFunction } from "@repo/lambda-function/build";
-import { isBucketName, isRegion, isTableName } from "@repo/shared-common";
+import {
+  isAccountId,
+  isBucketName,
+  isRegion,
+  isTableName,
+} from "@repo/shared-common";
 
 import type { DeadLetterConfig } from "../dead-letter/types.ts";
 import type { ReleaseConfig, ReleaseTarget } from "../worker/types.ts";
@@ -45,6 +50,11 @@ function checkConfig(config: ReleaseConfig): void {
   if (!isBucketName(config.bucket) || !isRegion(config.region)) {
     throw new Error(
       `The release worker's bucket, ${JSON.stringify(config.bucket)} in ${JSON.stringify(config.region)}, is not a bucket's name and a region`,
+    );
+  }
+  if (!isAccountId(config.bucketOwner)) {
+    throw new Error(
+      `The release worker's bucket's owner, ${JSON.stringify(config.bucketOwner)}, is not an account's ID`,
     );
   }
   if (!isTableName(config.table)) {

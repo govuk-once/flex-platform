@@ -248,6 +248,10 @@ and nothing else:
   [what the scan found](/flex-platform/domains/releasing/#how-a-release-went) for a release's
   bundle. A tag is never the bundle.
 
+Bucket names are global. So what the API's role, the release worker's and each deploy role may do in
+the bucket, they may do only while the shared account owns it, by `aws:ResourceAccount`. The API
+and the worker also name that account as the bucket's expected owner in each call they make to S3.
+
 The bucket is `shared-domain-code-<account>`, in the stage's shared account. `DomainCodeBucket` in
 `shared/infra` builds it. Its policy refuses, from anyone:
 

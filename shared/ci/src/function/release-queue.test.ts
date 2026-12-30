@@ -40,7 +40,12 @@ describe("createBundleFinder", () => {
     expect(sent).toEqual([
       {
         command: "ListObjectVersionsCommand",
-        input: { Bucket: CONFIG.uploads.bucket, Prefix: KEY, MaxKeys: 1 },
+        input: {
+          Bucket: CONFIG.uploads.bucket,
+          ExpectedBucketOwner: CONFIG.uploads.bucketOwner,
+          Prefix: KEY,
+          MaxKeys: 1,
+        },
       },
     ]);
   });
@@ -114,6 +119,7 @@ describe("createScanFinder", () => {
         command: "GetObjectTaggingCommand",
         input: {
           Bucket: CONFIG.uploads.bucket,
+          ExpectedBucketOwner: CONFIG.uploads.bucketOwner,
           Key: KEY,
           VersionId: VERSION_ID,
         },

@@ -16,6 +16,13 @@ export function isRegion(value: string): boolean {
   return REGION.test(value);
 }
 
+const ACCOUNT_ID = /^\d{12}$/;
+
+/** Whether text is an AWS account's ID: 12 digits. */
+export function isAccountId(value: string): boolean {
+  return ACCOUNT_ID.test(value);
+}
+
 const TABLE_NAME = /^[A-Za-z0-9_.-]{3,255}$/;
 
 /** Whether text is what DynamoDB takes as a table's name. */

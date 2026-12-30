@@ -24,7 +24,10 @@ export interface DeployRoleProps {
   readonly subnetIdsParameterName: string;
   /** The SSM parameter holding the security group every function must have. */
   readonly securityGroupIdParameterName: string;
-  /** The role that releases the domain, by its account and name: the stage's release worker. */
+  /**
+   * The role that releases the domain, by its account and name: the stage's release worker. The
+   * code bucket is in the same account.
+   */
   readonly releaseRole: { readonly account: string; readonly name: string };
   /**
    * The domain's bundles in the shared account's code bucket, as an ARN of objects. Lambda reads
@@ -137,6 +140,10 @@ export class DeployRole extends Construct {
         effect: Effect.ALLOW,
         actions: ["s3:GetObject", "s3:GetObjectVersion"],
         resources: [bundles],
+        // Bucket names are global, so the grant names the account that owns the bucket too.
+        conditions: {
+          StringEquals: { "aws:ResourceAccount": releaseRole.account },
+        },
       }),
       new PolicyStatement({
         effect: Effect.ALLOW,

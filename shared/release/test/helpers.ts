@@ -20,6 +20,8 @@ import type { ReleaseConfig, ReleaseTarget } from "../src/worker/types.ts";
 
 export const BUCKET = "shared-domain-code-000000000000";
 
+export const BUCKET_OWNER = "000000000000";
+
 /** The same hash as Lambda gives it. */
 export const CODE_SHA256 = Buffer.from(SHA256, "hex").toString("base64");
 
@@ -38,6 +40,7 @@ export const TARGET: ReleaseTarget = {
 
 export const CONFIG: ReleaseConfig = {
   bucket: BUCKET,
+  bucketOwner: BUCKET_OWNER,
   region: "eu-west-2",
   table: "shared-releases",
   targets: [TARGET],

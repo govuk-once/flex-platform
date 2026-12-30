@@ -202,6 +202,9 @@ describe("DomainStack", () => {
                 Effect: "Allow",
                 Action: ["s3:GetObject", "s3:GetObjectVersion"],
                 Resource: `arn:aws:s3:::shared-domain-code-${PROD.shared.account}/domain-a/bundle/*.zip`,
+                Condition: {
+                  StringEquals: { "aws:ResourceAccount": PROD.shared.account },
+                },
               },
             ]),
           },

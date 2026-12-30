@@ -263,6 +263,11 @@ describe("buildCiFunction", () => {
       "bucket",
     ],
     [
+      "a bucket whose owner isn't an account",
+      { uploads: { ...CONFIG.uploads, bucketOwner: "shared" } },
+      "owner",
+    ],
+    [
       "a bucket in no region",
       { uploads: { ...CONFIG.uploads, region: "" } },
       "bucket",

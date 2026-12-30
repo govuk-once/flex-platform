@@ -81,7 +81,11 @@ function roleStatements(built: Template) {
     role?.Properties as {
       Policies: {
         PolicyDocument: {
-          Statement: { Action: string | string[]; Resource: unknown }[];
+          Statement: {
+            Action: string | string[];
+            Resource: unknown;
+            Condition?: unknown;
+          }[];
         };
       }[];
     }
@@ -276,6 +280,17 @@ describe("ReleaseWorker", () => {
     ]);
   });
 
+  // Bucket names are global.
+  it("may read a bundle only in a bucket its own account owns", () => {
+    const read = roleStatements(Template.fromStack(build().stack)).filter(
+      ({ Action }) => Action.includes("s3:GetObject"),
+    );
+
+    expect(read.map(({ Condition }) => Condition)).toEqual([
+      { StringEquals: { "aws:ResourceAccount": ACCOUNT } },
+    ]);
+  });
+
   it("assumes no role when it releases nothing", () => {
     const actions = roleStatements(
       Template.fromStack(
@@ -291,6 +306,7 @@ describe("ReleaseWorker", () => {
     const code = bundle();
 
     expect(code).toContain(`bucket: "${BUCKET}"`);
+    expect(code).toContain(`bucketOwner: "${ACCOUNT}"`);
     expect(code).toContain(`deployRoleArn: "${TARGET.deployRoleArn}"`);
     expect(code).toContain(`functionName: "${TARGET.functionName}"`);
     expect(code).toContain('table: "shared-releases"');
