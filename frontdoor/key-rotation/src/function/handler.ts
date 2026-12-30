@@ -1,4 +1,4 @@
-// Key rotation's Lambda handler. The schedule invokes it with its own event, which asks for a run;
+// Key rotation's Lambda handler. The schedule invokes it with an empty event, which asks for a run;
 // a person invokes it with `{ "revoke": "<kid>" }` to remove a key at once, before the run.
 
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
@@ -6,22 +6,27 @@ import type { InvocationContext } from "@repo/lambda-function";
 import { invocationFields, invocationTraceId } from "@repo/lambda-function";
 import { isKeyId } from "@repo/platform-contract/key-id";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { isRecord } from "@repo/utils/is-record";
 import { loggableErrorName } from "@repo/utils/loggable-error-name";
 
 import type { KeyPolicy } from "./policy.ts";
 import { revoke } from "./revoke.ts";
 import { KeyCheckFailed, rotate, type RotationPorts } from "./rotation.ts";
 
-// The key a person asked to revoke, if the event names one.
+// The key a person asked to revoke, if the event names one. Any other field is refused: a misspelt
+// `revoke` would otherwise do a run, and answer as if the key had gone.
 function keyToRevoke(event: unknown): string | undefined {
-  if (typeof event === "object" && event !== null && "revoke" in event) {
-    const { revoke: keyId } = event;
-    if (typeof keyId !== "string" || !isKeyId(keyId)) {
-      throw new Error("revoke must name a key ID");
-    }
-    return keyId;
+  if (!isRecord(event)) throw new Error("The event must be an object");
+  const fields = Object.keys(event);
+  if (fields.length === 0) return undefined;
+  if (fields.some((field) => field !== "revoke")) {
+    throw new Error("The event may hold only revoke");
   }
-  return undefined;
+  const { revoke: keyId } = event;
+  if (typeof keyId !== "string" || !isKeyId(keyId)) {
+    throw new Error("revoke must name a key ID");
+  }
+  return keyId;
 }
 
 export function createHandler(

@@ -119,6 +119,7 @@ describe("KeyRotation", () => {
           ],
         },
         RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 },
+        Input: "{}",
       },
     });
     template.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {

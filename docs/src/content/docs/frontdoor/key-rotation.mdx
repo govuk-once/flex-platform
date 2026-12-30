@@ -90,7 +90,8 @@ request with a 500. Nothing else starts a run, so the schedule is the one place 
 
 To remove a key at once, invoke the function with `{ "revoke": "<kid>" }`. The function revokes
 the key, then does a run like any other. Nothing retries a revocation that fails, so wait for the
-function's answer.
+function's answer. The function refuses an event with any other field, such as a misspelt `revoke`,
+and changes nothing. The schedule sends an empty event, `{}`, which asks only for a run.
 
 The revocation needs nothing but the tables. It reads them, then writes one transaction that:
 
