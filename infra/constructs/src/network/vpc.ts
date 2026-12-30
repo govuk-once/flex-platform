@@ -258,6 +258,8 @@ export class NetworkVpc extends Construct {
       },
     );
     handler.node.addDependency(policy);
+    // CDK's own grant to log, which reaches every log group in the account and may create more.
+    role.addPropertyDeletionOverride("ManagedPolicyArns");
     Validations.of(policy).acknowledge(...logs.acknowledgements);
   }
 }
