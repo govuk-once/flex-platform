@@ -37,7 +37,7 @@ See [Schedules](/flex-platform/gateways/schedules/#where-a-script-lives) for `sc
     "codegen": "gateway-codegen",
     "schemas": "gateway-schemas",
     "fixtures": "gateway-fixtures",
-    "lint": "eslint gateway.config.ts config/",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -74,7 +74,8 @@ export { service as default } from "@repo/eslint-config";
 
 The `service` preset blocks common network globals and builtins, to help keep upstream access in
 the driver. It is a lint check, not complete network isolation. Review dependencies and custom
-handlers for transport access too. Run `pnpm install` to link the package.
+handlers for transport access too. The `lint` script checks every file in the package, and a test
+holds each gateway's package to it. Run `pnpm install` to link the package.
 
 ## 2. Configure the gateway
 

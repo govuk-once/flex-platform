@@ -16,11 +16,15 @@ function packagesAt(pattern: string): string[] {
     .map(path.dirname);
 }
 
-function packageName(directory: string): string {
-  const manifest = JSON.parse(
+interface Manifest {
+  name: string;
+  scripts?: Record<string, string>;
+}
+
+function manifestOf(directory: string): Manifest {
+  return JSON.parse(
     fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8"),
-  ) as { name: string };
-  return manifest.name;
+  ) as Manifest;
 }
 
 // What holds a file of the package to its boundary, under the package's own config or a preset.
@@ -54,6 +58,11 @@ describe("a gateway's package", () => {
 
     expect(expected).toMatchObject({ noInlineConfig: true });
     expect(await boundary(directory, file)).toEqual(expected);
+  });
+
+  // A script that names its files misses a handler or a schedule's script written elsewhere.
+  it.each(gateways)("%s lints all of its files", (directory) => {
+    expect(manifestOf(directory).scripts?.["lint"]).toBe("eslint .");
   });
 });
 
@@ -95,7 +104,7 @@ describe("an infrastructure package", () => {
   });
 
   it.each(sections)("%s uses its own section's preset", async (directory) => {
-    const section = /^@repo\/(.+)-infra$/.exec(packageName(directory))?.[1];
+    const section = /^@repo\/(.+)-infra$/.exec(manifestOf(directory).name)?.[1];
     const file = "src/index.ts";
     const expected = await boundary(
       directory,
