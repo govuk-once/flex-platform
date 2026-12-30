@@ -72,8 +72,8 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          # No pnpm cache: this job's packages come from the registry, never from another job.
           node-version-file: ".nvmrc"
-          cache: "pnpm"
 
       # For the CDK CLI and the check. The assembly deploys as it is, so nothing is built again.
       - name: Install dependencies
