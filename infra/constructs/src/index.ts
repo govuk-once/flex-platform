@@ -63,6 +63,10 @@ export {
   BucketHttpsCheck,
 } from "./validation/bucket-https-check.ts";
 export {
+  FUNCTION_LOG_GROUP_RULE,
+  FunctionLogGroupCheck,
+} from "./validation/function-log-group-check.ts";
+export {
   FUNCTION_URL_IAM_RULE,
   FunctionUrlIamCheck,
 } from "./validation/function-url-iam-check.ts";

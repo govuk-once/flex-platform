@@ -12,6 +12,7 @@ import { NetworkParameters } from "../src/network/network-parameters.ts";
 import { NetworkVpc } from "../src/network/vpc.ts";
 import { WorkloadSecurityGroup } from "../src/network/workload-security-group.ts";
 import { BucketHttpsCheck } from "../src/validation/bucket-https-check.ts";
+import { FunctionLogGroupCheck } from "../src/validation/function-log-group-check.ts";
 import { LogGroupCheck } from "../src/validation/log-group-check.ts";
 
 export const ACCOUNT = "123456789012";
@@ -73,6 +74,7 @@ export function buildNetwork(
     Validations.of(app).addPlugins(
       new AwsSolutionsChecks(app),
       new LogGroupCheck(),
+      new FunctionLogGroupCheck(),
       new BucketHttpsCheck(),
     );
   }

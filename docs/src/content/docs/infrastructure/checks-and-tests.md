@@ -22,6 +22,7 @@ includes a resource a construct creates for itself. Each rule has a construct th
 | Check | Rule | Construct | A resource must |
 |---|---|---|---|
 | `LogGroupCheck` | `Flex-LogGroup` | `PlatformLogGroup` | Keep its logs for a year, be encrypted with a KMS key, be protected from deletion, and be retained when its stack is deleted |
+| `FunctionLogGroupCheck` | `Flex-FunctionLogGroup` | `platformFunction` | Be a Lambda function that names the log group it writes to, in its own stack or another, since Lambda creates one of its own for a function that names none |
 | `BucketHttpsCheck` | `Flex-BucketHttps` | `PlatformBucket` | Have a policy that denies, to anyone, every request to the bucket and its objects over plain HTTP, and over TLS older than 1.2, each in a statement with no other condition |
 | `ApiIamCheck` | `Flex-ApiIam` | `ProxyApi`, in `@repo/domain-infra` | Be an API Gateway method with IAM authorisation, so API Gateway verifies each request's SigV4 signature and holds the signer to the API's resource policy, which for a domain admits the Frontdoor's edge role alone |
 | `FunctionUrlIamCheck` | `Flex-FunctionUrlIam` | [`cloudFrontFunctionUrl`](/flex-platform/infrastructure/building-blocks/#a-function-behind-cloudfront) | Be a Lambda function URL with IAM authorisation, so Lambda verifies each request's SigV4 signature and runs the function only for a signer IAM allows |
