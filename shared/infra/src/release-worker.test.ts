@@ -161,9 +161,9 @@ describe("ReleaseWorker", () => {
     );
   });
 
-  // A purge drops releases asked for. A message sent to the dead-letter queue would be taken for a
-  // release the queue gave up on.
-  it("refuses, from anyone, a purge, moving messages out of either queue, and sending one to the dead-letter queue", () => {
+  // A purge drops releases asked for, or yet to be recorded as given up. A message sent to the
+  // dead-letter queue would be taken for a release the queue gave up on.
+  it("refuses, from anyone, purging or moving messages out of either queue, and sending one to the dead-letter queue", () => {
     const built = Template.fromStack(build().stack);
     const denied = (queueName: string) =>
       queueStatements(built, queueName)
@@ -176,6 +176,7 @@ describe("ReleaseWorker", () => {
     ]);
     expect(denied("shared-release-dead-letter.fifo")).toEqual([
       "sqs:SendMessage",
+      "sqs:PurgeQueue",
       "sqs:StartMessageMoveTask",
     ]);
   });
