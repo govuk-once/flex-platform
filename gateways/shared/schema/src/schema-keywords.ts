@@ -64,14 +64,26 @@ const RESOLUTION_KEYWORDS: ReadonlySet<string> = new Set([
   "definitions",
 ]);
 
-/** What is wrong with one keyword of the schema at `where`, if it is one of those. */
-export const resolutionProblem = (
-  key: string,
-  where: string,
-): string | undefined =>
-  RESOLUTION_KEYWORDS.has(key)
-    ? `${where} uses "${key}", which changes what a reference names or how a schema is read`
-    : undefined;
+/**
+ * Keywords whose effect depends on what the schemas around them matched. Schemas are compared one
+ * at a time, which can't place such an effect, so no version holds one, and `schemaAjv` applies
+ * neither.
+ */
+export const UNEVALUATED_KEYWORDS: ReadonlySet<string> = new Set([
+  "unevaluatedItems",
+  "unevaluatedProperties",
+]);
+
+/** What is wrong with one keyword of the schema at `where`, if it is one of either set. */
+export function keywordProblem(key: string, where: string): string | undefined {
+  if (RESOLUTION_KEYWORDS.has(key)) {
+    return `${where} uses "${key}", which changes what a reference names or how a schema is read`;
+  }
+  if (UNEVALUATED_KEYWORDS.has(key)) {
+    return `${where} uses "${key}", whose effect depends on what the schemas around it match`;
+  }
+  return undefined;
+}
 
 /**
  * The bounds that count matches rather than measure a value. With no `contains` to count they

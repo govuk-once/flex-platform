@@ -615,3 +615,33 @@ describe("fields an object inherits rather than holds", () => {
     ).toBe(true);
   });
 });
+
+describe("a pattern beside a condition", () => {
+  it("is answered for whichever way the condition goes, with nothing tracked", async () => {
+    const dir = path.join(tmp, "conditional");
+    const conditional: GatewaySchemas = {
+      operations: {
+        op: {
+          input: {
+            type: "object",
+            patternProperties: { "^x-": { type: "string" } },
+            if: { properties: { kind: { const: "a" } } },
+            then: { properties: { value: { type: "string", minLength: 1 } } },
+          },
+          outcomes: { ok: { type: "null" } },
+        },
+      },
+    };
+    await emitValidators(conditional, dir);
+    const { validators } = (await import(
+      pathToFileURL(path.join(dir, "index.js")).href
+    )) as { validators: { op: { input: Validator } } };
+
+    expect(validators.op.input({ kind: "b", "x-t": "ok" })).toBe(true);
+    expect(validators.op.input({ kind: "b", "x-t": 1 })).toBe(false);
+    expect(validators.op.input({ kind: "a", value: "" })).toBe(false);
+    expect(await readFile(path.join(dir, "schemas.js"), "utf-8")).not.toContain(
+      "evaluated",
+    );
+  });
+});

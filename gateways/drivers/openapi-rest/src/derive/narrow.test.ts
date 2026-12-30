@@ -279,6 +279,21 @@ describe("narrowInto", () => {
     ]);
   });
 
+  it.each(["unevaluatedItems", "unevaluatedProperties"])(
+    "refuses %s, wherever it is written",
+    (key) => {
+      const problems: string[] = [];
+      narrowingProblems(
+        { [key]: false, properties: { a: { [key]: true } } },
+        "here",
+        problems,
+      );
+
+      const uses = `uses "${key}", whose effect depends on what the schemas around it match`;
+      expect(problems).toEqual([`here ${uses}`, `here.properties.a ${uses}`]);
+    },
+  );
+
   it("refuses a name an object literal would read as its prototype, wherever it is written", () => {
     const problems: string[] = [];
     // Parsed, since a literal written here would set the prototype instead.
