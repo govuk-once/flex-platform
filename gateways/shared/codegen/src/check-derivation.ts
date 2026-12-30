@@ -12,9 +12,10 @@ import { type SchemaVersion, versionAfter } from "./schema-store.ts";
 // declares. Read as `pnpm schemas` reads it, through compareCandidate: what that would write a
 // version for fails here, and nothing else does, so a reworded description passes both.
 //
-// Derived without the network, since codegen runs in CI and never reaches an upstream. A driver
-// that has to fetch its upstream's description cannot be derived here, and is not checked: its
-// versions change when someone runs `pnpm schemas`, and the comparison of the versions holds them.
+// Derived from sources that refuse a URL, since codegen runs in CI and never reaches an upstream.
+// A driver that has to fetch its upstream's description cannot be derived here, and is not checked:
+// its versions change when someone runs `pnpm schemas`, and the comparison of the versions holds
+// them.
 
 export class DerivationDriftError extends ProblemsError {
   constructor(gatewayId: string, problems: readonly string[], breaks: boolean) {

@@ -4,7 +4,7 @@ import type {
   SchemaSources,
 } from "@repo/gateway-config";
 import type { JSONSchema } from "@repo/gateway-core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { OpenApiRestDriver, ParameterMapping } from "../index.ts";
 import { openapiRest } from "../index.ts";
@@ -2857,6 +2857,40 @@ describe("derive, what the document holds", () => {
     ).toEqual([
       'schema "A" is held differently as an input, which needs the name "AInput" the document already uses',
     ]);
+  });
+});
+
+// The parser runs in codegen with the process's own network, and must not follow what a document
+// names.
+describe("a document that refers to another", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("is refused without the other being fetched", async () => {
+    const fetched = vi.fn(() => Promise.reject(new Error("no network")));
+    vi.stubGlobal("fetch", fetched);
+    const elsewhere = { $ref: "https://elsewhere.test/schemas.json#/Thing" };
+
+    const problems = await problemsOf(
+      deriving(
+        document({
+          "/things": {
+            get: { responses: ok(elsewhere) },
+            post: { responses: { "200": elsewhere } },
+          },
+        }),
+        {
+          getThing: { upstream: "GET /things" },
+          addThing: { upstream: "POST /things" },
+        },
+      ),
+    );
+
+    expect(problems).toEqual([
+      "Can't resolve external reference: https://elsewhere.test/schemas.json",
+    ]);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });
 

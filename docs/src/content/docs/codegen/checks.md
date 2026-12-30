@@ -121,15 +121,16 @@ checks. For openapi-rest, see
 ## What the driver derives
 
 Codegen generates from the committed version, not from what it was derived from. So it also runs
-the driver's derivation, with the network refused, and compares the result with the latest
-version. It fails if `pnpm schemas` would write a new version. For a gateway whose configuration
-declares its schemas, that means they changed and nobody has run `pnpm schemas` since.
+the driver's derivation, and compares the result with the latest version. The `sources.load` it
+gives the driver reads files in the gateway's directory and refuses every URL. Codegen fails if
+`pnpm schemas` would write a new version. For a gateway whose configuration declares its schemas,
+that means they changed and nobody has run `pnpm schemas` since.
 
 Codegen compares them the way `pnpm schemas` does, using the
 [compatibility rules](/flex-platform/gateways/compatibility/). A reworded `description` or a
 change of order writes no version, so it fails nothing here either.
 
 Some drivers have to fetch the upstream's description to derive, as openapi-rest does from an
-https `spec`. Their derivation cannot run without the network, so codegen skips this check for
+https `spec`. Codegen's `sources.load` refuses that, so codegen skips this check for
 them. Their versions change only when someone runs `pnpm schemas`, and the comparison of versions
 holds them.

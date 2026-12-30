@@ -57,6 +57,36 @@ describe("a gateway's package", () => {
   });
 });
 
+describe("code that loads a configuration or derives its schemas", () => {
+  // What the rules refuse, without the message each package words.
+  const refused = async (
+    directory: string,
+    file: string,
+    preset?: Linter.Config[],
+  ) =>
+    JSON.parse(
+      JSON.stringify(
+        await boundary(directory, file, preset),
+        (key, value: unknown) =>
+          key === "message" || key === "noInlineConfig" ? undefined : value,
+      ),
+    ) as unknown;
+
+  it.each([
+    ["gateways/drivers/openapi-rest", "src/index.ts"],
+    ["gateways/drivers/openapi-rest", "src/config/definition.ts"],
+    ["gateways/drivers/openapi-rest", "src/derive/index.ts"],
+    ["gateways/shared/codegen", "src/derive-module.ts"],
+  ])(
+    "%s holds %s to the service preset's network rules",
+    async (directory, file) => {
+      expect(await refused(directory, file)).toEqual(
+        await refused(directory, file, service),
+      );
+    },
+  );
+});
+
 describe("an infrastructure package", () => {
   const sections = packagesAt("*/infra");
 
