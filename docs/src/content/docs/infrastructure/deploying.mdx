@@ -68,8 +68,9 @@ job to the workflow and change `DEPLOY_WAVES`.
 One deploy of a stage runs at a time. The others wait, oldest first.
 
 A deploy never goes back to an older commit. Each account's job first finds the commit the stage
-has, from the GitHub environment's latest successful deployment. The job fails unless its own
-commit includes that commit (`infra/app/src/stage-check.ts`). A job can be run again on its own,
+has, from the GitHub environment's latest successful deployment, however many have failed since. The
+job fails unless its own commit includes that commit (`infra/app/src/stage-check.ts`). If none has
+succeeded, any commit can deploy. A job can be run again on its own,
 reusing its run's plan, so every job makes the check, not once per run. A commit can still go on
 to a stage after newer commits have deployed elsewhere, as long as that stage has nothing newer.
 
