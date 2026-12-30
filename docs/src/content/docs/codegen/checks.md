@@ -105,6 +105,11 @@ its own name. It gives each operation the types `<Operation>Input`, `<Operation>
 
 For a clash of names, rename one of them.
 
+Bundling a gateway or a schedule fails if anything in it imports the driver's
+[`deriveSchemasModule`](/flex-platform/drivers/contract/#deriveschemasmodule). If that module is
+named `index`, it stands for its directory, so importing any file under there fails too. This keeps
+the code that parses an upstream's description out of what is deployed.
+
 ## Driver checks
 
 The driver checks that an operation's fields and its schemas describe the same request,
