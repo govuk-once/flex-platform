@@ -78,7 +78,7 @@ The driver decides which upstream responses produce which codes. See
 | `UPSTREAM_REJECTED` | The upstream refused the request. | upstream success |
 | `UPSTREAM_ERROR` | The upstream failed to answer for a server or transport reason. | upstream failure |
 | `UPSTREAM_TIMEOUT` | The attempt timed out or had no remaining budget. | upstream failure |
-| `UPSTREAM_CONTRACT_VIOLATION` | The result failed outcome validation. | upstream failure |
+| `UPSTREAM_CONTRACT_VIOLATION` | The result failed outcome validation, or holds a field named `__proto__`. | upstream failure |
 | `UPSTREAM_UNAVAILABLE` | A gateway availability control prevented an upstream call. | none |
 | `RATE_LIMITED` | A rate limit rejected the call. This can be the gateway's own limit or the upstream's. | none |
 | `INTERNAL` | An unexpected gateway error. | unhandled |

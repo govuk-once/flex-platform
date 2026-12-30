@@ -8,11 +8,13 @@ import type {
   EnvelopeResponse,
   ExecuteFn,
   MetaValue,
+  OperationResult,
   SignalRuling,
   Validator,
 } from "@repo/gateway-core";
 import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { holdsKey } from "@repo/utils/holds-key";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
 import { startTimer } from "@repo/utils/start-timer";
@@ -33,7 +35,11 @@ import { readCallIds } from "./invocation.ts";
 import { type GatewayLogger, pickFields } from "./log-fields.ts";
 import { resolvePolicy } from "./policy.ts";
 import type { CompiledBinding } from "./secure.ts";
-import { compileBindings, fillSecureBindings } from "./secure.ts";
+import {
+  compileBindings,
+  fillSecureBindings,
+  UNUSABLE_NAME,
+} from "./secure.ts";
 import type {
   DispatchStep,
   FinishedCallDetails,
@@ -214,6 +220,37 @@ function formatValidationErrors(errors: Validator["errors"]): string {
   return errors
     .map((e) => `${e.schemaPath || "#"}: ${e.message ?? "invalid"}`)
     .join("; ");
+}
+
+// Holds what a driver answered to the outcomes its operation declares.
+function checkOutcome(
+  operation: string,
+  outcomes: ReadonlyMap<string, Validator>,
+  { outcome, data }: OperationResult,
+): void {
+  const validator = outcomes.get(outcome);
+  if (validator === undefined) {
+    // A handler may take the name from the upstream's answer, so it is not repeated here.
+    throw new GatewayError(
+      "UPSTREAM_CONTRACT_VIOLATION",
+      `Unknown outcome for operation "${operation}"`,
+    );
+  }
+  if (!passes(validator, data)) {
+    throw new GatewayError(
+      "UPSTREAM_CONTRACT_VIOLATION",
+      `Outcome "${outcome}" data failed validation for operation "${operation}": ${formatValidationErrors(validator.errors)}`,
+    );
+  }
+
+  // An outcome's schema admits fields it doesn't name, so nothing before this refuses one that
+  // would become the prototype of an object a domain copies it into.
+  if (holdsKey(data, UNUSABLE_NAME)) {
+    throw new GatewayError(
+      "UPSTREAM_CONTRACT_VIOLATION",
+      `Outcome "${outcome}" data holds a field named "${UNUSABLE_NAME}" for operation "${operation}"`,
+    );
+  }
 }
 
 // The operation name a failure is logged under, taken from the event rather than the envelope so
@@ -414,20 +451,7 @@ export function createHandler<const TOps extends AnyOperations>(
 
       // Step 8: Validate outcome
       step = "outcome";
-      const outcomeValidator = op.outcomes.get(result.outcome);
-      if (outcomeValidator === undefined) {
-        // A handler may take the name from the upstream's answer, so it is not repeated here.
-        throw new GatewayError(
-          "UPSTREAM_CONTRACT_VIOLATION",
-          `Unknown outcome for operation "${envelope.operation}"`,
-        );
-      }
-      if (!passes(outcomeValidator, result.data)) {
-        throw new GatewayError(
-          "UPSTREAM_CONTRACT_VIOLATION",
-          `Outcome "${result.outcome}" data failed validation for operation "${envelope.operation}": ${formatValidationErrors(outcomeValidator.errors)}`,
-        );
-      }
+      checkOutcome(envelope.operation, op.outcomes, result);
 
       // Step 9: Record health (success path)
       step = "response";

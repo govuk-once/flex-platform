@@ -810,6 +810,35 @@ describe("createHandler", () => {
       expect(capturedOutput()).not.toContain("SYNTHETIC");
     });
 
+    it.each([
+      '{ "__proto__": { "SYNTHETIC": true } }',
+      '{ "items": [{ "a": { "__proto__": "SYNTHETIC" } }] }',
+    ])(
+      "returns UPSTREAM_CONTRACT_VIOLATION when valid data holds __proto__: %s",
+      async (json) => {
+        const handler = createHandler(
+          testConfig(),
+          testDeps({
+            execute: () =>
+              Promise.resolve({
+                outcome: "success",
+                data: JSON.parse(json) as unknown,
+              }),
+          }),
+        );
+        const resp = await handler(envelope());
+
+        expect(resp).toEqual({
+          ok: false,
+          error: { code: "UPSTREAM_CONTRACT_VIOLATION" },
+        });
+        expect(capturedRecords().at(-1)).toMatchObject({
+          msg: 'Outcome "success" data holds a field named "__proto__" for operation "ping"',
+        });
+        expect(capturedOutput()).not.toContain("SYNTHETIC");
+      },
+    );
+
     it("returns UPSTREAM_CONTRACT_VIOLATION when the outcome's validator answered with a promise", async () => {
       const handler = createHandler(
         testConfig(),

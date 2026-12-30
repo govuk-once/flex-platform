@@ -16,7 +16,7 @@ export interface CompiledBinding {
 
 // No schema can declare a field of this name, since codegen refuses it in every version. So a
 // binding to one is a configuration nothing checked, and would refuse every call.
-const UNUSABLE_NAME = "__proto__";
+export const UNUSABLE_NAME = "__proto__";
 
 export function compileBindings(
   secure: Readonly<Record<string, string>> | undefined,

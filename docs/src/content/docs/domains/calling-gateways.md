@@ -162,7 +162,7 @@ a response. Its `reason` is one of:
 |---|---|
 | `invoke_failed` | Lambda did not take the call: it was throttled, not permitted, or named no function, or Lambda was unreachable. |
 | `function_error` | The function failed instead of answering, as it does when it times out or fails to start. |
-| `invalid_response` | The answer is not a response envelope. |
+| `invalid_response` | The answer is not a response envelope, or its `data` holds a field named `__proto__`. |
 | `aborted` | The call's `signal` stopped the wait. The call may still have completed, and it is not sent again. |
 | `timed_out` | The caller's deadline passed, before the gateway answered or before the call was sent. One that was sent may still have completed, and it is not sent again. |
 
