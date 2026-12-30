@@ -143,8 +143,9 @@ include sensitive values.
 
 A binding sets an input field to a claim of the
 [caller token](/flex-platform/frontdoor/caller-token/). The gateway has already verified the token
-by this step. Bindings keep a domain to its own caller's records. Any domain may call any gateway,
-so without a binding a domain could ask for any user.
+by this step. Any domain may call any gateway, so a binding is what holds a field to the token's
+user, whichever domain calls. It holds only the fields it names. Any other field is the caller's to
+send, and the gateway checks it against the input schema alone.
 
 ```ts
 secure: { requestingService: "service", requestingServiceUserId: "pairwiseId" }
@@ -162,9 +163,9 @@ service's namespace names someone else.
 
 A caller never sends a bound field. The [call contract](/flex-platform/codegen/call-contract/)
 leaves it out of the operation's input, and the gateway sets it from the claim before it validates
-the input. So a domain names nothing about its caller, and has no field in which to name someone
-else. If the input carries a bound field, even with the claim's own value, the gateway answers with
-`INVALID_INPUT`. The log names the path and the claim, never a value.
+the input. So a domain can't name anyone in a bound field. If the input carries a bound field, even
+with the claim's own value, the gateway answers with `INVALID_INPUT`. The log names the path and the
+claim, never a value.
 
 A field on the path to a bound one, such as `payload` for `payload.appId`, is the caller's to send
 while it holds fields of the caller's own. If it holds nothing else, the contract leaves it out
@@ -183,3 +184,5 @@ handler refuses malformed and wildcard paths when it is created, and any path th
 
 Each operation that acts for a user binds the fields that name the user, or says why it can't. A
 field that holds the user's ID at another service can't be bound, because no claim vouches for it.
+A domain that sends one [checks that it belongs to its caller](/flex-platform/domains/designing-a-domain/#identity-and-linked-accounts)
+first.

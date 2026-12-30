@@ -191,5 +191,8 @@ The client checks the response envelope's shape. It:
 The client does not check the outcome's data, or that the outcome is one the operation declares.
 The gateway does that against its schemas before it answers. A gateway's contract only changes
 [compatibly](/flex-platform/gateways/compatibility/), so a domain compiled against an earlier
-version still understands every answer. If an upstream changes without warning, the gateway refuses
-the change as `UPSTREAM_CONTRACT_VIOLATION`.
+version still understands every answer. An upstream may add a field, or a value to a list of known
+ones, and the gateway
+[lets it through](/flex-platform/drivers/openapi-rest/deriving-schemas/#inputs-and-outcomes-are-converted-differently).
+If an answer no longer has the shape the outcome declares, the gateway refuses it as
+`UPSTREAM_CONTRACT_VIOLATION`.
