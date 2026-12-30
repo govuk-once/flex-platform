@@ -489,9 +489,7 @@ describe("KeyRotation", () => {
           publicKeyReaderRoleArns: ["arn:aws:iam::gateways:role/gateway-*"],
         }).stack,
       ),
-    ).toThrow(
-      "The role ARN arn:aws:iam::gateways:role/gateway-* names no account",
-    );
+    ).toThrow("The ARN arn:aws:iam::gateways:role/gateway-* names no account");
   });
 
   it("refuses a private key reader named by a pattern, which would let every role it matches read", () => {

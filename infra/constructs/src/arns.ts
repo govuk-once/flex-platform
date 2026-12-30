@@ -67,11 +67,11 @@ export function roleArnOf(account: string, name: string): string {
   return `arn:aws:iam::${account}:role/${name}`;
 }
 
-/** The account a role's ARN names, `arn:aws:iam::<account>:role/<name>`. */
-export function accountOf(roleArn: string): string {
-  const account = roleArn.split(":")[4] ?? "";
+/** The account an ARN names, such as a role's, `arn:aws:iam::<account>:role/<name>`. */
+export function accountOf(arn: string): string {
+  const account = arn.split(":")[4] ?? "";
   if (!/^\d{12}$/.test(account)) {
-    throw new Error(`The role ARN ${roleArn} names no account`);
+    throw new Error(`The ARN ${arn} names no account`);
   }
   return account;
 }

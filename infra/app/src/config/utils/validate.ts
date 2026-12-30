@@ -4,6 +4,7 @@ import type { TrustedIssuer } from "@repo/frontdoor-shared";
 import { assertScheduleName, gatewayFunctionName } from "@repo/gateway-core";
 import { gatewayRoleName, holdsScheduleNames } from "@repo/gateway-infra";
 import {
+  accountOf,
   dnsAllowlist,
   NETWORK_REGION,
   networkZones,
@@ -117,7 +118,7 @@ export function validateStages(stages: readonly StageConfig[]): void {
     checkStageDomains(stage);
     checkRelease(stage);
   }
-  checkAccounts(accountUses(stages));
+  checkUpstreamAccounts(stages, checkAccounts(accountUses(stages)));
 }
 
 // One domain, one repository, wherever the stage hosts it: one upload goes through every
@@ -541,8 +542,9 @@ function accountUses(stages: readonly StageConfig[]): AccountUse[] {
 }
 
 // An account is used in exactly one place, in exactly one stage. A stage only trusts its own
-// accounts, so an account used twice would let a change to one place reach the other.
-function checkAccounts(uses: readonly AccountUse[]): void {
+// accounts, so an account used twice would let a change to one place reach the other. Answers each
+// account's use.
+function checkAccounts(uses: readonly AccountUse[]): Map<string, string> {
   const firstUse = new Map<string, string>();
   for (const { account, usedBy } of uses) {
     if (!ACCOUNT_ID.test(account)) {
@@ -557,5 +559,47 @@ function checkAccounts(uses: readonly AccountUse[]): void {
       );
     }
     firstUse.set(account, usedBy);
+  }
+  return firstUse;
+}
+
+// Every gateway in every stage, with where it is.
+function placedGateways(
+  stages: readonly StageConfig[],
+): { at: string; gateway: GatewayConfig }[] {
+  return stages.flatMap((stage) =>
+    stage.environments.flatMap((environment) =>
+      environment.domainAccounts.flatMap(({ name, gateways }) =>
+        gateways.map((gateway) => ({
+          at: `${stage.name}/${environment.name} ${name} domain account ${gateway.id} gateway`,
+          gateway,
+        })),
+      ),
+    ),
+  );
+}
+
+// An upstream is never one of the platform's own, so an ARN in an account of any stage's is a
+// mistake, and one that would let the gateway act on what the platform runs there. A secret the
+// gateway's stack creates is named by no ARN.
+function checkUpstreamAccounts(
+  stages: readonly StageConfig[],
+  platformAccounts: ReadonlyMap<string, string>,
+): void {
+  for (const { at, gateway } of placedGateways(stages)) {
+    const { secret, roleArns, privateApiArns } = gateway;
+    const named = [
+      ...(secret === "create" ? [] : [["secret", secret] as const]),
+      ...roleArns.map((arn) => ["roleArns", arn] as const),
+      ...privateApiArns.map((arn) => ["privateApiArns", arn] as const),
+    ];
+    for (const [field, arn] of named) {
+      const usedBy = platformAccounts.get(accountOf(arn));
+      if (usedBy !== undefined) {
+        throw new Error(
+          `${at}: its ${field} names ${arn}, which is in the ${usedBy}, and an upstream is never in an account of the platform's`,
+        );
+      }
+    }
   }
 }

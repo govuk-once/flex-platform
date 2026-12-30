@@ -213,7 +213,7 @@ describe("NetworkStack", () => {
             Action: "execute-api:Invoke",
             Resource: `${PRIVATE_API_GATEWAY.privateApiArns[0]}/*`,
             Condition: {
-              StringEquals: { "aws:PrincipalAccount": ["200000000001"] },
+              StringEquals: { "aws:PrincipalAccount": ["400000000001"] },
             },
           },
         ],
@@ -252,14 +252,14 @@ describe("NetworkStack", () => {
       ...PRIVATE_API_GATEWAY,
       id: "udp-other",
       hostnames: ["f6g7h8i9j0.execute-api.eu-west-2.amazonaws.com"],
-      privateApiArns: ["arn:aws:execute-api:eu-west-2:200000000001:f6g7h8i9j0"],
+      privateApiArns: ["arn:aws:execute-api:eu-west-2:400000000001:f6g7h8i9j0"],
     };
     const otherUpstream = {
       ...PRIVATE_API_GATEWAY,
       id: "uns",
       hostnames: ["k1l2m3n4o5.execute-api.eu-west-2.amazonaws.com"],
-      roleArns: ["arn:aws:iam::300000000001:role/uns-consumer"],
-      privateApiArns: ["arn:aws:execute-api:eu-west-2:300000000001:k1l2m3n4o5"],
+      roleArns: ["arn:aws:iam::400000000002:role/uns-consumer"],
+      privateApiArns: ["arn:aws:execute-api:eu-west-2:400000000002:k1l2m3n4o5"],
     };
     const stack = new NetworkStack(cdkAppForTest(), {
       environment: PROD_ENVIRONMENT,
@@ -277,13 +277,13 @@ describe("NetworkStack", () => {
           {
             Action: "execute-api:Invoke",
             Resource: [
-              "arn:aws:execute-api:eu-west-2:200000000001:a1b2c3d4e5/*",
-              "arn:aws:execute-api:eu-west-2:200000000001:f6g7h8i9j0/*",
-              "arn:aws:execute-api:eu-west-2:300000000001:k1l2m3n4o5/*",
+              "arn:aws:execute-api:eu-west-2:400000000001:a1b2c3d4e5/*",
+              "arn:aws:execute-api:eu-west-2:400000000001:f6g7h8i9j0/*",
+              "arn:aws:execute-api:eu-west-2:400000000002:k1l2m3n4o5/*",
             ],
             Condition: {
               StringEquals: {
-                "aws:PrincipalAccount": ["200000000001", "300000000001"],
+                "aws:PrincipalAccount": ["400000000001", "400000000002"],
               },
             },
           },

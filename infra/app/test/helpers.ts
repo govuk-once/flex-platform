@@ -62,9 +62,9 @@ export const UDP = {
   hostnames: ["api.udp.example", "auth.udp.example"],
   placement: "private",
   secret:
-    "arn:aws:secretsmanager:eu-west-2:200000000001:secret:udp/flex/consumer-AbCdEf",
+    "arn:aws:secretsmanager:eu-west-2:400000000001:secret:udp/flex/consumer-AbCdEf",
   target: null,
-  roleArns: ["arn:aws:iam::200000000001:role/udp-flex-consumer"],
+  roleArns: ["arn:aws:iam::400000000001:role/udp-flex-consumer"],
   privateApiArns: [],
 } as const satisfies GatewayConfig;
 
@@ -74,7 +74,7 @@ export const PRIVATE_API_GATEWAY = {
   ...UDP,
   hostnames: ["a1b2c3d4e5.execute-api.eu-west-2.amazonaws.com"],
   placement: "isolated",
-  privateApiArns: ["arn:aws:execute-api:eu-west-2:200000000001:a1b2c3d4e5"],
+  privateApiArns: ["arn:aws:execute-api:eu-west-2:400000000001:a1b2c3d4e5"],
 } as const satisfies GatewayConfig;
 
 // The same gateway with a secret its stack creates, so it assumes no upstream role, and its target
