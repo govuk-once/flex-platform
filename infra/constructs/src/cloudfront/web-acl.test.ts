@@ -1,7 +1,7 @@
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-import { stackIn } from "../../test/cloudfront.ts";
+import { ACCOUNT, stackIn } from "../../test/cloudfront.ts";
 import { CloudFrontWebAcl, wafLogGroupName } from "./web-acl.ts";
 
 interface Rule {
@@ -238,6 +238,30 @@ describe("CloudFrontWebAcl", () => {
           }),
         ],
       },
+    });
+  });
+
+  it("lets only this account's log delivery write the logs, before logging is turned on", () => {
+    const template = Template.fromStack(build().stack);
+    const [[id, policy] = []] = Object.entries(
+      template.findResources("AWS::Logs::ResourcePolicy"),
+    );
+    assert(id !== undefined && policy !== undefined);
+    // The document is a string joined around the log group's ARN.
+    const document = JSON.stringify(policy.Properties);
+
+    for (const part of [
+      '"PolicyName":"example-web-acl"',
+      String.raw`\"Principal\":{\"Service\":\"delivery.logs.amazonaws.com\"}`,
+      String.raw`\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"]`,
+      String.raw`\"StringEquals\":{\"aws:SourceAccount\":\"${ACCOUNT}\"}`,
+      String.raw`\"ArnLike\":{\"aws:SourceArn\":\"arn:aws:logs:us-east-1:${ACCOUNT}:*\"}`,
+      '"WebAclLogsLogGroup',
+    ]) {
+      expect(document).toContain(part);
+    }
+    template.hasResource("AWS::WAFv2::LoggingConfiguration", {
+      DependsOn: Match.arrayWith([id]),
     });
   });
 });

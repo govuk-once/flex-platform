@@ -1,5 +1,6 @@
-import { Stack } from "aws-cdk-lib";
-import type { LogGroup } from "aws-cdk-lib/aws-logs";
+import { ArnFormat, Stack } from "aws-cdk-lib";
+import { PolicyStatement, ServicePrincipal } from "aws-cdk-lib/aws-iam";
+import { type LogGroup, ResourcePolicy } from "aws-cdk-lib/aws-logs";
 import { CfnLoggingConfiguration, CfnWebACL } from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
 
@@ -19,7 +20,10 @@ export function wafLogGroupName(webAclName: string): string {
 }
 
 export interface CloudFrontWebAclProps extends WebAclRulesProps {
-  /** Derived from config. It is also the web ACL's metric name, and names its log group. */
+  /**
+   * Derived from config. It is also the web ACL's metric name, the name of the policy its logs are
+   * delivered under, and names its log group.
+   */
   readonly name: string;
   /** Substituted in sampled requests and redacted in logs, so a credential reaches neither. */
   readonly redactedHeaders: readonly string[];
@@ -81,7 +85,32 @@ export class CloudFrontWebAcl extends Construct {
       logGroupName: wafLogGroupName(name),
     }).logGroup;
 
-    new CfnLoggingConfiguration(this, "Logging", {
+    // Written here rather than left for WAF to add when logging is turned on, so the grant is
+    // ours, reviewed and held to this account's deliveries.
+    const delivery = new ResourcePolicy(this, "LogDelivery", {
+      resourcePolicyName: name,
+      policyStatements: [
+        new PolicyStatement({
+          sid: "AllowWafLogDelivery",
+          principals: [new ServicePrincipal("delivery.logs.amazonaws.com")],
+          actions: ["logs:CreateLogStream", "logs:PutLogEvents"],
+          // The log group's ARN already ends `:*`, which covers its streams.
+          resources: [this.logGroup.logGroupArn],
+          conditions: {
+            StringEquals: { "aws:SourceAccount": stack.account },
+            ArnLike: {
+              "aws:SourceArn": stack.formatArn({
+                service: "logs",
+                resource: "*",
+                arnFormat: ArnFormat.NO_RESOURCE_NAME,
+              }),
+            },
+          },
+        }),
+      ],
+    });
+
+    const logging = new CfnLoggingConfiguration(this, "Logging", {
       resourceArn: this.webAcl.attrArn,
       // WAF wants the log group's ARN without the `:*` the attribute carries.
       logDestinationConfigs: [logGroupArn(stack, this.logGroup.logGroupName)],
@@ -89,5 +118,6 @@ export class CloudFrontWebAcl extends Construct {
         singleHeader: { Name: header },
       })),
     });
+    logging.node.addDependency(delivery);
   }
 }

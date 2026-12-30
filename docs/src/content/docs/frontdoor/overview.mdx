@@ -114,8 +114,9 @@ The 413 and the 429 have JSON bodies in the
 `{"message":"Request body too large","type":"client_error"}` and
 `{"message":"Too many requests","type":"client_error"}`. A managed rule blocks with WAF's own 403.
 
-WAF logs every request to `aws-waf-logs-frontdoor-<environment>-web-acl`, in us-east-1. It redacts
-four headers from the logs, and replaces them in sampled requests:
+WAF logs every request to `aws-waf-logs-frontdoor-<environment>-web-acl`, in us-east-1. The web
+ACL's stack holds the policy that lets AWS's log delivery write there, for this account's logs
+alone. WAF redacts four headers from the logs, and replaces them in sampled requests:
 
 - `authorization` and `cookie`, so no credential reaches either;
 - `x-flex-sealed`, so no [sealed value](/flex-platform/frontdoor/sealing-keys/#sealing-a-value)
