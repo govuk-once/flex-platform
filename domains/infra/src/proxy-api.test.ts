@@ -222,6 +222,9 @@ describe("ProxyApi", () => {
         responseLatency: "$context.responseLatency",
         integrationLatency: "$context.integrationLatency",
         errorResponseType: "$context.error.responseType",
+        sourceIp: "$context.identity.sourceIp",
+        callerAccount: "$context.identity.accountId",
+        callerArn: "$context.identity.userArn",
         environment: "sandbox",
         domain: "domain-a",
       });
