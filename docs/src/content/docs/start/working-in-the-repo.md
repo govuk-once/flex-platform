@@ -101,6 +101,10 @@ SonarQube's settings are in `sonar-project.properties`. They say what counts as 
 test, what is left out of coverage, and which rules are ignored, each with its reason beside it. If
 SonarQube flags a line that is right as written, the line carries `// NOSONAR` and the reason.
 
+The jobs that check code share a cache of the packages pnpm downloads. The jobs that plan a deploy,
+deploy or publish packages don't use it: each downloads what it installs from the registry, and
+pnpm checks it against the lockfile.
+
 Dependabot proposes updates weekly, for npm packages and GitHub Actions, once a release is seven
 days old, the same age pnpm requires. Patch and minor updates come grouped in one pull request.
 
