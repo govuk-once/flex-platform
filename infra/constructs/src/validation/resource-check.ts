@@ -62,7 +62,16 @@ export abstract class ResourceCheck implements IPolicyValidationPlugin {
       ? { success: true, violations: [] }
       : {
           success: false,
-          violations: [{ ruleName, description, fix, violatingResources }],
+          violations: [
+            // Once one resource is acknowledged, CDK passes the rest unless this is an error.
+            {
+              ruleName,
+              description,
+              fix,
+              severity: "error",
+              violatingResources,
+            },
+          ],
         };
   }
 }

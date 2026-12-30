@@ -21,6 +21,7 @@ import {
   BucketEncryption,
 } from "aws-cdk-lib/aws-s3";
 import { Queue } from "aws-cdk-lib/aws-sqs";
+import type { Construct } from "constructs";
 import { describe, expect, it } from "vitest";
 
 import { FIXTURE_STAGES } from "../test/helpers.ts";
@@ -46,7 +47,7 @@ function appWithProbe(): { app: App; stack: Stack; queue: Queue } {
 }
 
 function acknowledge(
-  scope: Stack | Queue | Bucket | CfnMethod,
+  scope: Construct,
   ids: readonly string[] = PROBE_FINDINGS,
 ): void {
   for (const id of ids) {
@@ -112,65 +113,98 @@ describe("buildApp", () => {
   });
 
   describe("the platform's checks", () => {
-    it("fails synth on a log group not made by PlatformLogGroup", () => {
+    // One resource of each kind a rule refuses, with nothing else at fault: cdk-nag's own findings
+    // on it are acknowledged.
+    const REFUSED: readonly [
+      what: string,
+      rule: string,
+      build: (stack: Stack, id: string) => Construct,
+    ][] = [
+      [
+        "a log group not made by PlatformLogGroup",
+        LOG_GROUP_RULE,
+        (stack, id) => new LogGroup(stack, id),
+      ],
+      [
+        "a function that names no log group",
+        FUNCTION_LOG_GROUP_RULE,
+        (stack, id) =>
+          new CfnFunction(stack, id, {
+            role: "arn:aws:iam::100000000001:role/example",
+            runtime: "nodejs26.x",
+            handler: "index.handler",
+            code: { zipFile: "exports.handler = async () => ({});" },
+          }),
+      ],
+      [
+        "a bucket not made by PlatformBucket",
+        BUCKET_HTTPS_RULE,
+        (stack, id) => {
+          const bucket = new Bucket(stack, id, {
+            blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+            encryption: BucketEncryption.S3_MANAGED,
+          });
+          acknowledge(bucket, ["AwsSolutions-S1", "AwsSolutions-S10"]);
+          return bucket;
+        },
+      ],
+      [
+        "an API Gateway method cdk-nag accepts, authorised other than by IAM",
+        API_IAM_RULE,
+        (stack, id) => {
+          const method = new CfnMethod(stack, id, {
+            restApiId: "api",
+            resourceId: id,
+            httpMethod: "GET",
+            authorizationType: AuthorizationType.CUSTOM,
+            authorizerId: "authorizer",
+          });
+          // cdk-nag asks only for a Cognito authoriser here; it already refuses a method with none.
+          acknowledge(method, ["AwsSolutions-COG4"]);
+          return method;
+        },
+      ],
+      [
+        "a function URL anyone may call",
+        FUNCTION_URL_IAM_RULE,
+        (stack, id) =>
+          new CfnUrl(stack, id, {
+            targetFunctionArn: "example-function",
+            authType: FunctionUrlAuthType.NONE,
+          }),
+      ],
+    ];
+
+    it.each(REFUSED)("fail synth on %s", (_what, rule, build) => {
       const { app, stack, queue } = appWithProbe();
       acknowledge(queue);
-      new LogGroup(stack, "Logs");
+      build(stack, "Refused");
 
-      expect(() => app.synth()).toThrow(LOG_GROUP_RULE);
+      expect(() => app.synth()).toThrow(rule);
     });
 
-    it("fails synth on a function that names no log group", () => {
-      const { app, stack, queue } = appWithProbe();
-      acknowledge(queue);
-      new CfnFunction(stack, "Function", {
-        role: "arn:aws:iam::100000000001:role/example",
-        runtime: "nodejs26.x",
-        handler: "index.handler",
-        code: { zipFile: "exports.handler = async () => ({});" },
-      });
+    // CDK decides again whether a check passed once any of its findings is acknowledged.
+    it.each(REFUSED)(
+      "fail synth on %s, though another is acknowledged",
+      (_what, rule, build) => {
+        const { app, stack, queue } = appWithProbe();
+        acknowledge(queue);
+        acknowledge(build(stack, "Accepted"), [`${rule}::${rule}`]);
+        build(stack, "Refused");
 
-      expect(() => app.synth()).toThrow(FUNCTION_LOG_GROUP_RULE);
-    });
+        expect(() => app.synth()).toThrow(rule);
+      },
+    );
 
-    it("fails synth on a bucket not made by PlatformBucket", () => {
-      const { app, stack, queue } = appWithProbe();
-      acknowledge(queue);
-      const bucket = new Bucket(stack, "Store", {
-        blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
-        encryption: BucketEncryption.S3_MANAGED,
-      });
-      // cdk-nag's own findings on a bare bucket; only the platform's check is under test.
-      acknowledge(bucket, ["AwsSolutions-S1", "AwsSolutions-S10"]);
+    it.each(REFUSED)(
+      "pass synth on %s once it is acknowledged",
+      (_what, rule, build) => {
+        const { app, stack, queue } = appWithProbe();
+        acknowledge(queue);
+        acknowledge(build(stack, "Accepted"), [`${rule}::${rule}`]);
 
-      expect(() => app.synth()).toThrow(BUCKET_HTTPS_RULE);
-    });
-
-    it("fails synth on an API Gateway method cdk-nag accepts, authorised other than by IAM", () => {
-      const { app, stack, queue } = appWithProbe();
-      acknowledge(queue);
-      const method = new CfnMethod(stack, "Method", {
-        restApiId: "api",
-        resourceId: "resource",
-        httpMethod: "GET",
-        authorizationType: AuthorizationType.CUSTOM,
-        authorizerId: "authorizer",
-      });
-      // cdk-nag asks only for a Cognito authoriser here; it already refuses a method with none.
-      acknowledge(method, ["AwsSolutions-COG4"]);
-
-      expect(() => app.synth()).toThrow(API_IAM_RULE);
-    });
-
-    it("fails synth on a function URL anyone may call", () => {
-      const { app, stack, queue } = appWithProbe();
-      acknowledge(queue);
-      new CfnUrl(stack, "Url", {
-        targetFunctionArn: "example-function",
-        authType: FunctionUrlAuthType.NONE,
-      });
-
-      expect(() => app.synth()).toThrow(FUNCTION_URL_IAM_RULE);
-    });
+        expect(() => app.synth()).not.toThrow();
+      },
+    );
   });
 });

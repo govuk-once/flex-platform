@@ -17,7 +17,10 @@ Acknowledge a finding that holds for a whole stack on the stack, once.
 
 The platform's own rules are plugins beside cdk-nag, from `infra/constructs`, one per rule. Each
 fails synth on any resource of its type, in any template, that doesn't meet its rule. That
-includes a resource a construct creates for itself. Each rule has a construct that meets it:
+includes a resource a construct creates for itself. Acknowledge one by its rule's ID given twice,
+since the plugin has the rule's name: `Flex-LogGroup::Flex-LogGroup`. That accepts it on that
+construct and what it holds, and the rule still fails synth for any other resource. Each rule has a
+construct that meets it:
 
 | Check | Rule | Construct | A resource must |
 |---|---|---|---|
