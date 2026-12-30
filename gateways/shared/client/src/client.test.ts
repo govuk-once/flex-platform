@@ -1,5 +1,5 @@
 import { isRecord } from "@repo/utils/is-record";
-import { assert, describe, expect, expectTypeOf, it } from "vitest";
+import { assert, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import type { LambdaSettings } from "./client.ts";
 import { connect } from "./client.ts";
@@ -299,6 +299,29 @@ describe("connect", () => {
     );
     expect(error.reason).toBe("timed_out");
     expect(sent).toHaveLength(0);
+  });
+
+  it.each([
+    ["between two milliseconds", 60_000.5, 60_000],
+    ["further ahead than a timer can wait", 3_000_000_000, 2_147_483_647],
+    ["further ahead than a timer takes", 5_000_000_000, 2_147_483_647],
+  ])("makes a call whose deadline is %s", async (_, ahead, waited) => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const { client } = stubbed(
+        answered({ ok: true, outcome: "ok", data: { name: "Ada" } }),
+      );
+      const response = await withCallerContext({ deadline: now + ahead }, () =>
+        client.getUser({ id: "u1" }),
+      );
+      expect(response.ok).toBe(true);
+      expect(timeout.mock.calls).toEqual([[waited]]);
+    } finally {
+      timeout.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   it("refuses a call made outside a caller context, sending nothing", async () => {
