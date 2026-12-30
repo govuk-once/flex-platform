@@ -147,7 +147,6 @@ of these hold:
 - Every gateway names at least one hostname, and each passes
   [the allowlist's rules](/flex-platform/infrastructure/dns-filtering/#the-allowlist).
 - An upstream's secret is named by its full ARN in eu-west-2, with the six characters Secrets
-  Manager adds. Its key is named by a key's ARN in eu-west-2, never an alias. A policy naming
-  anything else would match nothing.
+  Manager adds. A policy naming anything else would match nothing.
 - Each role ARN names a role, without a wildcard, once.
 - A target is `null` or not empty.
