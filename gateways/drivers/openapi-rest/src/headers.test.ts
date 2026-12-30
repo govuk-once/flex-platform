@@ -1,3 +1,6 @@
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import { assert, describe, expect, it } from "vitest";
 
 import {
@@ -24,6 +27,58 @@ describe("normaliseHeaderName", () => {
     "connection",
   ])("rejects reserved header %s", (name) => {
     expect(() => normaliseHeaderName(name, "ctx")).toThrow(/set by the driver/);
+  });
+
+  it.each(["Expect", "keep-alive", "UPGRADE", "Sec-Fetch-Mode"])(
+    "rejects %s, which fetch never sends as given",
+    (name) => {
+      expect(() => normaliseHeaderName(name, "ctx")).toThrow(/cannot be sent/);
+    },
+  );
+
+  it("accepts a special header only if fetch sends it as given", async () => {
+    // Those a transport, a proxy or a browser's fetch treats specially.
+    const special = [
+      "accept-charset accept-encoding cache-control connection content-length cookie date expect",
+      "from host http2-settings keep-alive max-forwards origin pragma proxy-authenticate",
+      "proxy-authorization proxy-connection referer sec-fetch-dest sec-fetch-mode sec-fetch-site",
+      "te trailer transfer-encoding upgrade user-agent via",
+    ].flatMap((line) => line.split(" "));
+    const accepts = (name: string) => {
+      try {
+        return normaliseHeaderName(name, "ctx") === name;
+      } catch {
+        return false;
+      }
+    };
+    let received: IncomingHttpHeaders;
+    const server = createServer((request, response) => {
+      received = request.headers;
+      response.end();
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const { port } = server.address() as AddressInfo;
+    const sent: string[] = [];
+    try {
+      for (const name of special) {
+        received = {};
+        await fetch(`http://127.0.0.1:${String(port)}/`, {
+          headers: { [name]: "probe" },
+        }).then(
+          (response) => response.text(),
+          () => undefined,
+        );
+        if (received[name] === "probe") sent.push(name);
+      }
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+
+    expect(sent).toContain("te");
+    expect(special.filter(accepts)).toEqual(sent);
   });
 
   it.each(["", "x y", "x:y", "x\ny"])("rejects invalid name %j", (name) => {

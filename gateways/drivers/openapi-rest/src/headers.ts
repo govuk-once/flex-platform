@@ -8,6 +8,15 @@ const RESERVED_HEADERS: ReadonlySet<string> = new Set([
   "connection",
 ]);
 
+// Headers fetch never sends as given: it refuses a request that carries one of the first three, and
+// writes its own value over the last.
+const UNSENDABLE_HEADERS: ReadonlySet<string> = new Set([
+  "expect",
+  "keep-alive",
+  "upgrade",
+  "sec-fetch-mode",
+]);
+
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 // Creation-time failures are TypeErrors thrown out of createExecutor; at request time the
@@ -28,6 +37,9 @@ export function normaliseHeaderName(
   const lower = name.toLowerCase();
   if (RESERVED_HEADERS.has(lower)) {
     throw fail(`${context}: header "${name}" is set by the driver`);
+  }
+  if (UNSENDABLE_HEADERS.has(lower)) {
+    throw fail(`${context}: header "${name}" cannot be sent`);
   }
   return lower;
 }
