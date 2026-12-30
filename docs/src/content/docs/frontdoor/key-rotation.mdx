@@ -177,8 +177,8 @@ After a [revocation](#revoking-a-key), the log says how far it got:
 
 The function's role, `frontdoor-<environment>-caller-token-key-rotation`, may:
 
-- make key pairs only under the signing key, found by its alias, since KMS generates the key's ID,
-  and only with the caller token's encryption context purpose;
+- make key pairs only under the signing key, named by its ARN, and only with the caller token's
+  encryption context purpose;
 - have KMS encrypt a private key again, only under that same key and with that purpose, which is
   how a run [checks](#checking-the-keys) one. It can't decrypt one. The
   [signing key's policy](/flex-platform/frontdoor/caller-token/#the-signing-keys-policy) denies it that, and every other way to encrypt

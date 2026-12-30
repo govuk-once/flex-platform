@@ -371,10 +371,10 @@ describe("FrontdoorSealingKeysStack", () => {
       ),
     ).toEqual([
       expect.objectContaining({
+        Resource: {
+          "Fn::GetAtt": [expect.stringMatching(/^SealingKey/), "Arn"],
+        },
         Condition: {
-          "ForAnyValue:StringEquals": {
-            "kms:ResourceAliases": `alias/frontdoor-${DEV.name}-sealing`,
-          },
           StringEquals: { "kms:EncryptionContext:purpose": "flex-sealing" },
         },
       }),
