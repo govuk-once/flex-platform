@@ -5,12 +5,13 @@
 // they say what was there and do nothing.
 
 import { codePoint } from "./code-point.ts";
+import { HIDDEN } from "./internal/hidden.ts";
 
-const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+const EVERY_HIDDEN = new RegExp(HIDDEN, "gu");
 
 /**
  * One line, with every character that does not display written out, the line breaks a caller
  * would lay text out with included: a note that carried one would break the list holding it.
  */
 export const printable = (line: string): string =>
-  line.replaceAll(HIDDEN, codePoint);
+  line.replaceAll(EVERY_HIDDEN, codePoint);

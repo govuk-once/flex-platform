@@ -7,11 +7,11 @@ import {
   subschemasIn,
   UNREAD_KEYWORDS,
 } from "@repo/gateway-schema";
-import { codePoint } from "@repo/utils/code-point";
 import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
 import { sortedNames } from "@repo/utils/sorted-names";
 
+import { hiddenInName, hiddenInProse } from "./hidden-text.ts";
 import { SCHEMAS_DIR } from "./layout.ts";
 
 // A gateway's schemas as they are kept: one JSON file for each version, numbered from 0001 with
@@ -220,25 +220,28 @@ function checkOnly(
   }
 }
 
-// A character that does not display: a control character, or one of the format characters that
-// reorder or hide the text around them. A version is reviewed by a person and its text is written
+// The keywords that hold text about a schema, which is written for a person and checks nothing.
+const PROSE_KEYWORDS: ReadonlySet<string> = new Set([
+  "$comment",
+  "description",
+  "title",
+]);
+
+// A character that does not display. A version is reviewed by a person and its text is written
 // into generated code, so one of these would let it show a reviewer one thing and hold another.
-// Tab and the line breaks are what a description is laid out with. Read from the parsed value,
-// so one written as an escape is found as surely as one written as itself.
-const HIDDEN = /(?![\t\n\r])[\p{Cc}\p{Cf}\u2028\u2029]/u;
-
-const hiddenCodePoint = (text: string): string =>
-  codePoint(HIDDEN.exec(text)?.[0] ?? "");
-
+// Read from the parsed value, so one written as an escape is found as surely as one written as
+// itself.
 function hiddenCharacters(
   value: unknown,
   where: string,
   problems: string[],
+  hiddenIn = hiddenInName,
 ): void {
   if (typeof value === "string") {
-    if (HIDDEN.test(value)) {
+    const hidden = hiddenIn(value);
+    if (hidden !== undefined) {
       problems.push(
-        `${where} holds a character that does not display (${hiddenCodePoint(value)})`,
+        `${where} holds a character that does not display (${hidden})`,
       );
     }
   } else if (Array.isArray(value)) {
@@ -247,13 +250,19 @@ function hiddenCharacters(
     });
   } else if (isRecord(value)) {
     for (const [key, held] of Object.entries(value)) {
-      if (HIDDEN.test(key)) {
+      const hidden = hiddenInName(key);
+      if (hidden !== undefined) {
         problems.push(
-          `${where} has a field whose name holds a character that does not display (${hiddenCodePoint(key)})`,
+          `${where} has a field whose name holds a character that does not display (${hidden})`,
         );
         continue;
       }
-      hiddenCharacters(held, where === "" ? key : `${where}.${key}`, problems);
+      hiddenCharacters(
+        held,
+        where === "" ? key : `${where}.${key}`,
+        problems,
+        PROSE_KEYWORDS.has(key) ? hiddenInProse : hiddenInName,
+      );
     }
   }
 }

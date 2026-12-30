@@ -41,6 +41,9 @@ incomplete `.gen/`, which the next run replaces.
   derived. This check reads only the URL. Codegen loads the module later, to check
   [what the driver derives](/flex-platform/codegen/checks/#what-the-driver-derives).
 - The configuration must declare at least one operation.
+- No description in the configuration, its own, an operation's or a schedule's, may hold a character
+  that does not display. The rule is the one for
+  [a description in a version](/flex-platform/gateways/schemas/#a-version-is-data).
 - Each operation must have schemas, and each set of schemas must have an operation.
 - Every name in the schemas, of a shared definition, an operation, an outcome or a `meta` entry,
   must be a JavaScript identifier, `[A-Za-z_$][A-Za-z0-9_$]*`, because each names an export of
