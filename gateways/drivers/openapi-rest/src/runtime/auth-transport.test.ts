@@ -8,12 +8,12 @@ const TARGET = new URL("https://api.test/prod");
 
 function transport(
   respond: Parameters<typeof fakeFetch>[0],
-  maxResponseBytes = 1_048_576,
+  { target = TARGET, maxResponseBytes = 1_048_576 } = {},
 ) {
   const ff = fakeFetch(respond);
   const t = createAuthTransport({
     fetch: ff.fetch,
-    target: TARGET,
+    target,
     maxResponseBytes,
   });
   const signal = new AbortController().signal;
@@ -21,12 +21,12 @@ function transport(
 }
 
 describe("createAuthTransport", () => {
-  it("allows a loopback token endpoint over http", async () => {
-    const { t, ff, signal } = transport(() => json(200, { access_token: "t" }));
-    await t.request(
-      { method: "POST", url: "http://127.0.0.1:8080/token", json: {} },
-      signal,
+  it("resolves a path against a loopback target over http", async () => {
+    const { t, ff, signal } = transport(
+      () => json(200, { access_token: "t" }),
+      { target: new URL("http://127.0.0.1:8080") },
     );
+    await t.request({ method: "POST", url: "/token", json: {} }, signal);
     expect(ff.calls[0]?.url).toBe("http://127.0.0.1:8080/token");
   });
 
@@ -108,12 +108,12 @@ describe("createAuthTransport", () => {
     [
       "a relative URL that is not a path",
       { method: "GET", url: "token?secret=SYNTHETIC" },
-      /must be an absolute http or https URL or a path/,
+      /must be an absolute https URL or a path/,
     ],
     [
       "a non-http URL",
       { method: "GET", url: "ftp://idp.test/SYNTHETIC" },
-      /must use http or https/,
+      /must use https$/,
     ],
     [
       "a URL embedding credentials",
@@ -124,12 +124,12 @@ describe("createAuthTransport", () => {
     [
       "a cleartext URL to a remote host",
       { method: "POST", url: "http://idp.test/token" },
-      /http is accepted only for a loopback host/,
+      /must use https$/,
     ],
     [
-      "a cleartext URL to a host that reads like loopback",
-      { method: "POST", url: "http://localhost.evil.test/token" },
-      /http is accepted only for a loopback host/,
+      "a cleartext URL to a loopback host",
+      { method: "POST", url: "http://127.0.0.1:8080/token" },
+      /must use https$/,
     ],
     [
       "a reserved header",
@@ -166,7 +166,7 @@ describe("createAuthTransport", () => {
   it("applies the response limit and the JSON check", async () => {
     const { t, signal } = transport(
       () => new Response("x".repeat(64), { status: 200 }),
-      16,
+      { maxResponseBytes: 16 },
     );
     await expect(
       t.request({ method: "GET", url: "/t" }, signal),

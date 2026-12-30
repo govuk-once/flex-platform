@@ -123,7 +123,8 @@ What else the executor checks as it starts is in
 
 The target comes from `FLEX_UPSTREAM_TARGET`, or from the secret field that the driver's `target`
 names, which is used instead when both are set. Either way, it must be an absolute https base URL
-with no query, fragment or credentials. A path prefix is kept. The driver accepts an http target
-only for a loopback host. So a local stub, or a sidecar that terminates TLS, still works, but a
-remote address cannot be configured without TLS. The same rule applies to every request an
-authentication part makes.
+with no query, fragment or credentials. A path prefix is kept.
+
+`FLEX_UPSTREAM_TARGET` may also be an http URL with a loopback host, which is how a local stub, or
+a sidecar that terminates TLS, is reached. An address from the secret, and any absolute URL an
+authentication part sends to, must use https whatever its host.

@@ -12,7 +12,7 @@ import {
 // endpoint's 401 means is the flow's decision.
 export interface OpenApiRestAuthCall {
   readonly method: HttpMethod;
-  // An absolute http or https URL, or a path beginning with "/" resolved against the upstream
+  // An absolute https URL, or a path beginning with "/" resolved against the upstream
   // target. An address is deployment configuration, so it usually comes from the secret.
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>>;
