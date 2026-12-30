@@ -438,7 +438,9 @@ worker releases what the table records under that key. Three rules hold this tog
   `refused`. So a repeated message, however it was sent, runs nothing that is released or refused.
   Any other release may be tried again, even while an attempt runs. Every step reads Lambda before
   it acts, so an attempt at something already done changes nothing. Lambda also refuses a change to
-  a function it is still changing.
+  a function it is still changing. The queue never runs two releases of one function at once. If
+  something else invokes the worker for a second one, and it replaces the code the first loaded,
+  the first [loads its own again](#what-a-release-does).
 - **The queue takes messages only from the API, and gives them only to the worker.** Its policy
   denies, to every principal:
   - sending a message, unless the principal is `shared-ci`'s role;
@@ -522,7 +524,9 @@ For each release it claims, the worker:
    changing. The worker updates the function whatever state it settles in. An update reactivates
    a function that was idle long enough to become `Inactive`, and may mend one that `Failed`.
 5. **Checks the code Lambda loaded.** Lambda's hash of the code, in base64, must match the
-   bundle's, in hex, compared as bytes.
+   bundle's, in hex, compared as bytes. If it doesn't, the worker updates the code once more, in case
+   another release of the function replaced it, and checks again. If it still doesn't match, the
+   worker refuses the release.
 6. **Publishes a function version,** if the code still has that hash, and waits until it is active.
    A function version's description names the bundle and the commit it was built from. If the
    function's code and configuration haven't changed since its last function version, Lambda
@@ -555,7 +559,7 @@ runs. A step runs whether or not the worker could record it. The steps, in order
 | `read-network` | Reads the subnets and the security group |
 | `read-function` | Reads whether the function exists |
 | `create-function` | Creates the function, the first time |
-| `update-configuration`, `update-code` | Updates the function, every other time |
+| `update-configuration`, `update-code` | Updates the function, every other time. A release whose code was replaced goes back to `update-code` once |
 | `check-code` | Checks the code Lambda loaded |
 | `publish-version` | Publishes a function version |
 | `move-alias` | Points `live` at it |
@@ -640,7 +644,7 @@ refused for [what its scan found](#when-a-scan-needs-attention):
 | Alarm | Goes off on | Means |
 |---|---|---|
 | `shared-release-unrecognised` | `release_invalid`, `release_unknown` or `release_unknown_target` | The worker was given an event the queue doesn't send, a release the table doesn't hold, or one for a domain and environment it isn't built to release. The API asks for none of these, so look for who invoked the function or changed the table. A domain taken out of config with a release still queued also gives `release_unknown_target`. |
-| `shared-release-mismatched` | `release_refused` with the reason `bundle-hash` or `code-hash` | With `bundle-hash`, the object in the code bucket isn't the bundle its key names. With `code-hash`, the function's code isn't the bundle the release gave it, so something else changed it while the release ran. |
+| `shared-release-mismatched` | `release_refused` with the reason `bundle-hash` or `code-hash` | With `bundle-hash`, the object in the code bucket isn't the bundle its key names. With `code-hash`, the function's code wasn't the bundle after the release loaded it twice, so Lambda loaded something else, or something keeps changing it. |
 
 ### How the worker is built
 
