@@ -21,7 +21,12 @@ import {
 } from "../../test/helpers.ts";
 import { createReleaseHandler } from "./handler.ts";
 import type { ReleaseAws } from "./release.ts";
-import type { SqsEvent, SqsRecord } from "./types.ts";
+import {
+  RELEASE_RETENTION_SECONDS,
+  RELEASE_TIMEOUT_SECONDS,
+  type SqsEvent,
+  type SqsRecord,
+} from "./types.ts";
 
 const MESSAGE_ID = "059f36b4-87a3-44ab-83d2-661975830a7d";
 
@@ -71,12 +76,12 @@ function contextWith(remainingMs: number) {
   };
 }
 
-function handlerWith(aws: ReleaseAws, table: FakeTable) {
+function handlerWith(aws: ReleaseAws, table: FakeTable, now = NOW) {
   const handler = createReleaseHandler({
     config: CONFIG,
     aws,
     table,
-    now: () => NOW,
+    now: () => now,
   });
   return (sqsEvent: SqsEvent) => handler(sqsEvent, contextWith(14 * 60_000));
 }
@@ -573,6 +578,54 @@ describe("createReleaseHandler", () => {
         }) as unknown,
       }),
     ]);
+  });
+
+  const OLDEST =
+    REQUESTED_AT + (RELEASE_RETENTION_SECONDS + RELEASE_TIMEOUT_SECONDS) * 1000;
+
+  it.each(["queued", "releasing", "failed", "abandoned"] as const)(
+    "refuses for good a release recorded %s that is older than the queue keeps",
+    async (status) => {
+      const logs = captureLogs();
+      const table = new FakeTable(queuedRecord({ status }));
+      const lambda = new FakeLambda();
+      const handler = handlerWith(fakeAws(lambda).aws, table, OLDEST + 1);
+
+      const response = await handler(event(messageFor()));
+      await handler(event(messageFor()));
+
+      expect(response).toEqual({ batchItemFailures: [] });
+      expect(lambda.calls).toEqual([]);
+      expect(table.record).toMatchObject({
+        status: "refused",
+        reason: "expired",
+        attempts: 1,
+      });
+      expect(logs).toEqual(
+        ["release_expired", "release_not_claimed"].map(
+          (name) =>
+            expect.objectContaining({
+              ...TARGET,
+              telemetry: expect.objectContaining({ event: name }) as unknown,
+            }) as unknown,
+        ),
+      );
+    },
+  );
+
+  it("runs a late attempt at a release the queue may still hold", async () => {
+    captureLogs();
+    const table = new FakeTable(
+      queuedRecord({ status: "failed", attempts: 2, reason: "Throttling" }),
+    );
+
+    await handlerWith(
+      fakeAws(new FakeLambda()).aws,
+      table,
+      OLDEST,
+    )(event(messageFor()));
+
+    expect(table.record).toMatchObject({ status: "released", attempts: 3 });
   });
 
   it.each(["get", "claim", "finish"])(

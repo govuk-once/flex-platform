@@ -2,6 +2,7 @@ import { platformFunction, requireRegion } from "@repo/infra-constructs";
 import { bundleKey } from "@repo/shared-common";
 import {
   CODE_REFUSALS,
+  RELEASE_RETENTION_SECONDS,
   RELEASE_TIMEOUT_SECONDS,
   type ReleaseConfig,
   type ReleaseTarget,
@@ -147,6 +148,7 @@ export class ReleaseWorker extends Construct {
       // The pipeline API names each release, so asking twice for one starts one.
       contentBasedDeduplication: false,
       enforceSSL: true,
+      retentionPeriod: Duration.seconds(RELEASE_RETENTION_SECONDS),
       visibilityTimeout: RELEASE_VISIBILITY_TIMEOUT,
       deadLetterQueue: {
         queue: deadLetters,
@@ -247,9 +249,10 @@ export class ReleaseWorker extends Construct {
         "release_invalid",
         "release_unknown",
         "release_unknown_target",
+        "release_expired",
       ),
       name: "shared-release-unrecognised",
-      description: `The release worker was given an event the release queue doesn't send, a release the release table doesn't hold, or one for a domain and environment it isn't built to release. The pipeline API asks for none of these. ${DOCS}`,
+      description: `The release worker was given an event the release queue doesn't send, a release the release table doesn't hold, one for a domain and environment it isn't built to release, or one older than the queue keeps. The pipeline API asks for none of these. ${DOCS}`,
     });
   }
 

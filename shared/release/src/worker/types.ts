@@ -30,6 +30,9 @@ export interface ReleaseTarget {
  */
 export const RELEASE_TIMEOUT_SECONDS = 15 * 60;
 
+/** How long the release queue keeps a message. The worker refuses a release older than that. */
+export const RELEASE_RETENTION_SECONDS = 4 * 24 * 60 * 60;
+
 /**
  * Why a release is refused when code isn't what its record says: the bundle's object, or what
  * Lambda loaded.

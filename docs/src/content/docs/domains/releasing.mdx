@@ -409,7 +409,7 @@ versions, which the API can't read.
 
 `released` never changes. `refused` is never tried again, but an attempt already running can
 still record `released` over it, because Lambda says what is live. `abandoned` can change too,
-because the worker still runs a release its queue gives it. See
+because the worker still runs a release its queue gives it, or refuses one that is too old. See
 [the dead-letter worker](/flex-platform/domains/release-pipeline/#the-dead-letter-worker).
 
 ### When the scan stops a release

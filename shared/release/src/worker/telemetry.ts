@@ -13,6 +13,7 @@ export type ReleaseEventName =
   | "release_invalid"
   | "release_unknown"
   | "release_unknown_target"
+  | "release_expired"
   | "release_not_claimed"
   | "release_abandoned"
   | "release_not_abandoned"

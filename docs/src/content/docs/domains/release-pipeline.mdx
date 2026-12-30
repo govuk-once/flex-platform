@@ -424,7 +424,7 @@ follows it. The table is retained, with point-in-time recovery, and has deletion
 Only the pipeline API can ask, for a pipeline it has [allowed](#what-the-api-checks). But anything
 that IAM lets invoke the worker can write its event, and a function's own policy holds no deny that
 could refuse it. So a message holds only a release's key: its environment, domain and ID. The
-worker releases what the table records under that key. Three rules hold this together:
+worker releases what the table records under that key. Four rules hold this together:
 
 - **Only the API records a release, and nothing changes what it asked for.** The table's
   [policy](/flex-platform/infrastructure/building-blocks/#a-tables-policy) denies:
@@ -447,6 +447,10 @@ worker releases what the table records under that key. Three rules hold this tog
   a function it is still changing. The queue never runs two releases of one function at once. If
   something else invokes the worker for a second one, and it replaces the code the first loaded,
   the first [loads its own again](#what-a-release-does).
+- **An old release isn't run.** The queue keeps a message for four days. So the worker refuses, as
+  `expired`, a release its ID says was asked for longer ago than that and 15 minutes more, which
+  allow for the time between making the ID and the worker reading it. The refusal is final. A late
+  attempt that the queue makes is within the limit.
 - **The queue takes messages only from the API, and gives them only to the worker.** Its policy
   denies, to every principal:
   - sending a message, unless the principal is `shared-ci`'s role;
@@ -492,8 +496,8 @@ A domain's releases in an environment run one at a time, in the order they were 
 release that fails holds back the ones after it until it succeeds or is given up. For example, if
 `1.2.0` then `1.2.1` are asked for and `1.2.0` fails, the worker runs `1.2.0` until it succeeds or
 is given up, and only then `1.2.1`. So the rules are for a release that comes back once a later one
-is live. One example is a release that was [given up](#the-dead-letter-worker) and then named again
-by an event the queue didn't send.
+is live. One example is a release that was [given up](#the-dead-letter-worker) and then, before it
+is [too old to run](#who-can-ask-for-a-release), named again by an event the queue didn't send.
 
 A superseded release is never tried again. Its version stays in the
 [artefacts table](#the-artefacts-table) and its bundle stays in the bucket. So a rollback, which is
@@ -600,7 +604,7 @@ The worker records how each release went in the table:
 |---|---|---|
 | A failure that might go differently next time, such as an AWS error | `failed` | The worker gives the message back to the queue, which delivers it again after 20 minutes. |
 | Three failed attempts | | The queue moves the message to the dead-letter queue, `shared-release-dead-letter.fifo`, where the [dead-letter worker](#the-dead-letter-worker) gives it up. |
-| A release that can never succeed, such as a bundle GuardDuty didn't tag clean, a bundle whose bytes aren't what its key says, or a release `live` is ahead of | `refused` | The worker drops the message. |
+| A release that can never succeed, such as a bundle GuardDuty didn't tag clean, a bundle whose bytes aren't what its key says, a release `live` is ahead of, or one [too old to run](#who-can-ask-for-a-release) | `refused` | The worker drops the message. |
 
 The worker records each outcome before it lets the message go. It records only over the claim it
 made, so it never overwrites what another writer recorded since. `released` is the exception.
@@ -634,7 +638,9 @@ A release that stopped adds the step and a reason. The reason is AWS's code for 
 version `live` points at, as `functionVersion`, and whether the release created the function and
 moved `live`. That `functionVersion` is the domain's. The one at the line's top is the worker's own. The worker logs a
 superseded release as `release_superseded`, at `INFO`, because a domain that releases quickly will
-see it. It logs every other refusal as `release_refused`, at `ERROR`.
+see it. It logs a release too old to run as `release_expired`, one for a domain and environment it
+isn't built to release as `release_unknown_target`, and every other refusal as `release_refused`,
+all at `ERROR`.
 
 A message that names no release, or an event that isn't one of the queue's, is logged as
 `release_invalid`, at `ERROR`, with nothing from it, and let go. The dead-letter worker does the
@@ -649,7 +655,7 @@ refused for [what its scan found](#when-a-scan-needs-attention):
 
 | Alarm | Goes off on | Means |
 |---|---|---|
-| `shared-release-unrecognised` | `release_invalid`, `release_unknown` or `release_unknown_target` | The worker was given an event the queue doesn't send, a release the table doesn't hold, or one for a domain and environment it isn't built to release. The API asks for none of these, so look for who invoked the function or changed the table. A domain taken out of config with a release still queued also gives `release_unknown_target`. |
+| `shared-release-unrecognised` | `release_invalid`, `release_unknown`, `release_unknown_target` or `release_expired` | The worker was given an event the queue doesn't send, a release the table doesn't hold, one for a domain and environment it isn't built to release, or one older than the queue keeps. The API asks for none of these, so look for who invoked the function or changed the table. A domain taken out of config with a release still queued also gives `release_unknown_target`. |
 | `shared-release-mismatched` | `release_refused` with the reason `bundle-hash` or `code-hash` | With `bundle-hash`, the object in the code bucket isn't the bundle its key names. With `code-hash`, the function's code wasn't the bundle after the release loaded it twice, so Lambda loaded something else, or something keeps changing it. |
 
 ### How the worker is built
@@ -673,11 +679,11 @@ is still running may yet release it. Lambda says what is live, so the release wo
 `released` over `abandoned`.
 
 Anything that IAM lets invoke the function can write its event, and nothing in an event shows that
-the queue gave the release up. So `abandoned` can change: the release worker still claims and runs
-a release its queue gives it. If an event the queue didn't send gives a release up, the release is
-still run, and the alarm is all that shows it was given up. A message that the queue really moves
-to the dead-letter queue never returns to the release queue, because no principal may move one
-back.
+the queue gave the release up. So `abandoned` can change: the release worker still claims and runs a
+release its queue gives it, unless it is [too old](#who-can-ask-for-a-release). If an event the
+queue didn't send gives a release up, the release is still run, and the alarm is all that shows it
+was given up. A message that the queue really moves to the dead-letter queue never returns to the
+release queue, because no principal may move one back.
 
 The dead-letter worker records first and lets the message go after. Lambda deletes a message only
 once the function returns without giving it back. So if the function stops between the two, the
@@ -700,6 +706,8 @@ dead-letter queue's can be two minutes, rather than the release worker's 20.
 | Release worker's timeout, for each attempt | 15 minutes, less 30 seconds kept back |
 | Release worker's wait for a bundle's scan | what is left of the attempt, reading the tag every 5 seconds |
 | Release queue's redelivery | after 20 minutes |
+| Release queue's retention | 4 days |
+| Oldest release the worker runs | 4 days and 15 minutes after it was asked for |
 | Attempts before the dead-letter queue | 3 |
 | Dead-letter worker's timeout | 30 seconds |
 | Dead-letter queue's redelivery | every two minutes |
