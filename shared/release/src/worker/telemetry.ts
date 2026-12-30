@@ -7,6 +7,7 @@ import type { TelemetryFields } from "@repo/cloudfront-js-utils/log-telemetry";
 import { logTelemetry } from "@repo/cloudfront-js-utils/log-telemetry";
 import type { ScanStatus } from "@repo/shared-common";
 
+/** Every event the workers log. An alarm on their logs names one by this type. */
 export type ReleaseEventName =
   | "release_done"
   | "release_invalid"
