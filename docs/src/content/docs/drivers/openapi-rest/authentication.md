@@ -118,11 +118,11 @@ regional STS endpoint are valid in every region, and the gateway's
 
 The signature covers the method, the address, the headers set before it and a hash of the body.
 The signer leaves out `authorization`, which carries the signature. It also leaves out the headers
-a transport or a proxy may add or change: `cache-control`, `connection`, `expect`, `from`,
-`keep-alive`, `max-forwards`, `pragma`, `referer`, `te`, `trailer`, `transfer-encoding`,
-`upgrade`, `user-agent`, `x-amzn-trace-id`, and any `proxy-` or `sec-` header. These are sent
-unsigned. So if a mapping sets one, the upstream cannot tell whether its value was changed on the
-way.
+a transport or a proxy may add or change. Of those, a mapping can set `cache-control`, `from`,
+`max-forwards`, `pragma`, `referer`, `te`, `trailer`, `user-agent`, `x-amzn-trace-id`, and any
+`proxy-` or `sec-` header but `sec-fetch-mode`. These are sent unsigned. So if a mapping sets one,
+the upstream cannot tell whether its value was changed on the way. The driver refuses the rest:
+see [What is checked, and when](/flex-platform/drivers/openapi-rest/overview/#what-is-checked-and-when).
 
 The hash of the body is part of the signature and is not sent as a header. If a request already
 carries a hash, the signer uses it instead of hashing the body. So a mapping that sent

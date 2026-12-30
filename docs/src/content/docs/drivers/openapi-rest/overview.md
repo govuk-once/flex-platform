@@ -104,7 +104,7 @@ without the schemas when it is created, so a gateway that skipped codegen still 
 | A `{param}` has no `parameters` entry with `in: "path"`, or an entry names a parameter the template lacks | Yes | Yes |
 | Two fields supply the same path parameter, query parameter or header. Header names are compared without regard to case | Yes | Yes |
 | `payload` is mapped as a parameter | Yes | Yes |
-| A mapping names a header that is not a valid name, one the driver sets (`content-type`, `content-length`, `host`, `transfer-encoding`, `connection`), or one the authentication owns | Yes | Yes |
+| A mapping names a header that is not a valid name, one the driver sets (`content-type`, `content-length`, `host`, `transfer-encoding`, `connection`), one `fetch` never sends as given (`expect`, `keep-alive`, `upgrade`, `sec-fetch-mode`), or one the authentication owns | Yes | Yes |
 | The input schema does not describe an object, or its `$ref` resolves to no shared definition, or back to one it is reached from | Yes | |
 | A mapped field is not a field of the input schema | Yes | |
 | An input field is neither mapped nor `payload`, so nothing would carry it upstream | Yes | |
