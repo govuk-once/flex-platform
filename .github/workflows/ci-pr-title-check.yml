@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:
@@ -79,9 +79,10 @@ jobs:
           MD
           fi
 
-          # Find an existing bot comment carrying our marker so we only ever keep one.
+          # The one comment this keeps, found by its marker among the bot's own.
           COMMENT_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
-            --jq ".[] | select(.body | contains(\"$MARKER\")) | .id" | head -n1)
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$MARKER\"))) | .id" \
+            | head -n1)
 
           if [ -n "$COMMENT_ID" ]; then
             echo "Updating existing comment $COMMENT_ID"
