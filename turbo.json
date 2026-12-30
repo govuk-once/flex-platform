@@ -51,8 +51,13 @@
     },
     // The app's tests synthesize gateway stacks, which deploy the bundles codegen writes in each
     // gateway package the app depends on. The first task that waits on another package's.
+    // One holds the deploy workflow's jobs to the waves a plan writes, so it reads the workflow.
     "@repo/infra-app#test": {
-      "dependsOn": ["transit", "^codegen"]
+      "dependsOn": ["transit", "^codegen"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.github/workflows/_deploy.yml"
+      ]
     }
   }
 }

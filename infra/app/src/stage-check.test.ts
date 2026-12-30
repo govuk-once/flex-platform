@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   checkStage,
-  DEPLOYMENTS_READ,
   type EnvironmentDeployment,
+  everyPage,
   type StageCheck,
 } from "./stage-check.ts";
 
@@ -29,7 +29,7 @@ class Environments {
     deployments.unshift(own);
 
     const check = await checkStage(commit, [...deployments], includes);
-    if (check.outcome === "older" || check.outcome === "unknown") {
+    if (check.outcome === "older") {
       own.state = "failure";
     } else {
       for (const earlier of deployments) {
@@ -145,15 +145,47 @@ describe("checkStage", () => {
     expect(read).toBe(2);
   });
 
-  it("can't tell what the stage has when none of the newest deployments succeeded", async () => {
-    const failed = (count: number): EnvironmentDeployment[] =>
-      Array.from({ length: count }, () => ({ sha: "c", state: "failure" }));
+  it("finds the newest success however many deployments have failed since", async () => {
+    const failed = Array.from({ length: 250 }, () => ({
+      sha: "c",
+      state: "failure",
+    }));
 
     await expect(
-      checkStage("c", failed(DEPLOYMENTS_READ), includes),
-    ).resolves.toEqual({ outcome: "unknown" });
-    await expect(
-      checkStage("c", failed(DEPLOYMENTS_READ - 1), includes),
-    ).resolves.toEqual({ outcome: "first" });
+      checkStage("a", [...failed, { sha: "b", state: "success" }], includes),
+    ).resolves.toEqual({ outcome: "older", deployed: "b" });
+    await expect(checkStage("c", failed, includes)).resolves.toEqual({
+      outcome: "first",
+    });
+  });
+});
+
+describe("everyPage", () => {
+  const PAGES = [["a", "b"], ["c"], ["d", "e"]];
+
+  // Records each page it is asked for.
+  function reader(asked: number[]): (page: number) => Promise<string[]> {
+    return (page) => {
+      asked.push(page);
+      return Promise.resolve(PAGES[page - 1] ?? []);
+    };
+  }
+
+  it("reads every page in order, past a short one, until an empty one", async () => {
+    const asked: number[] = [];
+    const items: string[] = [];
+    for await (const item of everyPage(reader(asked))) items.push(item);
+
+    expect(items).toEqual(["a", "b", "c", "d", "e"]);
+    expect(asked).toEqual([1, 2, 3, 4]);
+  });
+
+  it("reads no page after the one its consumer stops in", async () => {
+    const asked: number[] = [];
+    for await (const item of everyPage(reader(asked))) {
+      if (item === "c") break;
+    }
+
+    expect(asked).toEqual([1, 2]);
   });
 });

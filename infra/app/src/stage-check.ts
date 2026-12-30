@@ -7,18 +7,27 @@ export interface EnvironmentDeployment {
   readonly state: string;
 }
 
-/** How many of an environment's newest deployments the check reads, at most. */
-export const DEPLOYMENTS_READ = 100;
-
 export type StageCheck =
-  /** The stage has never deployed. */
+  /** None of the stage's deployments succeeded, so it has no commit to go back from. */
   | { readonly outcome: "first" }
   /** The stage has `deployed`, which the commit includes, so deploying it goes forward. */
   | { readonly outcome: "includes"; readonly deployed: string }
   /** The stage has `deployed`, which the commit doesn't include, so deploying it would go back. */
-  | { readonly outcome: "older"; readonly deployed: string }
-  /** None of the newest deployments succeeded, so what the stage has is further back. */
-  | { readonly outcome: "unknown" };
+  | { readonly outcome: "older"; readonly deployed: string };
+
+/**
+ * Everything in a list served in numbered pages from 1, each read once the ones before it are used
+ * up. Only an empty page ends the list, since a server may answer one short.
+ */
+export async function* everyPage<T>(
+  read: (page: number) => Promise<readonly T[]>,
+): AsyncGenerator<T> {
+  for (let page = 1; ; page += 1) {
+    const items = await read(page);
+    if (items.length === 0) return;
+    yield* items;
+  }
+}
 
 /**
  * Whether a commit may deploy to a stage: only if it includes the commit the stage has, which is
@@ -33,16 +42,12 @@ export async function checkStage(
   /** Whether `commit` includes `ancestor`, as `git merge-base --is-ancestor` answers it. */
   includes: (commit: string, ancestor: string) => boolean | Promise<boolean>,
 ): Promise<StageCheck> {
-  let read = 0;
   for await (const deployment of deployments) {
-    read += 1;
     if (deployment.state !== "success") continue;
     const deployed = deployment.sha;
     return (await includes(commit, deployed))
       ? { outcome: "includes", deployed }
       : { outcome: "older", deployed };
   }
-  return read >= DEPLOYMENTS_READ
-    ? { outcome: "unknown" }
-    : { outcome: "first" };
+  return { outcome: "first" };
 }

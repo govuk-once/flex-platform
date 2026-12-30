@@ -11,8 +11,8 @@ import { requiredEnv } from "@repo/utils/required-env";
 
 import {
   checkStage,
-  DEPLOYMENTS_READ,
   type EnvironmentDeployment,
+  everyPage,
 } from "../src/stage-check.ts";
 
 const [stage] = process.argv.slice(2);
@@ -46,12 +46,16 @@ function field(value: unknown, name: string): unknown {
   return isRecord(value) ? ownValue(value, name) : undefined;
 }
 
-// Newest first, and each one's statuses only until the newest that succeeded.
+// Newest first, and read only until the newest that succeeded. A deployment that starts meanwhile
+// moves the rest down, so one may be read twice but none is missed.
 async function* deployments(): AsyncGenerator<EnvironmentDeployment> {
-  const listed = await github(
-    `deployments?environment=${encodeURIComponent(stage ?? "")}&per_page=${String(DEPLOYMENTS_READ)}`,
+  const environment = encodeURIComponent(stage ?? "");
+  const listed = everyPage((page) =>
+    github(
+      `deployments?environment=${environment}&per_page=100&page=${String(page)}`,
+    ),
   );
-  for (const deployment of listed) {
+  for await (const deployment of listed) {
     const id = field(deployment, "id");
     const sha = field(deployment, "sha");
     if (typeof id !== "number" || typeof sha !== "string") {
@@ -80,7 +84,7 @@ function includes(descendant: string, ancestor: string): boolean {
 const check = await checkStage(commit, deployments(), includes);
 switch (check.outcome) {
   case "first":
-    console.log(`${stage} has never deployed.`);
+    console.log(`No deployment of ${stage} has succeeded.`);
     break;
   case "includes":
     console.log(`${stage} has ${check.deployed}, which ${commit} includes.`);
@@ -88,12 +92,6 @@ switch (check.outcome) {
   case "older":
     console.log(
       `::error::${stage} has ${check.deployed}, which ${commit} doesn't include. A deploy never goes back: deploy a newer commit.`,
-    );
-    process.exitCode = 1;
-    break;
-  case "unknown":
-    console.log(
-      `::error::None of ${stage}'s ${String(DEPLOYMENTS_READ)} newest deployments succeeded, so what it has is unknown.`,
     );
     process.exitCode = 1;
     break;

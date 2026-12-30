@@ -39,6 +39,8 @@ Use pnpm and the existing scripts. When a tool has no package script, use `pnpm 
   it when the run ends, fails or is interrupted.
 - Dependency versions are pinned exactly (`savePrefix: ""`). pnpm refuses any release less than
   seven days old.
+- pnpm also refuses a release published with weaker proof of its origin than an earlier one, such as
+  no provenance where there was some, and a dependency's own dependency on a git or tarball source.
 
 ## No library build step
 
@@ -86,7 +88,7 @@ Each pull request to `main` runs these, in `.github/workflows/`. Changing a pull
 | Quality Checks: Secret scan | Scans the whole history of the commit it checks for secrets with gitleaks, never another branch's. |
 | Quality Checks: Lint, Type check and Test | Run side by side, each on a runner of its own: `pnpm lint`, `pnpm typecheck`, and `pnpm codegen` then `pnpm test`. |
 | Quality Checks: SonarQube | Runs the tests with coverage and scans the code, and fails on the quality gate. |
-| Dependency Review | Fails on a dependency the pull request adds or changes with a known advisory of high severity or above. |
+| Dependency Review | Fails on a dependency the pull request adds or changes, for development or at runtime, with a known advisory of high severity or above. |
 | Validate PR Title | Holds the title to the [format](/flex-platform/start/conventions/#finishing-a-change). |
 | Schema History | Refuses a change to a merged schema version. See [Schemas and versions](/flex-platform/gateways/schemas/). |
 | Release | Checks the release record. See [Checking a release](/flex-platform/start/releasing/#checking-a-release). |
@@ -100,6 +102,10 @@ of that form. Any other value that looks like a secret fails the check.
 SonarQube's settings are in `sonar-project.properties`. They say what counts as source and as
 test, what is left out of coverage, and which rules are ignored, each with its reason beside it. If
 SonarQube flags a line that is right as written, the line carries `// NOSONAR` and the reason.
+
+The jobs that check code share a cache of the packages pnpm downloads. The jobs that plan a deploy,
+deploy or publish packages don't use it: each downloads what it installs from the registry, and
+pnpm checks it against the lockfile.
 
 Dependabot proposes updates weekly, for npm packages and GitHub Actions, once a release is seven
 days old, the same age pnpm requires. Patch and minor updates come grouped in one pull request.

@@ -14,6 +14,10 @@ on:
         description: "The account ID"
         required: true
         type: string
+      assembly:
+        description: "The ID of the artifact holding the plan's cloud assembly"
+        required: true
+        type: string
       name:
         description: "The account's name, which the job takes"
         required: true
@@ -68,8 +72,8 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          # No pnpm cache: this job's packages come from the registry, never from another job.
           node-version-file: ".nvmrc"
-          cache: "pnpm"
 
       # For the CDK CLI and the check. The assembly deploys as it is, so nothing is built again.
       - name: Install dependencies
@@ -86,10 +90,22 @@ jobs:
           STAGE: ${{ inputs.stage }}
         run: pnpm exec tsx bin/check-stage.ts "$STAGE"
 
+      # By ID, not name: another job in the run can replace an artifact under its name, but the
+      # replacement has another ID, so this finds nothing and fails. With no ID the action would
+      # download every artifact.
+      - name: Check the plan gave its cloud assembly
+        env:
+          ASSEMBLY: ${{ inputs.assembly }}
+        run: |
+          if [ -z "$ASSEMBLY" ]; then
+            echo "::error::The plan gave no artifact ID for its cloud assembly."
+            exit 1
+          fi
+
       - name: Download the cloud assembly
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cdk-out-${{ inputs.stage }}
+          artifact-ids: ${{ inputs.assembly }}
           path: infra/app/cdk.out
 
       - name: Assume the deploy role

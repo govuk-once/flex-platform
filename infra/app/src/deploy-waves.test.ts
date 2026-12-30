@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { FIXTURE_STAGES, synthesizedStage } from "../test/helpers.ts";
@@ -109,6 +111,54 @@ describe("deployWaves", () => {
     for (const name of names.values()) {
       expect(name.length).toBeLessThanOrEqual(ACCOUNT_NAME_LENGTH);
     }
+  });
+});
+
+// GitHub drops a step output that no job output maps, so a wave the workflow lacks would go
+// undeployed without a word.
+describe("the deploy workflow", () => {
+  const workflow = readFileSync(
+    new URL("../../../.github/workflows/_deploy.yml", import.meta.url),
+    "utf8",
+  );
+  const waves = Array.from(
+    { length: DEPLOY_WAVES },
+    (_, index) => `wave${String(index + 1)}`,
+  );
+  // Each job's text by its ID, which is indented by two spaces under `jobs:`.
+  const [, ...parts] = (workflow.split(/^jobs:\n/m)[1] ?? "").split(
+    /^ {2}([\w-]+):\n/m,
+  );
+  const jobs = new Map(
+    parts.flatMap((part, index) =>
+      index % 2 === 0 ? [[part, parts[index + 1] ?? ""] as const] : [],
+    ),
+  );
+
+  it("has a job for each wave, and no other but the plan", () => {
+    expect([...jobs.keys()]).toEqual(["plan", ...waves]);
+  });
+
+  it("passes on each wave the plan writes", () => {
+    const outputs = [
+      ...(jobs.get("plan") ?? "").matchAll(/^ {6}(wave\w*): (.*)$/gm),
+    ].map(([, name, value]) => [name, value]);
+
+    expect(outputs).toEqual(
+      waves.map((wave) => [wave, `\${{ steps.waves.outputs.${wave} }}`]),
+    );
+  });
+
+  it.each(waves)("deploys %s from its own plan, after the last", (wave) => {
+    const job = jobs.get(wave) ?? "";
+    const previous = waves[waves.indexOf(wave) - 1];
+    const read = [...job.matchAll(/\.(wave\d+)\b/g)].map(([, name]) => name);
+
+    // Its condition, its matrix, and its account's name and stacks.
+    expect(read).toEqual([wave, wave, wave, wave]);
+    expect(/^ {4}needs: (.*)$/m.exec(job)?.[1]).toBe(
+      previous === undefined ? "plan" : `[plan, ${previous}]`,
+    );
   });
 });
 
