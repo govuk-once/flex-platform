@@ -33,6 +33,7 @@ import {
   keyRotationAlarmName,
   keyRotationFunctionName,
   keyRotationLogGroupName,
+  keyRotationMissedAlarmName,
   keyRotationRoleName,
   keyRotationScheduleRoleName,
   privateKeysTableName,
@@ -100,6 +101,8 @@ export class KeyRotation extends Construct {
    * One failed run doesn't set it off: the next run is the retry.
    */
   public readonly failedRuns: Alarm;
+  /** No run in the last three periods. It has no actions either. */
+  public readonly missedRuns: Alarm;
 
   constructor(scope: Construct, id: string, props: KeyRotationProps) {
     super(scope, id);
@@ -274,8 +277,24 @@ export class KeyRotation extends Construct {
       // Two of three, since a run close to a period's edge can fall either side of it.
       evaluationPeriods: 3,
       datapointsToAlarm: 2,
-      // Lambda publishes nothing for a period with no run.
+      // Lambda publishes nothing for a period with no run, which the other alarm watches.
       treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+
+    // What the first can't see: a schedule that is disabled, one Scheduler can't invoke, and an
+    // invocation Lambda throttles, none of which counts as a failed run.
+    this.missedRuns = new Alarm(this, "MissedRuns", {
+      alarmName: keyRotationMissedAlarmName(environment, kind),
+      alarmDescription: `The ${title} key rotation in ${environment} hasn't run in the last three ${KEY_ROTATION_SCHEDULE.toMinutes()}-minute periods. See the ${title} page of the platform's docs, "When a run fails".`,
+      metric: this.function.metricInvocations({
+        statistic: "Sum",
+        period: KEY_ROTATION_SCHEDULE,
+      }),
+      threshold: 1,
+      comparisonOperator: ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 3,
+      // Lambda publishes nothing for a period with no run.
+      treatMissingData: TreatMissingData.BREACHING,
     });
   }
 }

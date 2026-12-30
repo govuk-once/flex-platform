@@ -21,6 +21,7 @@ import {
   keyRotationAlarmName,
   keyRotationFunctionName,
   keyRotationLogGroupName,
+  keyRotationMissedAlarmName,
   keyRotationRoleName,
   keyRotationScheduleRoleName,
   originRequestFunctionName,
@@ -67,6 +68,9 @@ describe("names", () => {
     );
     expect(keyRotationAlarmName("sandbox", "sealing")).toBe(
       "frontdoor-sandbox-sealing-key-rotation-failed",
+    );
+    expect(keyRotationMissedAlarmName("sandbox", "sealing")).toBe(
+      "frontdoor-sandbox-sealing-key-rotation-missed",
     );
     expect(keyRotationLogGroupName("sandbox", "sealing")).toBe(
       "/flex/frontdoor/sandbox/sealing-key-rotation",
@@ -143,6 +147,9 @@ describe("names", () => {
     );
     expect(keyRotationAlarmName("sandbox", "caller-token")).toBe(
       "frontdoor-sandbox-caller-token-key-rotation-failed",
+    );
+    expect(keyRotationMissedAlarmName("sandbox", "caller-token")).toBe(
+      "frontdoor-sandbox-caller-token-key-rotation-missed",
     );
     expect(keyRotationLogGroupName("sandbox", "caller-token")).toBe(
       "/flex/frontdoor/sandbox/caller-token-key-rotation",
