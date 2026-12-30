@@ -81,7 +81,8 @@ change you are making.
   - `cloudfrontFunction`, for code that runs in the CloudFront Functions runtime. It refuses what
     that runtime lacks, and names the packages the code may import.
   - `infraConstructs`, for `infra/constructs`, and `sectionInfra("<prefix>")`, for a section's
-    `infra/`. Together they hold the infrastructure's imports to one direction. The argument is the
+    `infra/`. Together they hold the infrastructure's imports to one direction, dynamic imports
+    included, and refuse a relative path that leaves the package. The argument is the
     prefix of the section's package names, such as `"frontdoor"` for `@repo/frontdoor-*` and
     `"gateway"` for `@repo/gateway-*`.
 

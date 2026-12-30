@@ -41,6 +41,7 @@ async function boundary(
   return {
     imports: config?.rules?.["no-restricted-imports"],
     globals: config?.rules?.["no-restricted-globals"],
+    infra: config?.rules?.["infra/one-way-imports"],
     noInlineConfig: config?.linterOptions?.noInlineConfig,
   };
 }
@@ -113,14 +114,18 @@ describe("an infrastructure package", () => {
     );
 
     expect(section).toBeDefined();
-    expect(expected).toMatchObject({ noInlineConfig: true });
+    expect(expected).toMatchObject({
+      infra: [2, expect.anything()],
+      noInlineConfig: true,
+    });
     expect(await boundary(directory, file)).toEqual(expected);
   });
 
   it("infra/constructs uses the base layer's preset", async () => {
     const file = "src/index.ts";
-    expect(await boundary("infra/constructs", file)).toEqual(
-      await boundary("infra/constructs", file, infraConstructs),
-    );
+    const expected = await boundary("infra/constructs", file, infraConstructs);
+
+    expect(expected).toMatchObject({ infra: [2, expect.anything()] });
+    expect(await boundary("infra/constructs", file)).toEqual(expected);
   });
 });
