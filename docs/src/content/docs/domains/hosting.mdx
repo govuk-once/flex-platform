@@ -100,7 +100,8 @@ Before it builds any stage, the app checks every domain, including disabled ones
   end with a hyphen.
 - Its name is used once in its environment, across all of the environment's domain accounts. This
   is because the Frontdoor routes by name alone.
-- It has the same repository, or none, wherever its stage hosts it.
+- It has the same repository, or none, wherever its stage hosts it. No other stage's domain has
+  that repository.
 - If its environment's `release` promotes from another environment, the domain is hosted in that
   environment too.
 - Its execution role's name, `domain-<environment>-<name>-execution`, is within IAM's 64

@@ -554,6 +554,47 @@ describe("validateStages", () => {
       }
     });
 
+    // The other stage, hosting domains that repositories release.
+    function otherStageWith(
+      ...domains: readonly HostedDomainConfig[]
+    ): StageConfig {
+      return {
+        ...OTHER_STAGE,
+        environments: OTHER_STAGE.environments.map((environment) => ({
+          ...environment,
+          domainAccounts: environment.domainAccounts.map((account) => ({
+            ...account,
+            domains,
+          })),
+        })),
+      };
+    }
+
+    it("accepts one repository for several of a stage's domains, and another for another stage's", () => {
+      const other = { ...REPOSITORY, id: "700000002" };
+      expect(() =>
+        validateStages([
+          withRepository({}),
+          otherStageWith(domain("domain-a", other), domain("domain-b", other)),
+        ]),
+      ).not.toThrow();
+    });
+
+    // By its ID, whatever it is called, and whether or not the domain is disabled.
+    it("refuses one repository in two stages", () => {
+      const renamed = { ...REPOSITORY, name: "example-org/renamed" };
+      for (const hosted of [
+        domain("domain-b", renamed),
+        { ...domain("domain-b", renamed), disabled: true as const },
+      ]) {
+        expect(() =>
+          validateStages([withRepository({}), otherStageWith(hosted)]),
+        ).toThrow(
+          "platform-prod domain-b domain: its repository example-org/renamed, 700000001, is one of platform-dev's too, and a repository releases to one stage",
+        );
+      }
+    });
+
     it.each(["example-org/domain-a", "a/b", "Example-Org/Domain.A_1"])(
       "accepts the repository %j",
       (name) => {
