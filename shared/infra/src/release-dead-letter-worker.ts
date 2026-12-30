@@ -1,5 +1,5 @@
 import { platformFunction } from "@repo/infra-constructs";
-import type { DeadLetterConfig } from "@repo/shared-release";
+import type { DeadLetterConfig, ReleaseEventName } from "@repo/shared-release";
 import { buildDeadLetterWorker } from "@repo/shared-release/build";
 import { Duration, Stack } from "aws-cdk-lib";
 import type { Alarm } from "aws-cdk-lib/aws-cloudwatch";
@@ -129,7 +129,12 @@ export class ReleaseDeadLetterWorker extends Construct {
   // Counts the log's lines of one event, and alarms on any.
   private alarmOn(
     logGroup: ILogGroup,
-    alarm: { id: string; event: string; name: string; description: string },
+    alarm: {
+      id: string;
+      event: ReleaseEventName;
+      name: string;
+      description: string;
+    },
   ): Alarm {
     return logLineAlarm(this, logGroup, {
       id: alarm.id,
