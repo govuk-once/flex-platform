@@ -352,6 +352,54 @@ describe("readSchemas, on a keyword the comparison cannot see into", () => {
   });
 });
 
+describe("readSchemas, on a reference", () => {
+  const withInput = (input: object) =>
+    JSON.stringify({
+      defs: { Thing: { type: "object" } },
+      meta: { requestId: { type: "string" } },
+      operations: {
+        op: { input, outcomes: { ok: { type: "null" } } },
+        other: { input: {}, outcomes: { ok: { type: "null" } } },
+      },
+    });
+
+  // Ajv follows each of these, or compiles one as admitting everything, and the comparison none.
+  it.each([
+    ["$ref", "op_other_input"],
+    ["$ref", "meta_requestId"],
+    ["$ref", "Thing#/properties/id"],
+    ["$ref", "#/$defs/Thing"],
+    ["$ref", "#"],
+    ["$ref", "__proto__"],
+    ["$ref", "toString"],
+    ["$dynamicRef", "#"],
+  ])("refuses a %s of %s, wherever a schema holds it", async (key, target) => {
+    const reference = { [key]: target };
+    await writeVersion(
+      "0001",
+      withInput({ not: reference, properties: { a: reference } }),
+    );
+
+    const problem = `has a "${key}" of "${target}", which names no shared definition in "defs"`;
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      `operations.op.input.not ${problem}`,
+      `operations.op.input.properties ${problem}`,
+    ]);
+  });
+
+  it("accepts one that names a definition, and a value written like one that doesn't", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        not: { $ref: "Thing" },
+        properties: { $ref: { const: { $ref: "op_other_input" } } },
+      }),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
 describe("readSchemas, on text that does not display", () => {
   const describedAs = (description: string, name = "note") => ({
     operations: {

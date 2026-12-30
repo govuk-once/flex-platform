@@ -63,9 +63,11 @@ A version holds:
 | `meta` | Optional. The names a gateway [reports alongside a result](/flex-platform/gateways/responses/#response-metadata). Each is the schema of one scalar. |
 | `operations` | For each configured operation, an `input`, and `outcomes` keyed by outcome name. Every operation declares at least one outcome. |
 
-A `$ref` names a key of `defs`. A pointer into the schema itself, such as `#/$defs/Body`, compiles
-to a validator. But it has no name the call contract can use, so generation fails. Declare the
-subschema in `defs` and reference it by that key instead.
+A `$ref` names a key of `defs`, and codegen refuses any other. A pointer into the schema itself,
+such as `#/$defs/Body`, has no name the call contract can use. The
+[comparison](/flex-platform/gateways/compatibility/) follows only a definition, so a change behind
+any other reference would go unnoticed. Declare the subschema in `defs` and reference it by that
+key instead.
 
 ## A version is data
 
