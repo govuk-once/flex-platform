@@ -43,13 +43,18 @@ export interface LoadedSigningKey {
   readonly key: KeyObject;
 }
 
+/** The key that signs at a moment, in seconds since the epoch, which is a token's `iat`. */
+export interface ChosenSigningKey extends LoadedSigningKey {
+  readonly at: number;
+}
+
 /** Told the error's name when a read of the keys fails and the edge signs with what it holds. */
 export type OnSigningKeysReadFailed = (reason: string) => void;
 
 /** The key to sign with now. A failed read is reported once, to the next request. */
 export type LoadSigningKey = (
   onReadFailed?: OnSigningKeysReadFailed,
-) => Promise<LoadedSigningKey>;
+) => Promise<ChosenSigningKey>;
 
 interface HeldKey extends LoadedSigningKey, KeyTimes {}
 
@@ -115,17 +120,17 @@ export function createSigningKeyLoader(
   );
 
   return async (onReadFailed) => {
-    const seconds = Math.floor(now() / 1000);
+    const at = Math.floor(now() / 1000);
     const held = await keys();
     if (unreported !== undefined) {
       onReadFailed?.(unreported);
       unreported = undefined;
     }
     const signing = held.keys
-      .filter((key) => activeAt(key, seconds))
+      .filter((key) => activeAt(key, at))
       .sort((a, b) => b.activeFrom - a.activeFrom)[0];
     if (signing === undefined) throw new Error("No signing key has started");
-    return { kid: signing.kid, key: signing.key };
+    return { kid: signing.kid, key: signing.key, at };
   };
 }
 
@@ -210,7 +215,6 @@ export interface CallerTokenSignerOptions {
   readonly derivePushId: DerivePushId;
   /** The gateways the token is for, which each checks. */
   readonly audience: string;
-  readonly now?: () => number;
 }
 
 const base64url = (value: unknown) =>
@@ -226,17 +230,17 @@ export const CALLER_SERVICE = "app";
 export function createCallerTokenSigner(
   options: CallerTokenSignerOptions,
 ): SignCallerToken {
-  const now = options.now ?? Date.now;
   return async (
     { pairwiseId, domain, jti, mockGateways = [], mockAnswers = {} },
     onKeysReadFailed,
   ) => {
     // Together, so a cold start waits for the slower of the two reads, not for both.
-    const [{ kid, key }, pushId] = await Promise.all([
+    // The token is issued at the moment its key was chosen for, however long they take, since a
+    // gateway holds `iat` to the key's times.
+    const [{ kid, key, at: iat }, pushId] = await Promise.all([
       options.loadKey(onKeysReadFailed),
       options.derivePushId(pairwiseId),
     ]);
-    const iat = Math.floor(now() / 1000);
     // Each held to the contract, which a gateway and a domain read the token by: a field or a
     // claim it doesn't name fails to compile.
     const header: CallerTokenHeader = {

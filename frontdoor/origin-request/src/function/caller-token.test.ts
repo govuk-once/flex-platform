@@ -397,7 +397,8 @@ describe("createCallerTokenSigner", () => {
     return JSON.parse(Buffer.from(segment, "base64url").toString());
   }
 
-  const loadKey = () => Promise.resolve({ kid: KEY.kid, key: KEY.privateKey });
+  const loadKey = () =>
+    Promise.resolve({ kid: KEY.kid, key: KEY.privateKey, at: NOW / 1000 });
 
   it("signs the caller's values with EdDSA, for a minute, for the gateways", async () => {
     const derivePushId = vi.fn((pairwiseId: string) =>
@@ -407,7 +408,6 @@ describe("createCallerTokenSigner", () => {
       loadKey,
       derivePushId,
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     const token = await sign({
       pairwiseId: "pairwise-id",
@@ -437,12 +437,49 @@ describe("createCallerTokenSigner", () => {
     ).toBe(true);
   });
 
+  it("issues a token at the moment its key was chosen for, though the reads end after a switch", async () => {
+    const last = testKey(KEY.kid, 0, 60);
+    const next = testKey("20261106T121500Z", 60);
+    const aws = fakeAws([last, next]);
+    let now = 59_000;
+    const sign = createCallerTokenSigner({
+      loadKey: createSigningKeyLoader({
+        dynamodb: aws.dynamodb,
+        kms: aws.kms,
+        tableName: TABLE,
+        now: () => now,
+      }),
+      derivePushId: () => {
+        now = 62_000;
+        return Promise.resolve("push-id");
+      },
+      audience: "flex:sandbox:gateways",
+    });
+    const claims = async () => {
+      const token = await sign({
+        pairwiseId: "pairwise-id",
+        domain: "domain-a",
+        jti: "request-id",
+      });
+      const [header = "", payload = ""] = token.split(".");
+      return [decode(header), decode(payload)];
+    };
+
+    expect(await claims()).toMatchObject([
+      { kid: last.kid },
+      { iat: 59, exp: 119 },
+    ]);
+    expect(await claims()).toMatchObject([
+      { kid: next.kid },
+      { iat: 62, exp: 122 },
+    ]);
+  });
+
   it("signs the mock gateways a test user requested, and adds the claim only when there is one", async () => {
     const sign = createCallerTokenSigner({
       loadKey,
       derivePushId: () => Promise.resolve("push-id"),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     const payload = async (mockGateways: readonly string[]) => {
       const token = await sign({
@@ -465,7 +502,6 @@ describe("createCallerTokenSigner", () => {
       loadKey,
       derivePushId: () => Promise.resolve("push-id"),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     const payload = async (mockAnswers: MockAnswers) => {
       const token = await sign({
@@ -489,7 +525,6 @@ describe("createCallerTokenSigner", () => {
       loadKey,
       derivePushId: () => Promise.reject(new Error("no push ID secret")),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     await expect(
       sign({
@@ -505,7 +540,6 @@ describe("createCallerTokenSigner", () => {
       loadKey: () => Promise.reject(new Error("no signing key")),
       derivePushId: () => Promise.resolve("push-id"),
       audience: "flex:sandbox:gateways",
-      now: () => NOW,
     });
     await expect(
       sign({
