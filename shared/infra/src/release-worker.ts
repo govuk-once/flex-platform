@@ -83,7 +83,7 @@ export interface ReleaseWorkerProps {
  * Anything in the account that IAM allows can invoke the function, and a function's policy can't
  * refuse it. So a message only names a release, which the worker reads from the release table,
  * where no role but the pipeline API's may record one. The queue's policy refuses, from anyone, a
- * message from any role but the API's, taking one by any role but the worker's, a purge, and
+ * message from any role but the API's, taking one by any role but the worker's, and a purge of or
  * moving messages out of either queue.
  */
 export class ReleaseWorker extends Construct {
@@ -232,7 +232,7 @@ export class ReleaseWorker extends Construct {
     const deny = (
       sid: string,
       actions: string[],
-      conditions?: Record<string, Record<string, string>>,
+      conditions: Record<string, Record<string, string>>,
     ) =>
       new PolicyStatement({
         sid,
@@ -240,7 +240,7 @@ export class ReleaseWorker extends Construct {
         principals: [new AnyPrincipal()],
         actions,
         resources: [this.queue.queueArn],
-        ...(conditions !== undefined && { conditions }),
+        conditions,
       });
 
     this.queue.addToResourcePolicy(
@@ -259,8 +259,6 @@ export class ReleaseWorker extends Construct {
         { ArnNotEquals: { "aws:PrincipalArn": this.role.roleArn } },
       ),
     );
-    // A purge drops releases asked for, and nothing of the platform's needs one.
-    this.queue.addToResourcePolicy(deny("DenyPurging", ["sqs:PurgeQueue"]));
     // SQS moves a message to the dead-letter queue itself, as no principal, so no one sends one.
     // A message sent there would be taken for a release the queue gave up on.
     deadLetters.addToResourcePolicy(
@@ -272,8 +270,18 @@ export class ReleaseWorker extends Construct {
         resources: [deadLetters.queueArn],
       }),
     );
-    // Nothing of the platform's moves messages, and a pipeline asks for a failed release again.
+    // Nothing of the platform's purges or moves messages. A purge drops releases asked for, or ones
+    // yet to be recorded as given up, and a pipeline asks for a failed release again.
     for (const queue of [this.queue, deadLetters]) {
+      queue.addToResourcePolicy(
+        new PolicyStatement({
+          sid: "DenyPurging",
+          effect: Effect.DENY,
+          principals: [new AnyPrincipal()],
+          actions: ["sqs:PurgeQueue"],
+          resources: [queue.queueArn],
+        }),
+      );
       queue.addToResourcePolicy(
         new PolicyStatement({
           sid: "DenyMovingMessages",

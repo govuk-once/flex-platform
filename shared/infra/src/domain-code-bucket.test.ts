@@ -294,6 +294,28 @@ describe("DomainCodeBucket", () => {
     });
   });
 
+  it("refuses, from anyone, an object, a tag or a delete replicated from another bucket", () => {
+    const template = Template.fromStack(build());
+
+    template.hasResourceProperties("AWS::S3::BucketPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          {
+            Sid: "DenyReplicatingIntoTheBucket",
+            Effect: "Deny",
+            Principal: { AWS: "*" },
+            Action: [
+              "s3:ReplicateDelete",
+              "s3:ReplicateObject",
+              "s3:ReplicateTags",
+            ],
+            Resource: OBJECTS,
+          },
+        ]),
+      },
+    });
+  });
+
   it("refuses, from anyone, to delete an object or a version of one", () => {
     const template = Template.fromStack(build());
 

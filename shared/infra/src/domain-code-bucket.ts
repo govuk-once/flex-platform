@@ -67,6 +67,8 @@ export interface DomainCodeBucketProps {
  *   role but GuardDuty's, which reads an object to scan it;
  * - a presigned request whose signature is older than an upload's address lasts, so the five
  *   minutes hold even if the pipeline API signs for longer;
+ * - an object, a tag or a delete that S3 replicates from another bucket. Each is an action of its
+ *   own, which no other refusal here names;
  * - a delete of an object, or of a version of one;
  * - a change to the bucket's lifecycle rules. A rule that expires objects removes them with no
  *   delete request for the refusal above to see.
@@ -223,6 +225,21 @@ export class DomainCodeBucket extends Construct {
             "s3:signatureAge": String(UPLOAD_EXPIRES_SECONDS * 1000),
           },
         },
+      }),
+    );
+    // S3 writes a replica with these, never `s3:PutObject` or `s3:DeleteObject`. Nothing replicates
+    // into the bucket.
+    bucket.addToResourcePolicy(
+      new PolicyStatement({
+        sid: "DenyReplicatingIntoTheBucket",
+        effect: Effect.DENY,
+        principals: [new AnyPrincipal()],
+        actions: [
+          "s3:ReplicateDelete",
+          "s3:ReplicateObject",
+          "s3:ReplicateTags",
+        ],
+        resources: [bucket.arnForObjects("*")],
       }),
     );
     bucket.addToResourcePolicy(

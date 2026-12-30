@@ -268,6 +268,7 @@ The bucket is `shared-domain-code-<account>`, in the stage's shared account. `Do
   with no tag yet is refused too;
 - a request on a presigned address signed more than five minutes before. So an address lasts no
   longer than the API says, even if the API signs for longer;
+- anything S3 replicates from another bucket, whether an object, a tag or a delete;
 - any delete of an object or of a version of one;
 - any change to the bucket's lifecycle rules, which could expire objects without a delete.
 
@@ -442,7 +443,7 @@ worker releases what the table records under that key. Three rules hold this tog
   denies, to every principal:
   - sending a message, unless the principal is `shared-ci`'s role;
   - taking a message, unless the principal is `shared-release-worker`'s role;
-  - purging the queue;
+  - purging either queue;
   - moving messages out of either queue.
 
   Only the release queue may use the dead-letter queue, and no principal may send to it. SQS moves
