@@ -2,13 +2,18 @@ import {
   API_IAM_RULE,
   BUCKET_HTTPS_RULE,
   cdkApp,
+  FUNCTION_LOG_GROUP_RULE,
   FUNCTION_URL_IAM_RULE,
   LOG_GROUP_RULE,
 } from "@repo/infra-constructs";
 import type { App } from "aws-cdk-lib";
 import { Stack, Validations } from "aws-cdk-lib";
 import { AuthorizationType, CfnMethod } from "aws-cdk-lib/aws-apigateway";
-import { CfnUrl, FunctionUrlAuthType } from "aws-cdk-lib/aws-lambda";
+import {
+  CfnFunction,
+  CfnUrl,
+  FunctionUrlAuthType,
+} from "aws-cdk-lib/aws-lambda";
 import { LogGroup } from "aws-cdk-lib/aws-logs";
 import {
   BlockPublicAccess,
@@ -113,6 +118,19 @@ describe("buildApp", () => {
       new LogGroup(stack, "Logs");
 
       expect(() => app.synth()).toThrow(LOG_GROUP_RULE);
+    });
+
+    it("fails synth on a function that names no log group", () => {
+      const { app, stack, queue } = appWithProbe();
+      acknowledge(queue);
+      new CfnFunction(stack, "Function", {
+        role: "arn:aws:iam::100000000001:role/example",
+        runtime: "nodejs26.x",
+        handler: "index.handler",
+        code: { zipFile: "exports.handler = async () => ({});" },
+      });
+
+      expect(() => app.synth()).toThrow(FUNCTION_LOG_GROUP_RULE);
     });
 
     it("fails synth on a bucket not made by PlatformBucket", () => {
