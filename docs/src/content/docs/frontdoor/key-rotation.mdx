@@ -18,6 +18,7 @@ next run retries a run that fails.
 | A replaced key leaves both tables | Five minutes after it is replaced |
 | A revoked key's ID is kept | A day |
 | The failure alarm goes off | When runs fail in two of the last three 15-minute periods |
+| The missed run alarm goes off | When there is no run in the last three 15-minute periods |
 
 The function's code is the same for any kind of key. What is particular to the caller token's
 keys is its key policy, the `caller-token` entry of `KEY_KINDS` in `frontdoor/infra`: an Ed25519
@@ -133,8 +134,14 @@ Once the revocation has written the tables:
 
 The alarm `frontdoor-<environment>-caller-token-key-rotation-failed` goes off when runs fail in two
 of the last three 15-minute periods. One failed run doesn't set it off, since the next run is the
-retry. The function's log group, `/flex/frontdoor/<environment>/caller-token-key-rotation`, says
-why. Its lines are in the platform's [telemetry layout](/flex-platform/reference/telemetry/), each
+retry.
+
+The alarm `frontdoor-<environment>-caller-token-key-rotation-missed` goes off when nothing runs in
+three 15-minute periods. A run that never starts isn't a failed run. Check that the schedule is
+enabled, and that its role may still invoke the function.
+
+The function's log group, `/flex/frontdoor/<environment>/caller-token-key-rotation`, says why a run
+failed. Its lines are in the platform's [telemetry layout](/flex-platform/reference/telemetry/), each
 with a `traceId` for the run, the invocation's `lambdaRequestId` and the function's
 `functionVersion` at its top. See
 [following a job](/flex-platform/reference/telemetry/#following-a-job).

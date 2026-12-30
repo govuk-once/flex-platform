@@ -186,6 +186,10 @@
         "type": "AWS::Logs::LogGroup"
       },
       {
+        "logicalId": "KeyRotationMissedRuns467C314C",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
         "logicalId": "KeyRotationPrivateKeysEF1A69CC",
         "type": "AWS::DynamoDB::Table"
       },
@@ -328,6 +332,10 @@
       {
         "logicalId": "KeyRotationLogsLogGroupA2DE2F3C",
         "type": "AWS::Logs::LogGroup"
+      },
+      {
+        "logicalId": "KeyRotationMissedRuns467C314C",
+        "type": "AWS::CloudWatch::Alarm"
       },
       {
         "logicalId": "KeyRotationPrivateKeysEF1A69CC",

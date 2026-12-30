@@ -163,6 +163,33 @@ describe("KeyRotation", () => {
     );
   });
 
+  it("alarms on three periods with no run, with no action", () => {
+    Template.fromStack(build().stack).hasResourceProperties(
+      "AWS::CloudWatch::Alarm",
+      {
+        AlarmName: "frontdoor-sandbox-caller-token-key-rotation-missed",
+        AlarmDescription: Match.stringLikeRegexp(
+          "^The caller token key rotation in sandbox hasn't run .* See the caller token page ",
+        ),
+        Namespace: "AWS/Lambda",
+        MetricName: "Invocations",
+        Dimensions: [
+          {
+            Name: "FunctionName",
+            Value: { Ref: Match.stringLikeRegexp("^KeyRotationFunction") },
+          },
+        ],
+        Statistic: "Sum",
+        Period: 900,
+        Threshold: 1,
+        ComparisonOperator: "LessThanThreshold",
+        EvaluationPeriods: 3,
+        TreatMissingData: "breaching",
+        AlarmActions: Match.absent(),
+      },
+    );
+  });
+
   it("builds the function with its kind's policy, KMS key and tables, and no other kind's", () => {
     const { stack } = build();
     const template = Template.fromStack(stack);
