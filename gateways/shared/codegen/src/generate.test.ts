@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { createRequire, isBuiltin } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import type * as DynamoDB from "@aws-sdk/client-dynamodb";
@@ -319,6 +319,39 @@ describe("generate", () => {
       /default\.data is not what outcome "created" may hold/,
     );
     await expect(readdir(generated())).rejects.toThrow();
+  });
+
+  it("fails when the configuration imports the module that derives its schemas", async () => {
+    await writeGateway(
+      tmp,
+      `import derive from ${JSON.stringify(fileURLToPath(DERIVE_LATEST))};
+      export const used = derive;
+      ${gatewayModule("{ createUser: {} }")}`,
+      schemasVersion(CREATE_USER_SCHEMAS),
+    );
+
+    await expect(generate(tmp)).rejects.toThrow("derives the driver's schemas");
+  });
+
+  it("fails when a schedule's script imports the module that derives the schemas", async () => {
+    // The gateway's own bundle leaves the script out, so only the schedule's can fail.
+    await mkdir(path.join(tmp, "schedules"));
+    await writeFile(
+      path.join(tmp, "schedules", "tidy.ts"),
+      `import derive from ${JSON.stringify(fileURLToPath(DERIVE_LATEST))};
+      export default () => Promise.resolve(void derive);`,
+    );
+    await writeGateway(
+      tmp,
+      `import tidy from "./schedules/tidy.ts";
+      ${gatewayModule("{ createUser: {} }").replace(
+        "operations:",
+        'schedules: { tidy: { description: "Tidies", schedule: "cron(0 3 * * ? *)", run: tidy } },\n  operations:',
+      )}`,
+      schemasVersion(CREATE_USER_SCHEMAS),
+    );
+
+    await expect(generate(tmp)).rejects.toThrow("derives the driver's schemas");
   });
 
   it("generates from the latest version when each follows the one before it safely", async () => {

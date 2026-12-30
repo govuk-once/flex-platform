@@ -96,7 +96,7 @@ export async function emitSchedules(
         ENTRY_MODULE,
         await formatSource(scheduleEntryModule(config.id, schedule), "babel"),
       );
-      await bundleEntry(dir);
+      await bundleEntry(dir, { derive: config.driver.deriveSchemasModule });
     }),
   );
   const failed = results.find((result) => result.status === "rejected");

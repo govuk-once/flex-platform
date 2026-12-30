@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import esbuild from "esbuild";
 
@@ -115,13 +116,44 @@ function leavingOut(modules: readonly string[]): esbuild.Plugin {
   };
 }
 
+// Fails the bundle if anything in it imports the module that derives the driver's schemas, which a
+// driver gives as a URL so that its parser is never deployed. One named `index` stands for its
+// directory, so a helper beside it is refused as well.
+function refusingDerive(location: string): esbuild.Plugin {
+  return {
+    name: "refuse-derive",
+    async setup(build) {
+      const given = fileURLToPath(location);
+      // One that isn't there can't be imported either.
+      const module = await realpath(given).catch(() => given);
+      const directory = path.dirname(module) + path.sep;
+      const isIndex = path.parse(module).name === "index";
+      build.onLoad({ filter: /./ }, (args) =>
+        args.path === module || (isIndex && args.path.startsWith(directory))
+          ? {
+              errors: [
+                {
+                  text: `${args.path} derives the driver's schemas, so nothing deployed may import it`,
+                },
+              ],
+            }
+          : undefined,
+      );
+    },
+  };
+}
+
 // The deployed artifact: the entry point, the configuration, the validators, the driver and the
 // runtime in one module. Bundling here rather than at deployment means a gateway that cannot be
 // bundled fails generation, where the cause is at hand. A schedule's entry point is bundled the
 // same way, beside it.
 export async function bundleEntry(
   runtime: string,
-  options: { readonly leaveOut?: readonly string[] } = {},
+  options: {
+    readonly leaveOut?: readonly string[];
+    /** The driver's `deriveSchemasModule`. */
+    readonly derive?: string;
+  } = {},
 ): Promise<void> {
   // Resolved here because this is a public entry point of its own, and esbuild takes an absolute
   // working directory.
@@ -141,6 +173,9 @@ export async function bundleEntry(
     // messages and reaches the CLI.
     logLevel: "silent",
     banner: { js: BANNER },
-    plugins: [leavingOut(options.leaveOut ?? [])],
+    plugins: [
+      ...(options.derive === undefined ? [] : [refusingDerive(options.derive)]),
+      leavingOut(options.leaveOut ?? []),
+    ],
   });
 }
