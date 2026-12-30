@@ -45,8 +45,10 @@ export interface SigV4Options {
 export const PAYLOAD_HASH = "x-amz-content-sha256";
 
 // The headers a signature travels in. The session token is a role's; a long-lived key has none.
+// `date` is owned so nothing else sets it: the signer leaves it out, for `x-amz-date`.
 export const OWNED: readonly string[] = [
   "authorization",
+  "date",
   PAYLOAD_HASH,
   "x-amz-date",
   "x-amz-security-token",

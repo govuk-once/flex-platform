@@ -11,7 +11,7 @@ signature can cover a key. The driver comes with two parts:
 | Part | Reads | Sends |
 |---|---|---|
 | `apiKey({ header, key })` | `key` | The key in the named header. |
-| `sigV4({ service, region, role })` | `role.arn`, `role.externalId`, and `region` where it names a field | An AWS Signature Version 4 over the request, in `Authorization`, `X-Amz-Date` and `X-Amz-Security-Token`. It also owns `X-Amz-Content-Sha256`, but does not set it. |
+| `sigV4({ service, region, role })` | `role.arn`, `role.externalId`, and `region` where it names a field | An AWS Signature Version 4 over the request, in `Authorization`, `X-Amz-Date` and `X-Amz-Security-Token`. It also owns `X-Amz-Content-Sha256` and `Date`, but sets neither. |
 
 This authenticates the gateway _to its upstream_. Authentication of the gateway's own callers is
 not implemented.
@@ -130,9 +130,14 @@ carries a hash, the signer uses it instead of hashing the body. So a mapping tha
 `X-Amz-Content-Sha256`: nothing else can supply one. If one reaches the signer anyway, it is
 removed first.
 
-The driver refuses a query parameter named `__proto__`, and does not sign it. The signer reads a
-query through an ordinary object, where `__proto__` is the object's prototype and not a key. The
-request would then carry a parameter the signature did not cover.
+`sigV4` also owns `Date`, which the signer leaves out because it signs `X-Amz-Date` in its place.
+
+`sigV4` refuses a request with a query parameter whose name the signature can't cover:
+
+- `__proto__`. The signer reads a query through an ordinary object, where `__proto__` is the
+  object's prototype and not a key.
+- Any name that starts `x-amz-`, in any case. These are Signature Version 4's own. The signer leaves
+  `X-Amz-Signature` out, and the others sign a request in its query, which `sigV4` doesn't do.
 
 ## Custom parts
 

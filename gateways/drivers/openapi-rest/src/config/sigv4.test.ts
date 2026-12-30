@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 
 import { defineGateway } from "@repo/gateway-config";
-import { logCacheLoadsTo } from "@repo/gateway-runtime";
+import { GatewayError, logCacheLoadsTo } from "@repo/gateway-runtime";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -412,17 +412,20 @@ describe("sigV4", () => {
     );
   });
 
-  it("refuses a query name it could not put in the signature", async () => {
-    // The signer canonicalises a query through an ordinary object, so this name would be left
-    // out of the signature while the request still carried it, and the upstream would check a
-    // signature over a query it did not receive.
-    const url = new URL("https://example.amazonaws.com/things");
-    url.searchParams.set("__proto__", "one");
+  it.each(["__proto__", "X-Amz-Signature", "x-amz-SIGNATURE", "X-Amz-Date"])(
+    "refuses a query parameter named %s, with a reason the log keeps",
+    async (name) => {
+      // The signer would leave the first three out of the signature while the request still
+      // carried them. The rest of the prefix is how a request is signed in its query.
+      const url = new URL("https://example.amazonaws.com/things");
+      url.searchParams.set(name, "one");
 
-    await expect((await signing()).headers(request({ url }))).rejects.toThrow(
-      /a query parameter named "__proto__" cannot be signed/,
-    );
-  });
+      const refused = (await signing()).headers(request({ url }));
+
+      await expect(refused).rejects.toBeInstanceOf(GatewayError);
+      await expect(refused).rejects.toThrow(/cannot be signed/);
+    },
+  );
 
   it("signs for the services it signs correctly for, and no others", () => {
     const valid = { region: "eu-west-2", role: ROLE_OPTIONS };
@@ -446,6 +449,8 @@ describe("sigV4", () => {
 
     expect(definition.headers).toEqual([
       "authorization",
+      // The signer leaves it out of the signature.
+      "date",
       // The payload hash is a header a caller must not supply: the signer would sign that value
       // rather than the body, and "UNSIGNED-PAYLOAD" would sign every body alike.
       "x-amz-content-sha256",
