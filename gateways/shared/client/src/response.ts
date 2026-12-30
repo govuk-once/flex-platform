@@ -4,6 +4,7 @@ import {
   isErrorCode,
   type MetaValue,
 } from "@repo/gateway-core";
+import { holdsKey } from "@repo/utils/holds-key";
 import { isRecord } from "@repo/utils/is-record";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
@@ -33,6 +34,9 @@ export function parseResponse(
     if (typeof outcome !== "string" || !Object.hasOwn(value, "data")) {
       return undefined;
     }
+    // Copied with Object.assign or a deep merge, it would set the copy's prototype. The gateway
+    // sends none, so an answer that holds one isn't the gateway's.
+    if (holdsKey(value.data, "__proto__")) return undefined;
     return { ok, outcome, data: value.data, ...withMeta };
   }
   if (ok === false) {

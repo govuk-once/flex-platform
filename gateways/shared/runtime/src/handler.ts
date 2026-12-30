@@ -13,6 +13,7 @@ import type {
 } from "@repo/gateway-core";
 import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { holdsKey } from "@repo/utils/holds-key";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
 import { startTimer } from "@repo/utils/start-timer";
@@ -33,7 +34,11 @@ import { readCallIds } from "./invocation.ts";
 import { type GatewayLogger, pickFields } from "./log-fields.ts";
 import { resolvePolicy } from "./policy.ts";
 import type { CompiledBinding } from "./secure.ts";
-import { compileBindings, fillSecureBindings } from "./secure.ts";
+import {
+  compileBindings,
+  fillSecureBindings,
+  UNUSABLE_NAME,
+} from "./secure.ts";
 import type {
   DispatchStep,
   FinishedCallDetails,
@@ -426,6 +431,15 @@ export function createHandler<const TOps extends AnyOperations>(
         throw new GatewayError(
           "UPSTREAM_CONTRACT_VIOLATION",
           `Outcome "${result.outcome}" data failed validation for operation "${envelope.operation}": ${formatValidationErrors(outcomeValidator.errors)}`,
+        );
+      }
+
+      // An outcome's schema admits fields it doesn't name, so nothing before this refuses one that
+      // would become the prototype of an object a domain copies it into.
+      if (holdsKey(result.data, UNUSABLE_NAME)) {
+        throw new GatewayError(
+          "UPSTREAM_CONTRACT_VIOLATION",
+          `Outcome "${result.outcome}" data holds a field named "${UNUSABLE_NAME}" for operation "${envelope.operation}"`,
         );
       }
 
