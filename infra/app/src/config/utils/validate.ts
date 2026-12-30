@@ -19,7 +19,7 @@ import type {
   StageConfig,
   ZoneConfig,
 } from "../types.ts";
-import { domainNames } from "./domains.ts";
+import { domainNames, stageDomains } from "./domains.ts";
 import { SHARED_TARGET } from "./select-target.ts";
 import { trustedIssuers } from "./trusted-issuers.ts";
 
@@ -118,6 +118,7 @@ export function validateStages(stages: readonly StageConfig[]): void {
     checkStageDomains(stage);
     checkRelease(stage);
   }
+  checkRepositoryStages(stages);
   checkUpstreamAccounts(stages, checkAccounts(accountUses(stages)));
 }
 
@@ -142,6 +143,25 @@ function checkStageDomains(stage: StageConfig): void {
   for (const { name, repository } of byName.values()) {
     if (repository !== null) {
       checkRepository(`${stage.name} ${name} domain`, repository);
+    }
+  }
+}
+
+// One repository, one stage. A job chooses which stage it asks for, and stages may name an
+// environment alike, so a repository in two could release to one with what it was given for the
+// other. By GitHub's ID, which a renamed repository keeps.
+function checkRepositoryStages(stages: readonly StageConfig[]): void {
+  const stageOf = new Map<string, string>();
+  for (const stage of stages) {
+    for (const { name, repository } of stageDomains(stage)) {
+      if (repository === null) continue;
+      const other = stageOf.get(repository.id);
+      if (other !== undefined && other !== stage.name) {
+        throw new Error(
+          `${stage.name} ${name} domain: its repository ${repository.name}, ${repository.id}, is one of ${other}'s too, and a repository releases to one stage`,
+        );
+      }
+      stageOf.set(repository.id, stage.name);
     }
   }
 }
