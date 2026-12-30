@@ -161,6 +161,32 @@ describe("ReleaseDeadLetterWorker", () => {
     });
   });
 
+  // A worker that isn't running logs nothing, so the queue itself is watched.
+  it("alarms on a message left in the dead-letter queue for more than ten minutes", () => {
+    const template = Template.fromStack(build());
+
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: "shared-release-abandon-waiting",
+      Namespace: "AWS/SQS",
+      MetricName: "ApproximateAgeOfOldestMessage",
+      Dimensions: [
+        {
+          Name: "QueueName",
+          Value: {
+            "Fn::GetAtt": [Match.stringLikeRegexp("^DeadLetters"), "QueueName"],
+          },
+        },
+      ],
+      Statistic: "Maximum",
+      Period: 300,
+      Threshold: 600,
+      ComparisonOperator: "GreaterThanThreshold",
+      EvaluationPeriods: 1,
+      TreatMissingData: "notBreaching",
+      AlarmActions: Match.absent(),
+    });
+  });
+
   it("is built with the release table, and none of the release worker's config", () => {
     const { directory } = appOf(build()).synth();
     const [asset] = readdirSync(directory).filter((name) =>

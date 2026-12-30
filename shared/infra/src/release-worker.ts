@@ -1,19 +1,23 @@
 import { platformFunction, requireRegion } from "@repo/infra-constructs";
 import { bundleKey } from "@repo/shared-common";
 import {
+  CODE_REFUSALS,
   RELEASE_TIMEOUT_SECONDS,
   type ReleaseConfig,
   type ReleaseTarget,
 } from "@repo/shared-release";
 import { buildReleaseWorker } from "@repo/shared-release/build";
 import { Duration, Stack, Validations } from "aws-cdk-lib";
+import type { Alarm } from "aws-cdk-lib/aws-cloudwatch";
 import type { Role } from "aws-cdk-lib/aws-iam";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { Function as LambdaFunction } from "aws-cdk-lib/aws-lambda";
 import { EventSourceMapping } from "aws-cdk-lib/aws-lambda";
+import { FilterPattern, type ILogGroup } from "aws-cdk-lib/aws-logs";
 import { Queue, QueueEncryption, RedrivePermission } from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 
+import { logLineAlarm, releaseEvents } from "./log-line-alarm.ts";
 import {
   RELEASE_DEAD_LETTER_QUEUE_NAME,
   RELEASE_QUEUE_NAME,
@@ -22,6 +26,9 @@ import {
   SHARED_REGION,
 } from "./names.ts";
 import { RELEASE_WORKER_ACTIONS } from "./release-table.ts";
+
+const DOCS =
+  "See the release pipeline page of the platform's docs, \"When a release isn't what it says\".";
 
 /** What Lambda needs to give a function a queue's messages, and take them back. */
 export const QUEUE_READER_ACTIONS = [
@@ -85,6 +92,10 @@ export interface ReleaseWorkerProps {
  * where no role but the pipeline API's may record one. The queue's policy refuses, from anyone, a
  * message from any role but the API's, taking one by any role but the worker's, and a purge of or
  * moving messages out of either queue.
+ *
+ * Two alarms on its log, with no action until the platform has alerting: a message that names no
+ * release the worker can do, and code that isn't what a release says it is. Neither happens to a
+ * release that only fails.
  */
 export class ReleaseWorker extends Construct {
   public readonly function: LambdaFunction;
@@ -93,6 +104,10 @@ export class ReleaseWorker extends Construct {
   public readonly deadLetters: Queue;
   /** The role the worker runs as, which every deploy role it assumes trusts. */
   public readonly role: Role;
+  /** A message named no release the worker can do. */
+  public readonly unrecognised: Alarm;
+  /** A bundle, or the code Lambda loaded, wasn't what the release said. */
+  public readonly mismatched: Alarm;
 
   constructor(scope: Construct, id: string, props: ReleaseWorkerProps) {
     super(scope, id);
@@ -212,6 +227,8 @@ export class ReleaseWorker extends Construct {
     this.function = built.function;
     this.role = built.role;
     this.denyAllButTheApiAndWorker(deadLetters, props.producerRoleArn);
+    this.unrecognised = this.alarmOnUnrecognised(built.logGroup);
+    this.mismatched = this.alarmOnMismatched(built.logGroup);
 
     // One release at a time, so each attempt is its own, and a failed one is given back alone.
     new EventSourceMapping(this, "QueueSource", {
@@ -220,6 +237,40 @@ export class ReleaseWorker extends Construct {
       batchSize: 1,
       reportBatchItemFailures: true,
       maxConcurrency: RELEASE_CONCURRENCY,
+    });
+  }
+
+  private alarmOnUnrecognised(logGroup: ILogGroup): Alarm {
+    return logLineAlarm(this, logGroup, {
+      id: "Unrecognised",
+      pattern: releaseEvents(
+        "release_invalid",
+        "release_unknown",
+        "release_unknown_target",
+      ),
+      name: "shared-release-unrecognised",
+      description: `The release worker was given an event the release queue doesn't send, a release the release table doesn't hold, or one for a domain and environment it isn't built to release. The pipeline API asks for none of these. ${DOCS}`,
+    });
+  }
+
+  // Not every refusal: one for a scan's result, or superseded, is a release working as it should.
+  private alarmOnMismatched(logGroup: ILogGroup): Alarm {
+    return logLineAlarm(this, logGroup, {
+      id: "Mismatched",
+      pattern: FilterPattern.all(
+        releaseEvents("release_refused"),
+        FilterPattern.any(
+          ...Object.values(CODE_REFUSALS).map((reason) =>
+            FilterPattern.stringValue(
+              "$.telemetry.details.reason",
+              "=",
+              reason,
+            ),
+          ),
+        ),
+      ),
+      name: "shared-release-mismatched",
+      description: `A release was refused because the bundle in the code bucket, or the code Lambda loaded, doesn't have the hash the release names. ${DOCS}`,
     });
   }
 

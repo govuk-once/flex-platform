@@ -30,6 +30,15 @@ export interface ReleaseTarget {
  */
 export const RELEASE_TIMEOUT_SECONDS = 15 * 60;
 
+/**
+ * Why a release is refused when code isn't what its record says: the bundle's object, or what
+ * Lambda loaded.
+ */
+export const CODE_REFUSALS = {
+  bundle: "bundle-hash",
+  loaded: "code-hash",
+} as const;
+
 // Baked into the worker when it is built, once per stage.
 export interface ReleaseConfig {
   /** The bucket every domain's bundles are kept in. */

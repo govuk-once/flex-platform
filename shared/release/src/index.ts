@@ -3,6 +3,7 @@
 export type { DeadLetterConfig } from "./dead-letter/types.ts";
 export type { ReleaseEventName } from "./worker/telemetry.ts";
 export {
+  CODE_REFUSALS,
   RELEASE_TIMEOUT_SECONDS,
   type ReleaseConfig,
   type ReleaseTarget,

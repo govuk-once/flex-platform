@@ -1,3 +1,4 @@
+import type { ReleaseEventName } from "@repo/shared-release";
 import { Duration } from "aws-cdk-lib";
 import {
   Alarm,
@@ -5,8 +6,10 @@ import {
   TreatMissingData,
 } from "aws-cdk-lib/aws-cloudwatch";
 import {
+  FilterPattern,
   type IFilterPattern,
   type ILogGroup,
+  type JsonPattern,
   MetricFilter,
 } from "aws-cdk-lib/aws-logs";
 import type { Construct } from "constructs";
@@ -23,6 +26,17 @@ export interface LogLineAlarm {
   /** The alarm's name, and its metric's. */
   readonly name: string;
   readonly description: string;
+}
+
+/** The release workers' lines of any of these events. */
+export function releaseEvents(
+  ...events: readonly ReleaseEventName[]
+): JsonPattern {
+  return FilterPattern.any(
+    ...events.map((event) =>
+      FilterPattern.stringValue("$.telemetry.event", "=", event),
+    ),
+  );
 }
 
 /**
