@@ -1,6 +1,7 @@
 import {
   COMPOSITION,
   CONTAINS_BOUNDS,
+  resolutionProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
@@ -67,6 +68,12 @@ const NOT_JSON_SCHEMA: ReadonlySet<string> = new Set([
   "examples",
   "externalDocs",
   "xml",
+]);
+
+// The dialects a schema is read as already, so saying so again changes nothing.
+const READ_AS: ReadonlySet<unknown> = new Set([
+  "https://json-schema.org/draft/2020-12/schema",
+  "https://spec.openapis.org/oas/3.1/dialect/base",
 ]);
 
 // Constraints on a value rather than on its shape, which an outcome is not held to.
@@ -268,6 +275,12 @@ function convertKey(
   position: Position,
 ): void {
   if (NOT_JSON_SCHEMA.has(key) || key.startsWith("x-") || key === "nullable") {
+    return;
+  }
+  if (key === "$schema" && READ_AS.has(value)) return;
+  const resolution = resolutionProblem(key, where);
+  if (resolution !== undefined) {
+    conversion.problems.push(resolution);
     return;
   }
   // `nullable: true` beside a type is how OpenAPI 3.0 admits null, and is a type by now. Read
