@@ -60,7 +60,8 @@ For openapi-rest, the driver reads `meta` values from response headers. See
 ## Error codes
 
 `ERROR_CODES` in `@repo/gateway-core` defines each code and its health ruling. The table below
-gives what each one means.
+gives what each one means. A code is added or removed in
+[a set order](/flex-platform/gateways/compatibility/#error-codes).
 
 A defined code does not mean its control is implemented. Circuit breaking and gateway-side rate
 limiting do not currently emit their reserved errors.
@@ -78,7 +79,7 @@ The driver decides which upstream responses produce which codes. See
 | `UPSTREAM_REJECTED` | The upstream refused the request. | upstream success |
 | `UPSTREAM_ERROR` | The upstream failed to answer for a server or transport reason. | upstream failure |
 | `UPSTREAM_TIMEOUT` | The attempt timed out or had no remaining budget. | upstream failure |
-| `UPSTREAM_CONTRACT_VIOLATION` | The result failed outcome validation. | upstream failure |
+| `UPSTREAM_CONTRACT_VIOLATION` | The result failed outcome validation, or holds a field named `__proto__`. | upstream failure |
 | `UPSTREAM_UNAVAILABLE` | A gateway availability control prevented an upstream call. | none |
 | `RATE_LIMITED` | A rate limit rejected the call. This can be the gateway's own limit or the upstream's. | none |
 | `INTERNAL` | An unexpected gateway error. | unhandled |
@@ -96,6 +97,7 @@ circuit breaker.
   not feed back into it.
 - An upstream 429 also maps to `RATE_LIMITED` and is also neutral. The gateway's own limit should
   sit below any upstream limit, so reaching an upstream limit is a gateway configuration problem.
+- `INTERNAL` is unhandled: the gateway itself is at fault, such as when it can't read its secret.
 
 ## What reaches a log
 

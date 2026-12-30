@@ -42,7 +42,7 @@ The gateway writes one line for each call, as it answers. Besides the fields abo
 | Message | Event | Its own details | Level |
 |---|---|---|---|
 | `response` | `gateway_call_answered` | `outcome`: the outcome's name | `info` |
-| The [error's message](/flex-platform/gateways/responses/#what-reaches-a-log) | `gateway_call_refused` | `code`: the [error code](/flex-platform/gateways/responses/#error-codes) | `warn` |
+| The [error's message](/flex-platform/gateways/responses/#what-reaches-a-log) | `gateway_call_refused` | `code`: the [error code](/flex-platform/gateways/responses/#error-codes) | `warn`, or `error` for `INTERNAL` |
 | `Unhandled error in dispatcher` | `gateway_call_failed` | `step`: the [step](/flex-platform/gateways/overview/#a-request) that was running; `frames`: where the error was raised, as file, line and column | `error` |
 
 Every event's `details` hold:
@@ -63,7 +63,10 @@ An answered call's line also holds `input` and `output`, the payload fields the 
 [`meta`](/flex-platform/gateways/responses/#response-metadata).
 
 Count and alarm on `telemetry.event`, as on every platform line. See
-[Telemetry](/flex-platform/reference/telemetry/).
+[Telemetry](/flex-platform/reference/telemetry/). To tell a fault of the gateway's own from a call
+it was right to refuse, read `signal`: it is `unhandled` for every such fault, whether the event is
+`gateway_call_failed` or a `gateway_call_refused` whose `code` is `INTERNAL`. Lambda's `Errors`
+metric counts neither, because the gateway still answers the call.
 
 ## An upstream call's line
 

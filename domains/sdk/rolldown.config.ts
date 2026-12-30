@@ -1,4 +1,4 @@
-// The package a domain installs, built into dist/ with its own manifest, which pnpm publishes in
+// The package a domain installs, built into dist/ with its own manifest, which is published in
 // place of this one. The workspace's packages are bundled in, since they are not published. The
 // peers stay imports, so a domain's schemas, its gateway calls and the SDK share the domain's own
 // copy of each, and every gateway call has the caller context the SDK sets. The dependencies stay
@@ -11,6 +11,10 @@
 // can load it without the harness. Nothing the index or `lambda` imports imports either testing
 // entry, so the harness never reaches a domain's function. Code the entries
 // share is in shared chunks, so a domain's function holds one copy.
+//
+// The release packs dist/ itself. `publishConfig` in package.json is for a publish run by hand
+// here: `directory` makes it take dist/, not the sources, and `linkDirectory: false` keeps the
+// workspace linked to the sources.
 
 import path from "node:path";
 

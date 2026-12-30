@@ -37,6 +37,7 @@ export default defineGateway({
     createUser: {
       description: "Create User Record",
       upstream: "POST /v1/user",
+      secure: { "payload.appId": "pairwiseId" },
     },
     getIdentityExchange: {
       description: "Look up a linked identity record for a different service",
@@ -46,6 +47,7 @@ export default defineGateway({
         requestingService: { in: "header", name: "requesting-service" },
         requestingServiceUserId: { in: "header", name: "requesting-service-user-id" },
       },
+      secure: { requestingService: "service", requestingServiceUserId: "pairwiseId" },
     },
     // …and each of UDP's other operations.
   },
@@ -69,7 +71,7 @@ silently ignores it.
 | Driver-specific fields | Defined by the driver type, such as `upstream` and `parameters` above. |
 | `description` | Optional description. The call contract writes it above the operation's types. |
 | `log` | Optional allowlists of input and output fields. |
-| `secure` | Optional mappings from input paths to envelope secure-value keys. |
+| `secure` | The input fields the gateway sets from the caller token: each field's path, and the claim it is set to. An operation that acts for a user [binds the fields that name them](#secure-bindings). |
 | `handler` | Optional custom handler, made with the driver's `defineHandler` and typed against the driver. The runtime and CLI ignore it. The driver's executor calls it. |
 
 A configuration never names an ARN, an address or a secret value. Importing a configuration never
@@ -127,20 +129,23 @@ Name `address.postcode`, not `address`, so that new nested fields are not logged
 The allowlists control only payload fields. Diagnostic messages need separate care, and must not
 include sensitive values.
 
-- If input fails validation, the log records the schema locations that rejected it and the
-  keywords' own messages. It never records a path into the input. With a dictionary schema, the
-  parts of such a path come from the caller's keys, and no allowlist selected those.
+- If input or an outcome's data fails validation, the log records the schema locations that rejected
+  it and the keywords' own messages. It never records a path into the data. With a dictionary
+  schema, the parts of such a path are the payload's own keys, and no allowlist selected those.
 - The operation name also comes from the caller, until it matches a configured operation. If a
   request names no configured operation, its log line has no `operation` field. The message does
   not repeat the name the request sent. A recognised name belongs to the gateway, so the gateway
   logs it.
+- A handler may take an outcome's name from the upstream's answer. If the operation doesn't declare
+  that outcome, the message names only the operation.
 
 ## Secure bindings
 
 A binding sets an input field to a claim of the
 [caller token](/flex-platform/frontdoor/caller-token/). The gateway has already verified the token
-by this step. Bindings keep a domain to its own caller's records. Any domain may call any gateway,
-so without a binding a domain could ask for any user.
+by this step. Any domain may call any gateway, so a binding is what holds a field to the token's
+user, whichever domain calls. It holds only the fields it names. Any other field is the caller's to
+send, and the gateway checks it against the input schema alone.
 
 ```ts
 secure: { requestingService: "service", requestingServiceUserId: "pairwiseId" }
@@ -158,9 +163,9 @@ service's namespace names someone else.
 
 A caller never sends a bound field. The [call contract](/flex-platform/codegen/call-contract/)
 leaves it out of the operation's input, and the gateway sets it from the claim before it validates
-the input. So a domain names nothing about its caller, and has no field in which to name someone
-else. If the input carries a bound field, even with the claim's own value, the gateway answers with
-`INVALID_INPUT`. The log names the path and the claim, never a value.
+the input. So a domain can't name anyone in a bound field. If the input carries a bound field, even
+with the claim's own value, the gateway answers with `INVALID_INPUT`. The log names the path and the
+claim, never a value.
 
 A field on the path to a bound one, such as `payload` for `payload.appId`, is the caller's to send
 while it holds fields of the caller's own. If it holds nothing else, the contract leaves it out
@@ -179,3 +184,5 @@ handler refuses malformed and wildcard paths when it is created, and any path th
 
 Each operation that acts for a user binds the fields that name the user, or says why it can't. A
 field that holds the user's ID at another service can't be bound, because no claim vouches for it.
+A domain that sends one [checks that it belongs to its caller](/flex-platform/domains/designing-a-domain/#identity-and-linked-accounts)
+first.

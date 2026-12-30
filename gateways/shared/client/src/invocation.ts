@@ -78,6 +78,9 @@ export type Send = (
  */
 export type Transport = (call: InvocationCall) => Send;
 
+// The longest `AbortSignal.timeout` can wait. Past it, the signal aborts at once, or it throws.
+const MAX_WAIT_MS = 2 ** 31 - 1;
+
 interface SendOptions {
   readonly caller: CallerContext;
   readonly ids: CallIds;
@@ -155,7 +158,8 @@ async function sendCall(
   payload: Uint8Array,
   { caller, ids, callOptions }: SendOptions,
 ): Promise<EnvelopeResponse> {
-  const remaining = caller.deadline - Date.now();
+  // Whole milliseconds, the only kind `AbortSignal.timeout` takes.
+  const remaining = Math.trunc(caller.deadline - Date.now());
   if (remaining <= 0) {
     throw new GatewayInvocationError(
       "timed_out",
@@ -163,7 +167,7 @@ async function sendCall(
       invocation,
     );
   }
-  const deadline = AbortSignal.timeout(remaining);
+  const deadline = AbortSignal.timeout(Math.min(remaining, MAX_WAIT_MS));
 
   let answered;
   try {

@@ -8,11 +8,13 @@ import type {
   EnvelopeResponse,
   ExecuteFn,
   MetaValue,
+  OperationResult,
   SignalRuling,
   Validator,
 } from "@repo/gateway-core";
 import { ERROR_CODES } from "@repo/gateway-core";
 import { describeUnexpectedError } from "@repo/utils/describe-unexpected-error";
+import { holdsKey } from "@repo/utils/holds-key";
 import { isScalar } from "@repo/utils/is-scalar";
 import { ownValue } from "@repo/utils/own-value";
 import { startTimer } from "@repo/utils/start-timer";
@@ -33,7 +35,11 @@ import { readCallIds } from "./invocation.ts";
 import { type GatewayLogger, pickFields } from "./log-fields.ts";
 import { resolvePolicy } from "./policy.ts";
 import type { CompiledBinding } from "./secure.ts";
-import { compileBindings, fillSecureBindings } from "./secure.ts";
+import {
+  compileBindings,
+  fillSecureBindings,
+  UNUSABLE_NAME,
+} from "./secure.ts";
 import type {
   DispatchStep,
   FinishedCallDetails,
@@ -206,14 +212,45 @@ function acceptedMeta(
 }
 
 // Where validation failed, as schema locations. Never the instance path: its segments come from
-// the data, so under a dictionary schema they are the caller's own keys, and this message is
-// logged. Payload fields reach a log only through `log.input`. The keywords' own messages are
+// the data, so under a dictionary schema they are the payload's own keys, and this message is
+// logged. Payload fields reach a log only through the allowlists. The keywords' own messages are
 // written from the schema, never from the value, so they stay.
 function formatValidationErrors(errors: Validator["errors"]): string {
-  if (!errors || errors.length === 0) return "Input validation failed";
+  if (!errors || errors.length === 0) return "Validation failed";
   return errors
     .map((e) => `${e.schemaPath || "#"}: ${e.message ?? "invalid"}`)
     .join("; ");
+}
+
+// Holds what a driver answered to the outcomes its operation declares.
+function checkOutcome(
+  operation: string,
+  outcomes: ReadonlyMap<string, Validator>,
+  { outcome, data }: OperationResult,
+): void {
+  const validator = outcomes.get(outcome);
+  if (validator === undefined) {
+    // A handler may take the name from the upstream's answer, so it is not repeated here.
+    throw new GatewayError(
+      "UPSTREAM_CONTRACT_VIOLATION",
+      `Unknown outcome for operation "${operation}"`,
+    );
+  }
+  if (!passes(validator, data)) {
+    throw new GatewayError(
+      "UPSTREAM_CONTRACT_VIOLATION",
+      `Outcome "${outcome}" data failed validation for operation "${operation}": ${formatValidationErrors(validator.errors)}`,
+    );
+  }
+
+  // An outcome's schema admits fields it doesn't name, so nothing before this refuses one that
+  // would become the prototype of an object a domain copies it into.
+  if (holdsKey(data, UNUSABLE_NAME)) {
+    throw new GatewayError(
+      "UPSTREAM_CONTRACT_VIOLATION",
+      `Outcome "${outcome}" data holds a field named "${UNUSABLE_NAME}" for operation "${operation}"`,
+    );
+  }
 }
 
 // The operation name a failure is logged under, taken from the event rather than the envelope so
@@ -414,19 +451,7 @@ export function createHandler<const TOps extends AnyOperations>(
 
       // Step 8: Validate outcome
       step = "outcome";
-      const outcomeValidator = op.outcomes.get(result.outcome);
-      if (outcomeValidator === undefined) {
-        throw new GatewayError(
-          "UPSTREAM_CONTRACT_VIOLATION",
-          `Unknown outcome "${result.outcome}" for operation "${envelope.operation}"`,
-        );
-      }
-      if (!passes(outcomeValidator, result.data)) {
-        throw new GatewayError(
-          "UPSTREAM_CONTRACT_VIOLATION",
-          `Outcome "${result.outcome}" data failed validation for operation "${envelope.operation}"`,
-        );
-      }
+      checkOutcome(envelope.operation, op.outcomes, result);
 
       // Step 9: Record health (success path)
       step = "response";
@@ -466,8 +491,10 @@ export function createHandler<const TOps extends AnyOperations>(
 
         // As below: the envelope is returned whatever becomes of the log line.
         const meta = metaOf();
+        // The gateway's own fault is an error, as an undeclared one is.
+        const level = health.signal === "unhandled" ? "error" : "warn";
         try {
-          callLogger.warn(
+          callLogger[level](
             {
               operation,
               ...meta,

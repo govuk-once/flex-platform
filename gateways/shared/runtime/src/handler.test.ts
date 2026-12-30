@@ -325,7 +325,7 @@ describe("createHandler", () => {
         const resp = await reject(rejectingWith(errors));
 
         expect(resp).toEqual({ ok: false, error: { code: "INVALID_INPUT" } });
-        expect(capturedOutput()).toContain("Input validation failed");
+        expect(capturedOutput()).toContain("Validation failed");
       },
     );
 
@@ -751,7 +751,11 @@ describe("createHandler", () => {
 
       assert.isFalse(resp.ok);
       expect(resp.error.code).toBe("UPSTREAM_CONTRACT_VIOLATION");
-      expect(capturedOutput()).toContain("nonexistent");
+      expect(capturedRecords().at(-1)).toMatchObject({
+        operation: "ping",
+        msg: 'Unknown outcome for operation "ping"',
+      });
+      expect(capturedOutput()).not.toContain("nonexistent");
     });
 
     it("returns UPSTREAM_CONTRACT_VIOLATION when outcome data fails validation", async () => {
@@ -771,6 +775,69 @@ describe("createHandler", () => {
       assert.isFalse(resp.ok);
       expect(resp.error.code).toBe("UPSTREAM_CONTRACT_VIOLATION");
     });
+
+    it("logs where an outcome failed its schema, never where in the data or the value", async () => {
+      const refusesValue: Validator = Object.assign(
+        (_data: unknown): _data is never => false,
+        {
+          errors: [
+            {
+              instancePath: "/SYNTHETIC_KEY",
+              schemaPath: "#/additionalProperties/type",
+              message: "must be string",
+            },
+          ],
+        },
+      );
+      const handler = createHandler(
+        testConfig(),
+        testDeps({
+          validators: {
+            ping: { input: alwaysValid, outcomes: { success: refusesValue } },
+          },
+          execute: () =>
+            Promise.resolve({
+              outcome: "success",
+              data: { SYNTHETIC_KEY: ["SYNTHETIC_VALUE"] },
+            }),
+        }),
+      );
+      await handler(envelope());
+
+      expect(capturedRecords().at(-1)).toMatchObject({
+        msg: 'Outcome "success" data failed validation for operation "ping": #/additionalProperties/type: must be string',
+      });
+      expect(capturedOutput()).not.toContain("SYNTHETIC");
+    });
+
+    it.each([
+      '{ "__proto__": { "SYNTHETIC": true } }',
+      '{ "items": [{ "a": { "__proto__": "SYNTHETIC" } }] }',
+    ])(
+      "returns UPSTREAM_CONTRACT_VIOLATION when valid data holds __proto__: %s",
+      async (json) => {
+        const handler = createHandler(
+          testConfig(),
+          testDeps({
+            execute: () =>
+              Promise.resolve({
+                outcome: "success",
+                data: JSON.parse(json) as unknown,
+              }),
+          }),
+        );
+        const resp = await handler(envelope());
+
+        expect(resp).toEqual({
+          ok: false,
+          error: { code: "UPSTREAM_CONTRACT_VIOLATION" },
+        });
+        expect(capturedRecords().at(-1)).toMatchObject({
+          msg: 'Outcome "success" data holds a field named "__proto__" for operation "ping"',
+        });
+        expect(capturedOutput()).not.toContain("SYNTHETIC");
+      },
+    );
 
     it("returns UPSTREAM_CONTRACT_VIOLATION when the outcome's validator answered with a promise", async () => {
       const handler = createHandler(
@@ -2071,6 +2138,32 @@ describe("createHandler, on a call's IDs and the line when it finishes", () => {
       },
     });
   });
+
+  it.each([
+    ["INTERNAL", 50, "unhandled"],
+    ["INVALID_INPUT", 40, "none"],
+    ["UPSTREAM_TIMEOUT", 40, "upstream_failure"],
+  ] as const)(
+    "logs a call refused with %s at level %i",
+    async (code, level, signal) => {
+      const handle = createGatewayHandler(
+        testConfig(),
+        testDeps({
+          execute: () => Promise.reject(new GatewayError(code, "refused")),
+        }),
+      );
+
+      await handle(envelope(), INVOCATION);
+
+      expect(capturedRecords().at(-1)).toMatchObject({
+        level,
+        telemetry: {
+          event: "gateway_call_refused",
+          details: { code, signal },
+        },
+      });
+    },
+  );
 
   it("logs a call that failed with an undeclared error, with the step and where it was raised", async () => {
     const handle = createGatewayHandler(

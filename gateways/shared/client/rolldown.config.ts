@@ -1,7 +1,11 @@
-// The package a domain installs, built into dist/ with its own manifest, which pnpm publishes in
+// The package a domain installs, built into dist/ with its own manifest, which is published in
 // place of this one. The shared gateway types and utils are bundled in, since they are not
 // published. The peers stay out, so a domain's own copy of the Lambda SDK serves every gateway's
 // client and takes its fixes without a release of ours.
+//
+// The release packs dist/ itself. `publishConfig` in package.json is for a publish run by hand
+// here: `directory` makes it take dist/, not the sources, and `linkDirectory: false` keeps the
+// workspace linked to the sources.
 
 import path from "node:path";
 
