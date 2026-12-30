@@ -123,7 +123,7 @@ entry sets as `run`. So a schedule's bundle runs the script the configuration de
 Codegen checks a script's own imports no further. A script that imports the configuration, or a
 handler, puts them back into its bundle.
 
-Add `schedules/` to the package's `lint` script: its `tsconfig.json` already typechecks each script
+The package's `lint` script covers `schedules/`, and its `tsconfig.json` typechecks each script
 through the configuration's import.
 
 ## A run

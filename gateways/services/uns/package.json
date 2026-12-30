@@ -7,7 +7,7 @@
     "codegen": "gateway-codegen",
     "schemas": "gateway-schemas",
     "fixtures": "gateway-fixtures",
-    "lint": "eslint gateway.config.ts",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
