@@ -20,6 +20,7 @@ import {
   SCHEMAS_DIR,
   VALIDATORS_DIR,
 } from "./layout.ts";
+import { versionText } from "./schema-store.ts";
 
 // The command as a gateway package runs it, against a gateway written for the test.
 
@@ -41,7 +42,7 @@ export default {
 // The schemas, as the one version a gateway starts with. A case describes the change it needs
 // and gets the version as it would be written.
 const pingSchemas = (operation = "ping", required: unknown = ["id"]): string =>
-  JSON.stringify({
+  versionText({
     operations: {
       [operation]: {
         input: {

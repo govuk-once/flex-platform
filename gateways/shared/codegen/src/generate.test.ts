@@ -63,6 +63,7 @@ import {
   VALIDATORS_DIR,
 } from "./layout.ts";
 import { loadConfig } from "./load-config.ts";
+import { versionText } from "./schema-store.ts";
 
 const TARGET = "https://fixture.test";
 // Shaped as the runtime requires; nothing is retrieved from it, since the stub driver reads no
@@ -183,7 +184,7 @@ export default {
 
 // A gateway's schemas as its first version holds them.
 const schemasVersion = (operations: object): string =>
-  JSON.stringify({ operations });
+  versionText({ operations });
 
 const CREATE_USER_SCHEMAS = {
   createUser: {

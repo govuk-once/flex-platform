@@ -9,6 +9,7 @@ import { compileValidators } from "./emit-validators.ts";
 import { loadFixtures } from "./fixtures.ts";
 import { main } from "./fixtures-cli.ts";
 import { FIXTURES_DIR, SCHEMAS_DIR } from "./layout.ts";
+import { versionText } from "./schema-store.ts";
 import { formatFixturesReport, writeFixtures } from "./write-fixtures.ts";
 
 const SCHEMAS: GatewaySchemas = {
@@ -50,7 +51,7 @@ describe("writeFixtures", () => {
     await mkdir(path.join(tmp, SCHEMAS_DIR));
     await writeFile(
       path.join(tmp, SCHEMAS_DIR, "0001.json"),
-      JSON.stringify(SCHEMAS),
+      versionText(SCHEMAS),
     );
   });
 

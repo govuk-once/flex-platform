@@ -96,6 +96,9 @@ Codegen refuses:
   `definitions`, `$schema`, `$vocabulary`, and the dynamic and recursive references and anchors. A
   `$ref` in a version is always the name of a shared definition, for Ajv as for whoever reads it. A
   field may have one of these names.
+- **Text that isn't exactly what `gateway-schemas` writes** for the schemas it holds, apart from the
+  line endings. JSON allows a key to be given twice, and a parser keeps the last. So a version written
+  by hand could show a reviewer one schema and hold another.
 
 When codegen builds the validators, Ajv checks that each schema is a valid JSON Schema.
 

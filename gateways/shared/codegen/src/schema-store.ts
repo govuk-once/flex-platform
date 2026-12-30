@@ -327,6 +327,17 @@ export function schemasProblems(value: unknown): readonly string[] {
   return problems;
 }
 
+// A version's text: two-space JSON and nothing a formatter decides, so the same schemas are the
+// same bytes whatever is installed.
+export const versionText = (schemas: unknown): string =>
+  `${JSON.stringify(schemas, null, 2)}\n`;
+
+// Whether a version reads as what it holds. A parser keeps the last of two equal keys and decodes
+// an escaped name, so other text could show a reviewer one schema and hold another. A checkout may
+// have rewritten the line endings, which say nothing.
+const isAsWritten = (text: string, parsed: unknown): boolean =>
+  text.replaceAll("\r\n", "\n") === versionText(parsed);
+
 // One version, read from the bytes on disk each time it is asked for. Nothing is cached and
 // nothing is evaluated, so a run always generates from what the file says now.
 export async function readSchemas(
@@ -334,9 +345,11 @@ export async function readSchemas(
   version: string,
 ): Promise<GatewaySchemas> {
   const file = path.resolve(gatewayDir, SCHEMAS_DIR, `${version}.json`);
+  let text: string;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(file, "utf-8"));
+    text = await readFile(file, "utf-8");
+    parsed = JSON.parse(text);
   } catch (cause) {
     throw new SchemaStoreError(
       file,
@@ -347,7 +360,12 @@ export async function readSchemas(
     );
   }
 
-  const problems = schemasProblems(parsed);
+  const problems = [...schemasProblems(parsed)];
+  if (!isAsWritten(text, parsed)) {
+    problems.push(
+      "is not as gateway-schemas writes it: a version is never written or formatted by hand",
+    );
+  }
   if (problems.length > 0) throw new SchemaStoreError(file, problems);
   return parsed as GatewaySchemas;
 }
@@ -378,9 +396,8 @@ export const versionAfter = (versions: readonly string[]): string =>
 
 // Writes schemas as a version, in the order they were given: a version keeps the order its
 // source was written in, so the contract lists an object's fields as the upstream documents
-// them. Two-space JSON and nothing a formatter decides, so the same schemas are the same bytes
-// whatever is installed. Created exclusively, so a version that exists is never written over,
-// and of two runs writing the same version only one can.
+// them. Created exclusively, so a version that exists is never written over, and of two runs
+// writing the same version only one can.
 export async function writeVersion(
   gatewayDir: string,
   version: string,
@@ -390,9 +407,7 @@ export async function writeVersion(
   const file = path.join(dir, `${version}.json`);
   await mkdir(dir, { recursive: true });
   try {
-    await writeFile(file, `${JSON.stringify(schemas, null, 2)}\n`, {
-      flag: "wx",
-    });
+    await writeFile(file, versionText(schemas), { flag: "wx" });
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
     throw new SchemaStoreError(
