@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { deployRoleName } from "@repo/domain-infra";
+import { deployRoleName, DOMAIN_REGION } from "@repo/domain-infra";
 import { cdkApp } from "@repo/infra-constructs";
 import { MANAGEMENT_REGION, SHARED_REGION } from "@repo/shared-infra";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -56,6 +56,12 @@ describe("SharedReleaseStack", () => {
     expect(stack.account).toBe(PROD.shared.account);
     expect(stack.region).toBe(SHARED_REGION);
     expect(stack.terminationProtection).toBe(true);
+  });
+
+  // The release worker calls Lambda and SSM in its own region, and Lambda takes a bundle only from
+  // a bucket in the function's region.
+  it("is in the region every domain's function is in", () => {
+    expect(SHARED_REGION).toBe(DOMAIN_REGION);
   });
 
   // It holds what the distribution reads, so it deploys first and waits for nothing.
