@@ -20,9 +20,6 @@ export const DOMAIN_REGION = "eu-west-2";
 /** IAM's limit on a role's name. */
 export const ROLE_NAME_LENGTH = 64;
 
-/** The alias each release moves, and the only one a domain's API invokes. */
-export const LIVE_ALIAS = "live";
-
 export function domainHost(domain: string, zoneName: string): string {
   return `${domain}.${zoneName}`;
 }
