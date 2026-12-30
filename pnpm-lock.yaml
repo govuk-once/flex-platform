@@ -1640,6 +1640,9 @@ importers:
       '@repo/lambda-function':
         specifier: workspace:*
         version: link:../../packages/functions/lambda-function
+      '@repo/platform-contract':
+        specifier: workspace:*
+        version: link:../../packages/lib/platform-contract
       '@repo/shared-common':
         specifier: workspace:*
         version: link:../common

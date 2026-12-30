@@ -1,5 +1,6 @@
 import { functionArn, PlatformLogGroup, roleArn } from "@repo/infra-constructs";
 import { REJECTED_BY_HEADER } from "@repo/platform-contract/headers";
+import { LIVE_ALIAS } from "@repo/platform-contract/live-alias";
 import { Duration, Stack, Validations } from "aws-cdk-lib";
 import {
   AccessLogField,
@@ -38,7 +39,6 @@ import {
   apiMetricNamespace,
   apiName,
   domainFunctionName,
-  LIVE_ALIAS,
 } from "./names.ts";
 
 const STAGE_NAME = "default";

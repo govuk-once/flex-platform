@@ -21,6 +21,7 @@
 // pipeline release can put an earlier version on `live`, a release asked for before that can't
 // undo it. So an old release run again, however it was got, can't roll a domain back.
 
+import { LIVE_ALIAS } from "@repo/platform-contract/live-alias";
 import { bundleKey } from "@repo/shared-common";
 import { isScanStatus, SCAN_CLEAN, type ScanStatus } from "@repo/shared-common";
 import { releaseRequestedAt } from "@repo/shared-common";
@@ -28,9 +29,6 @@ import type { ReleaseRequest } from "@repo/shared-common/release-request";
 import { compareBundleVersions } from "@repo/utils/compare-bundle-versions";
 
 import type { ReleaseTarget } from "./types.ts";
-
-/** The alias the domain's API invokes. */
-export const LIVE_ALIAS = "live";
 
 /**
  * What the platform sets for every domain's function. The timeout is API Gateway's: the domain's
