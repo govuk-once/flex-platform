@@ -123,7 +123,21 @@ a second look. Accepting an unsafe change costs every caller.
 :::caution[Not covered]
 The check covers the schemas only. It does not compare the generated types when the generator
 changes, or when an operation's [secure bindings](/flex-platform/gateways/configuration/#secure-bindings)
-change. A binding takes a field out of the input, which is a break. It does not compare the error
-codes, which live in `@repo/gateway-core`. A change to any of these needs the same rules applied by
-hand.
+change. A binding takes a field out of the input, which is a break. It does not compare the
+[error codes](#error-codes). A change to any of these needs the same rules applied by hand.
 :::
+
+## Error codes
+
+The [error codes](/flex-platform/gateways/responses/#error-codes) are one list, `ERROR_CODES` in
+`@repo/gateway-core`, which every gateway shares. The
+[gateway client](/flex-platform/domains/calling-gateways/#what-the-client-checks) is built with the
+list as it is then, and refuses an answer whose code it doesn't know. So a new code reaches the
+clients before any gateway answers with it:
+
+1. Add the code to the list, and [release the client](/flex-platform/start/releasing/).
+2. Wait until every domain has deployed with that client.
+3. Have a gateway answer with the code, in a later change.
+
+To remove a code, go the other way. Every gateway stops answering with it first, and then it leaves
+the list. A test holds the list, so a change to it is always deliberate.

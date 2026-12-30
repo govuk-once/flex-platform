@@ -6,6 +6,26 @@ import { ERROR_CODES, isErrorCode } from "./index.ts";
 const signalOf = (code: keyof typeof ERROR_CODES) => ERROR_CODES[code].signal;
 
 describe("ERROR_CODES", () => {
+  // A domain's installed client refuses an answer whose code it doesn't know. So to add one: release
+  // a client that knows it, have domains take that client, and only then have a gateway answer with
+  // it. To remove one, have every gateway stop answering with it first.
+  it("holds these codes, which every installed client was built with", () => {
+    expect(Object.keys(ERROR_CODES).toSorted()).toEqual([
+      "INTERNAL",
+      "INVALID_INPUT",
+      "NOT_FOUND",
+      "OPERATION_NOT_FOUND",
+      "RATE_LIMITED",
+      "SECURE_SIGNATURE_INVALID",
+      "UNAUTHENTICATED",
+      "UPSTREAM_CONTRACT_VIOLATION",
+      "UPSTREAM_ERROR",
+      "UPSTREAM_REJECTED",
+      "UPSTREAM_TIMEOUT",
+      "UPSTREAM_UNAVAILABLE",
+    ]);
+  });
+
   it("gives every code a ruling", () => {
     expectTypeOf(ERROR_CODES).toExtend<Readonly<Record<string, ErrorRuling>>>();
   });
