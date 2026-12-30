@@ -2,11 +2,13 @@ import {
   API_IAM_RULE,
   BUCKET_HTTPS_RULE,
   cdkApp,
+  FUNCTION_URL_IAM_RULE,
   LOG_GROUP_RULE,
 } from "@repo/infra-constructs";
 import type { App } from "aws-cdk-lib";
 import { Stack, Validations } from "aws-cdk-lib";
 import { AuthorizationType, CfnMethod } from "aws-cdk-lib/aws-apigateway";
+import { CfnUrl, FunctionUrlAuthType } from "aws-cdk-lib/aws-lambda";
 import { LogGroup } from "aws-cdk-lib/aws-logs";
 import {
   BlockPublicAccess,
@@ -140,6 +142,17 @@ describe("buildApp", () => {
       acknowledge(method, ["AwsSolutions-COG4"]);
 
       expect(() => app.synth()).toThrow(API_IAM_RULE);
+    });
+
+    it("fails synth on a function URL anyone may call", () => {
+      const { app, stack, queue } = appWithProbe();
+      acknowledge(queue);
+      new CfnUrl(stack, "Url", {
+        targetFunctionArn: "example-function",
+        authType: FunctionUrlAuthType.NONE,
+      });
+
+      expect(() => app.synth()).toThrow(FUNCTION_URL_IAM_RULE);
     });
   });
 });
