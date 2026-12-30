@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { rolldown } from "rolldown";
+import { bundledPackages } from "@repo/rolldown-config";
+import { rolldown, type RolldownOutput } from "rolldown";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
@@ -20,6 +21,7 @@ const imported = (source: string) =>
 
 describe("the published package", () => {
   let dist: string;
+  let built: RolldownOutput;
   const read = (name: string) => readFile(path.join(dist, name), "utf-8");
 
   beforeAll(async () => {
@@ -27,7 +29,7 @@ describe("the published package", () => {
     const { output, ...input } = config;
     const build = await rolldown(input);
     try {
-      await build.write({ ...(output as object), dir: dist });
+      built = await build.write({ ...(output as object), dir: dist });
     } finally {
       await build.close();
     }
@@ -50,6 +52,25 @@ describe("the published package", () => {
     expect(imported(await read("client.d.ts"))).toEqual([
       "@aws-sdk/client-lambda",
     ]);
+  });
+
+  it("holds no code but its own and the workspace's", () => {
+    expect(bundledPackages(built)).toEqual([
+      "@govuk-once/flex-gateway-client",
+      "@repo/cloudfront-js-utils",
+      "@repo/gateway-core",
+      "@repo/utils",
+    ]);
+  });
+
+  // The release packs every file in the directory, whatever the manifest lists.
+  it("writes the files its manifest lists, and no others", async () => {
+    const { files } = JSON.parse(await read("package.json")) as {
+      files: string[];
+    };
+    expect((await readdir(dist)).toSorted()).toEqual(
+      [...files, "package.json"].toSorted(),
+    );
   });
 
   // A domain's unit tests run without the Lambda SDK's client being used, and a mock's call and

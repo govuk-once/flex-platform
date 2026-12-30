@@ -13,8 +13,9 @@ import {
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { bundledPackages } from "@repo/rolldown-config";
 import { validate } from "@scalar/openapi-parser";
-import { rolldown } from "rolldown";
+import { rolldown, type RolldownOutput } from "rolldown";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -133,6 +134,8 @@ const imported = (source: string) =>
 describe("the published package", () => {
   let dist: string;
 
+  let built: RolldownOutput;
+
   const read = (name: string) => readFile(path.join(dist, name), "utf-8");
 
   // Every file the build wrote, by its path in the package.
@@ -157,7 +160,7 @@ describe("the published package", () => {
     const build = await rolldown(input);
 
     try {
-      await build.write({ ...(output as object), dir: dist });
+      built = await build.write({ ...(output as object), dir: dist });
     } finally {
       await build.close();
     }
@@ -314,6 +317,26 @@ describe("the published package", () => {
         expect(allowed, `${file} imports ${name}`).toBe(true);
       }
     }
+  });
+
+  it("holds no code but its own and the workspace's", () => {
+    expect(bundledPackages(built)).toEqual([
+      "@govuk-once/flex-domain-sdk",
+      "@repo/cloudfront-js-utils",
+      "@repo/platform-contract",
+      "@repo/utils",
+    ]);
+  });
+
+  // The release packs every file in the directory, whatever the manifest lists.
+  it("writes the files its manifest lists, and no others", async () => {
+    const { files } = JSON.parse(await read("package.json")) as {
+      files: string[];
+    };
+
+    expect((await builtFiles()).toSorted()).toEqual(
+      [...files, "package.json"].toSorted(),
+    );
   });
 
   it("types a domain with its declarations alone", () => {
