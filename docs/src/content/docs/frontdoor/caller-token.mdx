@@ -23,7 +23,7 @@ The token is a compact JWS, signed with EdDSA over Ed25519:
 | `pushId` | The ID the caller's notifications are pushed to, [derived](#the-push-id) from `pairwiseId` |
 | `domain` | The domain the request was [routed](/flex-platform/frontdoor/lambda-edge/#routing) to, a name from the Frontdoor's config. The edge signs it, so no domain can change it or claim another's |
 | `aud` | `flex:<environment>:gateways`, the environment's gateways |
-| `iat`, `exp` | When it was signed, and a minute later |
+| `iat`, `exp` | The moment its key was [chosen for](#signing), and a minute later |
 | `jti` | CloudFront's ID for the request, so the domain's lines and each gateway call trace to the request that made them |
 | `mockGateways` | Only for a test user who [chose mock gateways](/flex-platform/frontdoor/lambda-edge/#choosing-mock-gateways): the gateways' ids. Absent for anyone else |
 | `mockAnswers` | Only for a test user who [chose answers](/flex-platform/frontdoor/lambda-edge/#choosing-answers) from those mocks: for each gateway's id, the answer to each operation chosen. Absent for anyone else |
@@ -45,6 +45,9 @@ keys from eu-west-2, wherever the copy runs, and keeps them between reads:
 | After a read fails | Keeps the keys it has, however old, and doesn't try again for 30 seconds |
 | If a key that hasn't started can't be decrypted | Signs with the keys it has, and reads again after 30 seconds. A key that has started and can't be decrypted fails the read |
 | If no key has started | Answers with a 500, and waits 30 seconds before the next read |
+
+The edge chooses the key for the moment it begins to sign a request's token, and that moment is the
+token's `iat`. So `iat` always falls while its key signs, however long the reads take.
 
 Each read gets the [private keys table](#keys) from DynamoDB. The table holds every key rotation
 keeps. Each key has the moment it starts and, once the next key is scheduled, the moment it stops.
