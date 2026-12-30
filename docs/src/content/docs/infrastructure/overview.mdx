@@ -35,8 +35,9 @@ Infrastructure lives with the section it belongs to:
 Imports run one way, so there are no cycles: `infra/constructs`, then a section's `infra/`, then
 `infra/app`. A section's `infra/` package imports `@repo/infra-constructs`, `@repo/utils`,
 `@repo/platform-contract`, `@repo/key-tables` and its own section's `@repo/<section>-` packages. It
-imports nothing else from the workspace: no other section, and never the app. `infra/constructs` imports only `@repo/utils`. Lint enforces both
-rules, through the `infraConstructs` and `sectionInfra` presets.
+imports nothing else from the workspace: no other section, and never the app. `infra/constructs`
+imports only `@repo/utils`. No relative path leaves a package. Lint enforces these rules, through
+the `infraConstructs` and `sectionInfra` presets, for static and dynamic imports alike.
 
 `infra/app` is the only place where sections meet. Sometimes one section's construct needs a name
 that another section owns, such as the role a domain's API lets in. The construct then takes the
