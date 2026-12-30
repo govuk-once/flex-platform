@@ -258,6 +258,8 @@ export class KeyRotation extends Construct {
       scheduleExpression: `rate(${KEY_ROTATION_SCHEDULE.toMinutes()} minutes)`,
       function: this.function,
       roleName: keyRotationScheduleRoleName(environment, kind),
+      // The function refuses an event with a field it doesn't know, as Scheduler's own has.
+      input: {},
     });
 
     this.failedRuns = new Alarm(this, "FailedRuns", {

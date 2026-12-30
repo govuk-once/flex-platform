@@ -53,7 +53,7 @@ describe("createHandler", () => {
   it("runs rotation for the schedule's event, logging what it did by key ID alone", async () => {
     const lines = captureLogs();
     const ports = new MemoryPorts();
-    await createHandler(ports, () => NOW)({ source: "aws.events" });
+    await createHandler(ports, () => NOW)({});
 
     expect(lines).toContainEqual({
       level: "INFO",
@@ -175,6 +175,27 @@ describe("createHandler", () => {
           },
         },
       },
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["a misspelt revoke", { Revoke: "20261106T120000Z" }],
+    ["a field beside revoke", { revoke: "20261106T120000Z", force: true }],
+    ["the event wrapped in another", { body: '{"revoke":"20261106T120000Z"}' }],
+    ["text", "20261106T120000Z"],
+    ["nothing", null],
+  ])("refuses %s, changing nothing", async (_, event) => {
+    const ports = new MemoryPorts();
+    await createHandler(ports, () => NOW)({});
+    const before = ports.state;
+    const lines = captureLogs();
+
+    await expect(
+      createHandler(ports, () => new Date("2026-11-06T13:00:00Z"))(event),
+    ).rejects.toThrow("The event m");
+    expect(ports.state).toBe(before);
+    expect(lines).toEqual([
+      telemetry("ERROR", "key_rotation_failed", expect.anything()),
     ]);
   });
 
