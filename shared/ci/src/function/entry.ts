@@ -9,6 +9,7 @@ import {
 
 import { createArtefactFinder, createVersionClaim } from "./artefacts.ts";
 import { createAuthoriser, createPublishCheck } from "./authorise.ts";
+import { awsClient } from "./aws-client.ts";
 import { createCiHandler } from "./handler.ts";
 import {
   createBundleFinder,
@@ -22,7 +23,7 @@ import type { CiConfig } from "./types.ts";
 
 declare const CI_CONFIG: CiConfig;
 
-const dynamo = new DynamoDBClient({ region: CI_CONFIG.uploads.region });
+const dynamo = new DynamoDBClient(awsClient(CI_CONFIG.uploads.region));
 const releases = createReleaseTable(dynamo, CI_CONFIG.releases.table);
 
 export const handler = createCiHandler({

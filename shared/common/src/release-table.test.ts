@@ -51,10 +51,13 @@ function setUp(answer: Answer = () => ({})) {
   return { table: createReleaseTable(client, TABLE), sent };
 }
 
-function conditionFailed(): ConditionalCheckFailedException {
+function conditionFailed(
+  item?: Record<string, AttributeValue>,
+): ConditionalCheckFailedException {
   return new ConditionalCheckFailedException({
     message: "SYNTHETIC",
     $metadata: {},
+    ...(item !== undefined && { Item: item }),
   });
 }
 
@@ -71,9 +74,35 @@ describe("createReleaseTable", () => {
           TableName: TABLE,
           Item: ITEM,
           ConditionExpression: "attribute_not_exists(id)",
+          ReturnValuesOnConditionCheckFailure: "ALL_OLD",
         },
       },
     ]);
+  });
+
+  // The SDK sends a write again when its answer is lost.
+  it("takes a release it finds already recorded, just as asked, as recorded", async () => {
+    const { table } = setUp(() => {
+      throw conditionFailed(ITEM);
+    });
+
+    await expect(
+      table.create(RELEASE_ID, REQUEST, REQUESTED_AT),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["for another bundle", { ...ITEM, sha256: { S: "0".repeat(64) } }],
+    ["and claimed since", { ...ITEM, status: { S: "releasing" } }],
+    ["and not answered with", undefined],
+  ])("refuses an ID already recorded %s", async (_what, item) => {
+    const { table } = setUp(() => {
+      throw conditionFailed(item);
+    });
+
+    await expect(
+      table.create(RELEASE_ID, REQUEST, REQUESTED_AT),
+    ).rejects.toThrow(ConditionalCheckFailedException);
   });
 
   it("records a request that named no run or commit without them", async () => {

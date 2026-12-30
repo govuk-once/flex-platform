@@ -178,6 +178,12 @@ run, and the commit the job runs for. Each route adds more:
 - A plan's line adds the version, the bundle's key, the outcome, and the live version when the
   release table records one.
 
+A request that fails is answered with a 500 and logged as `ci_failed`, at `ERROR`. Its line holds
+the fields above, as far as the function got, with the error's name as its `reason`, and where in
+the code it failed. The reason is AWS's code when AWS answered with an error, and `TimeoutError`
+when a service didn't answer. The function tries each call to S3, DynamoDB, SQS and Cognito twice,
+for 1.5 seconds at most, so it still answers and logs inside its own 10-second timeout.
+
 The function never logs the token, the address it signed an upload for, or a test user's name or
 token. It never logs anything a
 repository's admin can write, such as the repository's name or an environment's.
