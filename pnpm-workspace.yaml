@@ -20,3 +20,8 @@ savePrefix: ""
 
 minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
+
+# Refuses a version published with weaker proof of where it came from than one before it.
+trustPolicy: no-downgrade
+# pnpm's default, stated: only the workspace's own packages may name a git or tarball source.
+blockExoticSubdeps: true
