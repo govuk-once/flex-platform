@@ -45,6 +45,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/gateways/services/*/{package.json,eslint.config.ts}",
+        "$TURBO_ROOT$/gateways/{drivers,shared}/*/eslint.config.ts",
         "$TURBO_ROOT$/*/{infra,constructs}/{package.json,eslint.config.ts}"
       ]
     },

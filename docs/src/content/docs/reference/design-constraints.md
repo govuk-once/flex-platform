@@ -20,7 +20,8 @@ for an integration does not mean that integration is implemented.
      follows every import from there. So an import would put the upstream description parser into
      the deployed gateway. Two things load the module, and nothing bundles it:
      - `gateway-schemas`, to write a version;
-     - codegen, with the network refused, to check the latest version is still what it derives.
+     - codegen, to check the latest version is still what it derives. There `sources.load` refuses
+       every URL, and lint refuses the network to the deriving code itself.
    - A schedule's entry point imports its script's module, `schedules/<name>.ts`, and never the
      configuration, and the gateway's bundle holds each script's module as an empty one. So
      neither function bundles what only the other runs. Codegen checks that the module's default
