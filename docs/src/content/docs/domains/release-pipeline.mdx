@@ -605,7 +605,8 @@ happened, as a fixed code. At its top, it holds:
 
 Its details hold:
 
-- `messageId`, the queue's ID for the message;
+- `messageId`, the queue's ID for the message. It is left out if it isn't of an SQS message ID's
+  form;
 - `durationMs`, how long the attempt took;
 - once the table holds the release: its ID as `releaseId`, the version, the bundle's hash, GitHub's
   ID for the run and the commit.
@@ -617,6 +618,10 @@ version `live` points at, as `functionVersion`, and whether the release created 
 moved `live`. That `functionVersion` is the domain's. The one at the line's top is the worker's own. The worker logs a
 superseded release as `release_superseded`, at `INFO`, because a domain that releases quickly will
 see it. It logs every other refusal as `release_refused`, at `ERROR`.
+
+A message that names no release, or an event that isn't one of the queue's, is logged as
+`release_invalid`, at `ERROR`, with nothing from it, and let go. The dead-letter worker does the
+same.
 
 `buildReleaseWorker` builds the worker when the stage is synthesized. It builds it with each domain
 the worker may release, and everything a release of that domain names. These are every domain with

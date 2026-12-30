@@ -20,8 +20,11 @@ export type ReleaseEventName =
   | "release_failed";
 
 export interface ReleaseDetails {
-  /** The queue's ID for the message, which joins the attempts at one release. */
-  readonly messageId: string;
+  /**
+   * The queue's ID for the message, which joins the attempts at one release. An event the queue
+   * didn't send has none.
+   */
+  readonly messageId?: string;
   readonly durationMs: number;
   /** The pipeline API's ID for the release, which the release table holds it under. */
   readonly releaseId?: string;
