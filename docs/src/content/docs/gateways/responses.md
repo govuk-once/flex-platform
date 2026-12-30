@@ -60,7 +60,8 @@ For openapi-rest, the driver reads `meta` values from response headers. See
 ## Error codes
 
 `ERROR_CODES` in `@repo/gateway-core` defines each code and its health ruling. The table below
-gives what each one means.
+gives what each one means. A code is added or removed in
+[a set order](/flex-platform/gateways/compatibility/#error-codes).
 
 A defined code does not mean its control is implemented. Circuit breaking and gateway-side rate
 limiting do not currently emit their reserved errors.
