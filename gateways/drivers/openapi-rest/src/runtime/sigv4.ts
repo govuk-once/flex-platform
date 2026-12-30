@@ -82,7 +82,11 @@ function heldCredentials(
 // signature while the request still carried it, and the upstream would check a signature over a
 // query it did not receive. A null-prototype object here would not help: the loss is the
 // signer's, which is not this driver's to change.
-const UNSIGNABLE_QUERY = "__proto__";
+const PROTOTYPE_NAME = "__proto__";
+
+// Signature Version 4's own query names, whatever their case. The signer leaves `X-Amz-Signature`
+// out as well, and the rest are how a request is signed in its query, which this one is not.
+const SIGNING_NAME_PREFIX = "x-amz-";
 
 // A value the secret holds, read for one request. A required field is always there, since the
 // secret is refused without it; a region is held to the shape of one, since the secret is not
@@ -165,9 +169,13 @@ export function createSigner(
 
       const query: Record<string, string | string[]> = {};
       for (const name of new Set(url.searchParams.keys())) {
-        if (name === UNSIGNABLE_QUERY) {
-          throw new TypeError(
-            `sigV4 auth: a query parameter named "${UNSIGNABLE_QUERY}" cannot be signed, and a request carrying one would be refused`,
+        if (
+          name === PROTOTYPE_NAME ||
+          name.toLowerCase().startsWith(SIGNING_NAME_PREFIX)
+        ) {
+          throw new GatewayError(
+            "INTERNAL",
+            `sigV4 auth: a query parameter named "${PROTOTYPE_NAME}", or starting "${SIGNING_NAME_PREFIX}", cannot be signed`,
           );
         }
         const repeated = url.searchParams.getAll(name);
