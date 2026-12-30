@@ -39,6 +39,8 @@ Use pnpm and the existing scripts. When a tool has no package script, use `pnpm 
   it when the run ends, fails or is interrupted.
 - Dependency versions are pinned exactly (`savePrefix: ""`). pnpm refuses any release less than
   seven days old.
+- pnpm also refuses a release published with weaker proof of its origin than an earlier one, such as
+  no provenance where there was some, and a dependency's own dependency on a git or tarball source.
 
 ## No library build step
 
