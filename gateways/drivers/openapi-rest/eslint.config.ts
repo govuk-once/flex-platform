@@ -1,4 +1,5 @@
-import { driver } from "@repo/eslint-config";
+import { driver, noNetwork } from "@repo/eslint-config";
+import { defineConfig } from "eslint/config";
 
 const RUNTIME = {
   group: ["**/runtime/**"],
@@ -26,8 +27,14 @@ const DERIVE = {
 // not see, reaches runtime/: createExecutor's, or an auth part's create. Types may cross. Nothing
 // but the command that updates a gateway's schemas reaches derive/, by the name the definition
 // gives it.
-export default [
+export default defineConfig(
   ...driver,
+  {
+    // What codegen runs: a configuration reaches no network, and deriving only what it is given.
+    files: ["src/*.ts", "src/config/**/*.ts", "src/derive/**/*.ts"],
+    ignores: ["src/**/*.test.ts"],
+    extends: [noNetwork("Read an upstream's description with sources.load.")],
+  },
   {
     files: ["src/*.ts", "src/config/**/*.ts"],
     ignores: ["src/**/*.test.ts"],
@@ -58,4 +65,4 @@ export default [
       ],
     },
   },
-];
+);

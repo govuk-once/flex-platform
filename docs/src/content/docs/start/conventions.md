@@ -75,13 +75,22 @@ change you are making.
   - `service`, for code that reaches an upstream only through a driver: each gateway's package
     under `gateways/services/`, and the runtime. It blocks common network globals and builtin
     imports, but it doesn't fully enforce network isolation, so review transport access too. The
-    runtime's one exception is the module that hands a schedule's script `fetch`.
+    runtime's one exception is the module that hands a schedule's script `fetch`. `noNetwork` gives
+    the same rules for part of a package. A driver outside its `runtime/`, and codegen outside the
+    one module that fetches a description, are held to them.
   - `cloudfrontFunction`, for code that runs in the CloudFront Functions runtime. It refuses what
     that runtime lacks, and names the packages the code may import.
   - `infraConstructs`, for `infra/constructs`, and `sectionInfra("<prefix>")`, for a section's
-    `infra/`. Together they hold the infrastructure's imports to one direction. The argument is the
+    `infra/`. Together they hold the infrastructure's imports to one direction, dynamic imports
+    included, and refuse a relative path that leaves the package. The argument is the
     prefix of the section's package names, such as `"frontdoor"` for `@repo/frontdoor-*` and
     `"gateway"` for `@repo/gateway-*`.
+
+  In code under `service`, `cloudfrontFunction` or an infrastructure preset, an `eslint-disable`
+  comment does nothing. An exception goes in the package's `eslint.config.ts`. The gateway runtime
+  turns the comments back on there, and marks each of its exceptions on its own line. A test holds
+  each package under `gateways/services/`, and each infrastructure package but the app, to its
+  preset.
 - Every environment variable the platform defines starts with `FLEX_`, such as
   `FLEX_UPSTREAM_TARGET` and `FLEX_ENVIRONMENT`, so it reads as the platform's and never collides
   with one that AWS, a library or a domain's own code defines. A variable AWS sets, such as

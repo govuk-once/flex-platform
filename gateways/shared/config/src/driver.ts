@@ -68,7 +68,7 @@ export interface DriverDefinition<
   // see from there, a dynamic one included, so a module imported here would carry whatever parses
   // that description into the deployed gateway. A URL is data: a driver builds it from its own
   // module, `new URL("../derive/index.ts", import.meta.url).href`. The command that updates a
-  // gateway's schemas loads it, and so does codegen, with the network refused, to check the
+  // gateway's schemas loads it, and so does codegen, whose sources refuse a URL, to check the
   // latest version is still what it derives. It must export a DeriveSchemas as its default.
   readonly deriveSchemasModule: string;
   // Phantom properties - give TypeScript structural anchors to infer TOpFields and THandler
@@ -78,8 +78,8 @@ export interface DriverDefinition<
 }
 
 // What deriving is given to read an upstream's description with. The command supplies it, so
-// one place decides what may be fetched and for how long, and a driver's derivation reaches the
-// network through nothing else.
+// one place decides what may be fetched and for how long. A derivation must reach the network
+// through nothing else: lint holds the driver's own code to that.
 export interface SchemaSources {
   // The text at a location: an https URL, or a path within the gateway's own directory.
   load(location: string): Promise<string>;

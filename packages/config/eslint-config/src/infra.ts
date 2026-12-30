@@ -2,6 +2,8 @@ import type { Linter } from "eslint";
 import { defineConfig } from "eslint/config";
 
 import { base } from "./base.ts";
+import { NO_INLINE_CONFIG } from "./no-inline-config.ts";
+import { oneWayImports } from "./one-way-imports.ts";
 
 // The infrastructure is layered, and imports run one way, so there are no cycles:
 //
@@ -11,6 +13,7 @@ import { base } from "./base.ts";
 // domains/infra, gateways/infra, shared/infra) builds on it and on its own section's code, never
 // another section's.
 // infra/app joins the sections, and nothing imports it. Packages outside the workspace are free.
+// No relative path leaves a package, which would reach another section without naming it.
 
 const FILES = ["src/**/*.ts", "test/**/*.ts", "bin/**/*.ts"];
 
@@ -20,19 +23,10 @@ function restrictWorkspaceImports(
 ): Linter.Config {
   return {
     files: FILES,
+    linterOptions: NO_INLINE_CONFIG,
+    plugins: { infra: { rules: { "one-way-imports": oneWayImports } } },
     rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              regex: `^@repo/(?!${allowed.join("|")})`,
-              message,
-            },
-            { regex: "^@govuk-once/", message },
-          ],
-        },
-      ],
+      "infra/one-way-imports": ["error", { allowed: [...allowed], message }],
     },
   };
 }

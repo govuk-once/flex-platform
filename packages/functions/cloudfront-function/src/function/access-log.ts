@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- the runtime's module has no package to import its types from, and an ambient declaration reaches every program that bundles this module only by a reference
 /// <reference path="./cloudfront.d.ts" />
 import cf from "cloudfront";
 

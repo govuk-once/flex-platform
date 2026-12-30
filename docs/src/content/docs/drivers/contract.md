@@ -115,8 +115,8 @@ follows every import it can see from there, including dynamic imports. An import
 that parses the upstream's description into the deployed gateway. A driver that only reads its
 configuration has no parser to keep out, but gives a URL all the same.
 
-`gateway-schemas` loads the module to write a version. Codegen loads it too, with the network
-refused, to check that the latest version is still what the driver derives. See
+`gateway-schemas` loads the module to write a version. Codegen loads it too, to check that the
+latest version is still what the driver derives. See
 [What codegen checks](/flex-platform/codegen/checks/#what-the-driver-derives). Nothing bundles it:
 the run fails if the gateway or a schedule's script
 [imports it](/flex-platform/codegen/checks/#while-writing).
@@ -137,8 +137,12 @@ interface DerivedSchemas {
 }
 ```
 
-Deriving reaches the network only through `sources.load`. It fetches over https, does not follow
-redirects and stops at 16 MiB. A driver that derives from its configuration does not call it.
+A driver reaches the network only through `sources.load`, which fetches over https, does not follow
+redirects and stops at 16 MiB. In codegen it refuses every URL. The driver's
+[lint configuration](/flex-platform/drivers/writing-a-driver/) refuses common network globals and
+imports in the deriving code. Neither covers a library the module imports, so choose a parser that
+doesn't fetch the documents a description refers to, and test that. A driver that derives from its
+configuration does not call `sources.load`.
 
 ## The execute function
 

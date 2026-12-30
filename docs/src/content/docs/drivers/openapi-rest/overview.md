@@ -18,7 +18,7 @@ The package is split by when its code runs.
 |---|---|---|
 | `src/config/` | The driver and authentication definitions, `defineHandler`, and the build-time check of an operation against its schemas. | When codegen loads a configuration. Nothing in it reaches the network or a secret. |
 | `src/runtime/` | The executor and everything under it, and `sigV4`'s signing. | When the gateway starts, through the definition's `createExecutor`, which imports it on first call. `sigV4`'s `create` imports its signing the same way. |
-| `src/derive/` | Schema derivation from the OpenAPI document, using `@scalar/openapi-parser`. | In `gateway-schemas`, and in codegen with the network refused, through `deriveSchemasModule`. Never bundled. |
+| `src/derive/` | Schema derivation from the OpenAPI document, using `@scalar/openapi-parser`. | In `gateway-schemas`, and in codegen, through `deriveSchemasModule`. It reads the document only through `sources.load`. Never bundled. |
 | `src/*.ts` | Code both sides use: the client and handler types, the upstream template parser, header rules and path parameter encoding. | Either. |
 
 A lint rule stops `config/` and the shared modules from importing `runtime/`, the AWS SDK or the
