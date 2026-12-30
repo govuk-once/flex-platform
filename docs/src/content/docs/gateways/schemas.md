@@ -100,6 +100,9 @@ Codegen refuses:
   `definitions`, `$schema`, `$vocabulary`, and the dynamic and recursive references and anchors. A
   `$ref` in a version is always the name of a shared definition, for Ajv as for whoever reads it. A
   field may have one of these names.
+- **The keywords `unevaluatedProperties` and `unevaluatedItems`**. What they refuse depends on what
+  the schemas around them matched. The comparison reads each schema on its own, so it can't place a
+  change to one. Close an object with `additionalProperties`, and an array with `items`.
 - **Text that isn't exactly what `gateway-schemas` writes** for the schemas it holds, apart from the
   line endings. JSON allows a key to be given twice, and a parser keeps the last. So a version written
   by hand could show a reviewer one schema and hold another.

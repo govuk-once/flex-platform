@@ -416,6 +416,49 @@ describe("readSchemas, on a keyword that moves what a reference names", () => {
   });
 });
 
+describe("readSchemas, on a keyword that depends on what the rest matched", () => {
+  const withSchemas = (input: object, ok: object) =>
+    JSON.stringify({
+      defs: {},
+      operations: { op: { input, outcomes: { ok } } },
+    });
+
+  it.each(["unevaluatedItems", "unevaluatedProperties"])(
+    "refuses %s, whatever it holds and wherever a schema holds it",
+    async (key) => {
+      await writeVersion(
+        "0001",
+        withSchemas(
+          { [key]: false, allOf: [{ [key]: { type: "string" } }] },
+          { [key]: true },
+        ),
+      );
+
+      const uses = `uses "${key}", whose effect depends on what the schemas around it match`;
+      expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+        `operations.op.input ${uses}`,
+        `operations.op.input.allOf ${uses}`,
+        `operations.op.outcomes.ok ${uses}`,
+      ]);
+    },
+  );
+
+  it("accepts a field of such a name", async () => {
+    await writeVersion(
+      "0001",
+      withSchemas(
+        {
+          type: "object",
+          properties: { unevaluatedItems: { type: "string" } },
+        },
+        { type: "null" },
+      ),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
 describe("readSchemas, on a reference", () => {
   const withInput = (input: object) =>
     JSON.stringify({

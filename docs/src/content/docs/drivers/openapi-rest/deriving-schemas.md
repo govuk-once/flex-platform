@@ -92,8 +92,13 @@ Anything JSON Schema has no keyword for is left out: `example`, `xml`, `external
 
 A schema that uses a keyword
 [a version may not hold](/flex-platform/gateways/schemas/#a-version-is-data), such as `$id` or
-`$defs`, fails deriving. The one exception is a `$schema` that names JSON Schema 2020-12 or
-OpenAPI 3.1's own dialect. Every schema is read as that already, so it is left out.
+`$defs`, fails deriving. There are two exceptions, and both are left out:
+
+- a `$schema` that names JSON Schema 2020-12 or OpenAPI 3.1's own dialect, because every schema is
+  read as that already;
+- `unevaluatedProperties: false` on an outcome, which is opened as one closed with
+  `additionalProperties` is. One that is kept exactly as the upstream wrote it, such as under
+  `not`, fails instead.
 
 `nullable` is read literally. Only `nullable: true` adds null, and it adds nothing if there is no
 type beside it.

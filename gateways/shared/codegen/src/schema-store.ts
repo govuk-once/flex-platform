@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
 import {
-  resolutionProblem,
+  keywordProblem,
   subschemasIn,
   UNREAD_KEYWORDS,
 } from "@repo/gateway-schema";
@@ -136,9 +136,9 @@ function checkSchema(value: unknown, where: string, problems: string[]): void {
   }
 }
 
-// The keywords the comparison cannot see into, those that change what a reference names, and
-// references to anything but a definition, which it cannot follow though Ajv can. Found only where
-// a schema is: a property may have the same name.
+// The keywords the comparison cannot see into or place, those that change what a reference names,
+// and references to anything but a definition, which it cannot follow though Ajv can. Found only
+// where a schema is: a property may have the same name.
 function checkKeywords(
   schema: unknown,
   where: string,
@@ -147,8 +147,8 @@ function checkKeywords(
 ): void {
   if (!isRecord(schema)) return;
   for (const [key, held] of Object.entries(schema)) {
-    const resolution = resolutionProblem(key, where);
-    if (resolution !== undefined) problems.push(resolution);
+    const problem = keywordProblem(key, where);
+    if (problem !== undefined) problems.push(problem);
     if (
       key === "$ref" &&
       !(typeof held === "string" && Object.hasOwn(defs, held))

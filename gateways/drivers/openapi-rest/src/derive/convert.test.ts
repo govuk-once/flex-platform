@@ -64,6 +64,37 @@ describe("convertSchema, on either side", () => {
     ]);
   });
 
+  it("refuses an input that closes itself by what the rest of it matched", () => {
+    const { convert, conversion } = converting("input");
+    convert({
+      type: "object",
+      anyOf: [{ type: "object", properties: { a: { type: "string" } } }],
+      unevaluatedProperties: false,
+      properties: { list: { type: "array", unevaluatedItems: false } },
+    });
+
+    expect(conversion.problems).toEqual([
+      'here uses "unevaluatedProperties", whose effect depends on what the schemas around it match',
+      'here.properties.list uses "unevaluatedItems", whose effect depends on what the schemas around it match',
+    ]);
+  });
+
+  it("refuses an outcome's too, where it is not only closing what is opened", () => {
+    const { convert, conversion } = converting("output");
+    convert({
+      type: "object",
+      unevaluatedProperties: { type: "string" },
+      properties: { list: { type: "array", unevaluatedItems: false } },
+      not: { type: "object", unevaluatedProperties: false },
+    });
+
+    expect(conversion.problems).toEqual([
+      'here uses "unevaluatedProperties", whose effect depends on what the schemas around it match',
+      'here.properties.list uses "unevaluatedItems", whose effect depends on what the schemas around it match',
+      'here.not uses "unevaluatedProperties", whose effect depends on what the schemas around it match',
+    ]);
+  });
+
   it("keeps a field or a value of such a name", () => {
     const { convert, conversion } = converting("output");
     const schema = {

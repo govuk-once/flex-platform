@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  resolutionProblem,
+  keywordProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
@@ -98,8 +98,8 @@ export function narrowingProblems(
     );
   }
   for (const key of Object.keys(schema)) {
-    const resolution = resolutionProblem(key, where);
-    if (resolution !== undefined) problems.push(resolution);
+    const problem = keywordProblem(key, where);
+    if (problem !== undefined) problems.push(problem);
   }
   if (Object.hasOwn(schema, UNUSABLE_NAME)) {
     problems.push(`${where} cannot declare "${UNUSABLE_NAME}"`);

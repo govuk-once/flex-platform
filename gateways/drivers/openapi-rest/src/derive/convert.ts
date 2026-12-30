@@ -1,7 +1,7 @@
 import {
   COMPOSITION,
   CONTAINS_BOUNDS,
-  resolutionProblem,
+  keywordProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,
@@ -116,7 +116,6 @@ const APPLIES_TO: Readonly<Record<string, string>> = {
   minContains: "array",
   minItems: "array",
   prefixItems: "array",
-  unevaluatedItems: "array",
   uniqueItems: "array",
   maxLength: "string",
   minLength: "string",
@@ -278,9 +277,15 @@ function convertKey(
     return;
   }
   if (key === "$schema" && READ_AS.has(value)) return;
-  const resolution = resolutionProblem(key, where);
-  if (resolution !== undefined) {
-    conversion.problems.push(resolution);
+  // Dropped once the rest is converted, as `additionalProperties: false` is.
+  const opened =
+    key === "unevaluatedProperties" &&
+    value === false &&
+    conversion.side === "output" &&
+    !position.reversed;
+  const problem = opened ? undefined : keywordProblem(key, where);
+  if (problem !== undefined) {
+    conversion.problems.push(problem);
     return;
   }
   // `nullable: true` beside a type is how OpenAPI 3.0 admits null, and is a type by now. Read
@@ -519,8 +524,7 @@ function closedInput(
   if (
     !isObject ||
     converted.$ref !== undefined ||
-    converted.additionalProperties !== undefined ||
-    converted.unevaluatedProperties !== undefined
+    converted.additionalProperties !== undefined
   ) {
     return converted;
   }
