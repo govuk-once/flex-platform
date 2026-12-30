@@ -202,7 +202,7 @@ describe("GatewayStack", () => {
               },
               Match.objectLike({
                 Action: "kms:Decrypt",
-                Resource: "arn:aws:kms:eu-west-2:200000000001:key/*",
+                Resource: "arn:aws:kms:eu-west-2:400000000001:key/*",
               }),
               {
                 Effect: "Allow",

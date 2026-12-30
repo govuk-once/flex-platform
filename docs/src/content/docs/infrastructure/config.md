@@ -150,4 +150,6 @@ of these hold:
   Manager adds. Its key is named by a key's ARN in eu-west-2, never an alias. A policy naming
   anything else would match nothing.
 - Each role ARN names a role, without a wildcard, once.
+- No secret, role or private API ARN is in an account of the platform's, in any stage. An upstream
+  is never one of the platform's own. A secret set to `"create"` names no ARN.
 - A target is `null` or not empty.
