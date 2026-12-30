@@ -92,6 +92,10 @@ Codegen refuses:
 - **The keyword `dependencies`**, which JSON Schema 2020-12 replaced with `dependentSchemas` and
   `dependentRequired`. Ajv still applies it, but the
   [comparison](/flex-platform/gateways/compatibility/) can't see the schemas inside it.
+- **A keyword that changes what a `$ref` names, or how a schema is read**: `$id`, `$anchor`, `$defs`,
+  `definitions`, `$schema`, `$vocabulary`, and the dynamic and recursive references and anchors. A
+  `$ref` in a version is always the name of a shared definition, for Ajv as for whoever reads it. A
+  field may have one of these names.
 
 When codegen builds the validators, Ajv checks that each schema is a valid JSON Schema.
 

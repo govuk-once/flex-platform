@@ -90,6 +90,11 @@ them is closed like any other input object.
 Anything JSON Schema has no keyword for is left out: `example`, `xml`, `externalDocs`,
 `discriminator` and `x-` extensions.
 
+A schema that uses a keyword
+[a version may not hold](/flex-platform/gateways/schemas/#a-version-is-data), such as `$id` or
+`$defs`, fails deriving. The one exception is a `$schema` that names JSON Schema 2020-12 or
+OpenAPI 3.1's own dialect. Every schema is read as that already, so it is left out.
+
 `nullable` is read literally. Only `nullable: true` adds null, and it adds nothing if there is no
 type beside it.
 
@@ -245,7 +250,8 @@ A narrowing is read in full before any of it is set into a schema. The reading c
 - its shape, so a keyword written with the wrong kind of value is refused, and not silently
   filtered out and lost;
 - the names it may not use;
-- any `$ref` or `$dynamicRef`, which has nothing to refer to.
+- any `$ref`, which has nothing to refer to;
+- the keywords a version may not hold.
 
 Schemas inside a narrowing are found by the same walk used everywhere else. So a `$ref` inside
 an `allOf` is found as reliably as one at the top. A field may be called `$ref` or `properties`

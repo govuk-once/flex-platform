@@ -10,6 +10,7 @@ export {
 export {
   COMPOSITION,
   CONTAINS_BOUNDS,
+  resolutionProblem,
   SUBSCHEMA_LISTS,
   SUBSCHEMA_MAPS,
   SUBSCHEMAS,

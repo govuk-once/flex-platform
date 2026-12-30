@@ -2,7 +2,11 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { GatewaySchemas } from "@repo/gateway-core";
-import { subschemasIn, UNREAD_KEYWORDS } from "@repo/gateway-schema";
+import {
+  resolutionProblem,
+  subschemasIn,
+  UNREAD_KEYWORDS,
+} from "@repo/gateway-schema";
 import { codePoint } from "@repo/utils/code-point";
 import { isRecord } from "@repo/utils/is-record";
 import { ProblemsError } from "@repo/utils/problems-error";
@@ -132,15 +136,9 @@ function checkSchema(value: unknown, where: string, problems: string[]): void {
   }
 }
 
-// The keywords that refer to a schema. A dynamic one never names a definition, so it is refused.
-const REFERENCES: ReadonlySet<string> = new Set([
-  "$ref",
-  "$dynamicRef",
-  "$recursiveRef",
-]);
-
-// The keywords the comparison cannot see into, and references to anything but a definition, which
-// it cannot follow though Ajv can. Found only where a schema is: a property may have the same name.
+// The keywords the comparison cannot see into, those that change what a reference names, and
+// references to anything but a definition, which it cannot follow though Ajv can. Found only where
+// a schema is: a property may have the same name.
 function checkKeywords(
   schema: unknown,
   where: string,
@@ -149,9 +147,11 @@ function checkKeywords(
 ): void {
   if (!isRecord(schema)) return;
   for (const [key, held] of Object.entries(schema)) {
+    const resolution = resolutionProblem(key, where);
+    if (resolution !== undefined) problems.push(resolution);
     if (
-      REFERENCES.has(key) &&
-      !(key === "$ref" && typeof held === "string" && Object.hasOwn(defs, held))
+      key === "$ref" &&
+      !(typeof held === "string" && Object.hasOwn(defs, held))
     ) {
       problems.push(
         `${where} has a "${key}" of ${JSON.stringify(held)}, which names no shared definition in "defs"`,

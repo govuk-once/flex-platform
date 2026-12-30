@@ -257,7 +257,7 @@ describe("narrowInto", () => {
     ).toEqual({ type: "array", items: { type: "object" }, title: "Groups" });
   });
 
-  it("refuses a reference of either kind, which a narrowing has nothing to point at", () => {
+  it("refuses a reference, which a narrowing has nothing to point at, and what would move one", () => {
     const problems: string[] = [];
     narrowingProblems({ $ref: "#/x" }, "here", problems);
     narrowingProblems(
@@ -265,10 +265,17 @@ describe("narrowInto", () => {
       "there",
       problems,
     );
+    narrowingProblems({ type: "array", items: { $id: "sub/" } }, "x", problems);
+    narrowingProblems(
+      { type: "object", properties: { $id: { type: "string" } } },
+      "a field of that name",
+      problems,
+    );
 
     expect(problems).toEqual([
       'here must be written out; it has nothing a "$ref" could refer to',
-      'there.properties.a must be written out; it has nothing a "$dynamicRef" could refer to',
+      'there.properties.a uses "$dynamicRef", which changes what a reference names or how a schema is read',
+      'x.items uses "$id", which changes what a reference names or how a schema is read',
     ]);
   });
 

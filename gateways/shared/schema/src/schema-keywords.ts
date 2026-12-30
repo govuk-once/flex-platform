@@ -47,6 +47,33 @@ export const SUBSCHEMAS: ReadonlySet<string> = new Set([
 export const UNREAD_KEYWORDS: ReadonlySet<string> = new Set(["dependencies"]);
 
 /**
+ * Keywords that change what a `$ref` around them names, or how the schema holding them is read.
+ * Every walk, and a reviewer, takes a `$ref` as the name of a shared definition, where Ajv would
+ * follow one of these to somewhere else. A gateway's schemas need none of them.
+ */
+const RESOLUTION_KEYWORDS: ReadonlySet<string> = new Set([
+  "$anchor",
+  "$defs",
+  "$dynamicAnchor",
+  "$dynamicRef",
+  "$id",
+  "$recursiveAnchor",
+  "$recursiveRef",
+  "$schema",
+  "$vocabulary",
+  "definitions",
+]);
+
+/** What is wrong with one keyword of the schema at `where`, if it is one of those. */
+export const resolutionProblem = (
+  key: string,
+  where: string,
+): string | undefined =>
+  RESOLUTION_KEYWORDS.has(key)
+    ? `${where} uses "${key}", which changes what a reference names or how a schema is read`
+    : undefined;
+
+/**
  * The bounds that count matches rather than measure a value. With no `contains` to count they
  * constrain nothing.
  */

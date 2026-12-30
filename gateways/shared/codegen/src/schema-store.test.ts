@@ -270,6 +270,7 @@ describe("readSchemas", () => {
     expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
       'meta.requestId.$defs.Held.properties cannot declare "__proto__"',
       'meta.requestId.$defs.Held.required cannot list "__proto__"',
+      'meta.requestId uses "$defs", which changes what a reference names or how a schema is read',
     ]);
   });
 
@@ -352,6 +353,67 @@ describe("readSchemas, on a keyword the comparison cannot see into", () => {
   });
 });
 
+describe("readSchemas, on a keyword that moves what a reference names", () => {
+  const withInput = (input: object) =>
+    JSON.stringify({
+      defs: { Strict: { type: "object", additionalProperties: false } },
+      operations: { op: { input, outcomes: { ok: { type: "null" } } } },
+    });
+
+  it.each([
+    "$anchor",
+    "$defs",
+    "$dynamicAnchor",
+    "$dynamicRef",
+    "$id",
+    "$recursiveAnchor",
+    "$recursiveRef",
+    "$schema",
+    "$vocabulary",
+    "definitions",
+  ])("refuses %s, wherever a schema holds it", async (key) => {
+    await writeVersion(
+      "0001",
+      withInput({ [key]: "x", properties: { a: { [key]: "x" } } }),
+    );
+
+    const uses = `uses "${key}", which changes what a reference names or how a schema is read`;
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toEqual([
+      `operations.op.input ${uses}`,
+      `operations.op.input.properties ${uses}`,
+    ]);
+  });
+
+  it("refuses the pair that would have a $ref admit any value", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        properties: {
+          a: { $id: "sub/", $defs: { S: { $id: "Strict" } }, $ref: "Strict" },
+        },
+      }),
+    );
+
+    expect(await problemsOf(readSchemas(gatewayDir, "0001"))).toHaveLength(3);
+  });
+
+  it("accepts a field or a value of such a name", async () => {
+    await writeVersion(
+      "0001",
+      withInput({
+        type: "object",
+        properties: {
+          $id: { type: "string" },
+          definitions: { const: { $id: 1 } },
+        },
+      }),
+    );
+
+    await expect(readSchemas(gatewayDir, "0001")).resolves.toBeDefined();
+  });
+});
+
 describe("readSchemas, on a reference", () => {
   const withInput = (input: object) =>
     JSON.stringify({
@@ -372,7 +434,6 @@ describe("readSchemas, on a reference", () => {
     ["$ref", "#"],
     ["$ref", "__proto__"],
     ["$ref", "toString"],
-    ["$dynamicRef", "#"],
   ])("refuses a %s of %s, wherever a schema holds it", async (key, target) => {
     const reference = { [key]: target };
     await writeVersion(
