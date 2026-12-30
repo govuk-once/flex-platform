@@ -86,7 +86,7 @@ Each pull request to `main` runs these, in `.github/workflows/`. Changing a pull
 | Quality Checks: Secret scan | Scans the whole history of the commit it checks for secrets with gitleaks, never another branch's. |
 | Quality Checks: Lint, Type check and Test | Run side by side, each on a runner of its own: `pnpm lint`, `pnpm typecheck`, and `pnpm codegen` then `pnpm test`. |
 | Quality Checks: SonarQube | Runs the tests with coverage and scans the code, and fails on the quality gate. |
-| Dependency Review | Fails on a dependency the pull request adds or changes with a known advisory of high severity or above. |
+| Dependency Review | Fails on a dependency the pull request adds or changes, for development or at runtime, with a known advisory of high severity or above. |
 | Validate PR Title | Holds the title to the [format](/flex-platform/start/conventions/#finishing-a-change). |
 | Schema History | Refuses a change to a merged schema version. See [Schemas and versions](/flex-platform/gateways/schemas/). |
 | Release | Checks the release record. See [Checking a release](/flex-platform/start/releasing/#checking-a-release). |
