@@ -302,6 +302,40 @@ describe("ReleaseWorker", () => {
     expect(actions).not.toContain("sts:AssumeRole");
   });
 
+  it.each([
+    [
+      "shared-release-unrecognised",
+      '{ ($.telemetry.event = "release_invalid") || ($.telemetry.event = "release_unknown") || ($.telemetry.event = "release_unknown_target") }',
+    ],
+    // No other refusal: a scan's, or one superseded.
+    [
+      "shared-release-mismatched",
+      '{ ($.telemetry.event = "release_refused") && (($.telemetry.details.reason = "bundle-hash") || ($.telemetry.details.reason = "code-hash")) }',
+    ],
+  ])("alarms as %s on any line of its log that matches", (name, pattern) => {
+    const built = Template.fromStack(build().stack);
+
+    built.hasResourceProperties("AWS::Logs::MetricFilter", {
+      FilterPattern: pattern,
+      LogGroupName: { Ref: Match.stringLikeRegexp("^ReleaseLogs") },
+      MetricTransformations: [
+        {
+          MetricNamespace: "flex/shared/release",
+          MetricName: name,
+          MetricValue: "1",
+        },
+      ],
+    });
+    built.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      AlarmName: name,
+      MetricName: name,
+      Namespace: "flex/shared/release",
+      Threshold: 1,
+      TreatMissingData: "notBreaching",
+      AlarmActions: Match.absent(),
+    });
+  });
+
   // What a release names is in the code itself, so it changes only with a deploy.
   it("is built with the bucket and each target", () => {
     const code = bundle();

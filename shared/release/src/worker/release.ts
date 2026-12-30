@@ -28,7 +28,7 @@ import { releaseRequestedAt } from "@repo/shared-common";
 import type { ReleaseRequest } from "@repo/shared-common/release-request";
 import { compareBundleVersions } from "@repo/utils/compare-bundle-versions";
 
-import type { ReleaseTarget } from "./types.ts";
+import { CODE_REFUSALS, type ReleaseTarget } from "./types.ts";
 
 /**
  * What the platform sets for every domain's function. The timeout is API Gateway's: the domain's
@@ -273,7 +273,7 @@ export async function release(
     aws.bundleSha256(bucket, key, request.versionId),
   );
   if (sha256 !== request.sha256) {
-    throw new ReleaseFailure("check-bundle", "bundle-hash", false);
+    throw new ReleaseFailure("check-bundle", CODE_REFUSALS.bundle, false);
   }
 
   // The deploy role refuses a function outside these subnets and this security group, so they are
@@ -327,7 +327,7 @@ export async function release(
     lambda.getFunction(definition.name),
   );
   if (loaded?.codeSha256 !== codeSha256) {
-    throw new ReleaseFailure("check-code", "code-hash", false);
+    throw new ReleaseFailure("check-code", CODE_REFUSALS.loaded, false);
   }
 
   const functionVersion = await at("publish-version", async () => {

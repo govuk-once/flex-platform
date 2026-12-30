@@ -628,6 +628,20 @@ A message that names no release, or an event that isn't one of the queue's, is l
 `release_invalid`, at `ERROR`, with nothing from it, and let go. The dead-letter worker does the
 same.
 
+### When a release isn't what it says
+
+Two alarms watch the release worker's log, built as the ones for
+[an abandoned release](#when-a-release-is-abandoned) are, in the same namespace, with no action
+until the platform has alerting. Neither goes off on a release that only fails, is superseded, or is
+refused for [what its scan found](#when-a-scan-needs-attention):
+
+| Alarm | Goes off on | Means |
+|---|---|---|
+| `shared-release-unrecognised` | `release_invalid`, `release_unknown` or `release_unknown_target` | The worker was given an event the queue doesn't send, a release the table doesn't hold, or one for a domain and environment it isn't built to release. The API asks for none of these, so look for who invoked the function or changed the table. A domain taken out of config with a release still queued also gives `release_unknown_target`. |
+| `shared-release-mismatched` | `release_refused` with the reason `bundle-hash` or `code-hash` | With `bundle-hash`, the object in the code bucket isn't the bundle its key names. With `code-hash`, the function's code isn't the bundle the release gave it, so something else changed it while the release ran. |
+
+### How the worker is built
+
 `buildReleaseWorker` builds the worker when the stage is synthesized. It builds it with each domain
 the worker may release, and everything a release of that domain names. These are every domain with
 a repository, in each environment that publishes. The worker's role may take the queue's messages,
@@ -681,14 +695,16 @@ dead-letter queue's can be two minutes, rather than the release worker's 20.
 
 ### When a release is abandoned
 
-Two alarms watch the dead-letter worker's log. They have no action until the platform has alerting.
-Each counts lines of one event into the namespace `flex/shared/release`, and goes off on any line
-in five minutes:
+Three alarms watch for a release given up. They have no action until the platform has alerting. The
+first two count lines of one event in the dead-letter worker's log into the namespace
+`flex/shared/release`, and go off on any line in five minutes. The third watches the dead-letter
+queue itself, since a worker that isn't running logs nothing:
 
 | Alarm | Goes off on | Means |
 |---|---|---|
 | `shared-release-abandoned` | `release_abandoned` | A release was given up. The table holds the step and reason its last attempt stopped at, and the release worker's log, `/flex/shared/release-worker`, has each attempt under the release's ID. |
 | `shared-release-abandon-failed` | `release_failed` | A release couldn't be recorded as given up, so the table still says it may be tried. Its message is going round the dead-letter queue. |
+| `shared-release-abandon-waiting` | A message in the dead-letter queue for more than ten minutes | The dead-letter worker isn't taking messages, or can't record one. If the second alarm hasn't gone off too, the worker isn't running: look at the function and the queue's event source. |
 
 The pipeline that asked sees `abandoned`. It can ask again once whatever stopped the release is put
 right.

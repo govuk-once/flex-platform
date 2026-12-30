@@ -3542,6 +3542,10 @@
         "type": "AWS::IAM::Role"
       },
       {
+        "logicalId": "DeadLetterWorkerWaitingB3AE3F47",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
         "logicalId": "LogGroupKeyD49CF390",
         "type": "AWS::KMS::Key"
       },
@@ -3562,6 +3566,14 @@
         "type": "AWS::Logs::LogGroup"
       },
       {
+        "logicalId": "ReleaseMismatched453F8E65",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "ReleaseMismatchedMetric1A44B6E8",
+        "type": "AWS::Logs::MetricFilter"
+      },
+      {
         "logicalId": "ReleaseQueue8A07A36D",
         "type": "AWS::SQS::Queue"
       },
@@ -3576,6 +3588,14 @@
       {
         "logicalId": "ReleaseRoleC5080453",
         "type": "AWS::IAM::Role"
+      },
+      {
+        "logicalId": "ReleaseUnrecognised288BF731",
+        "type": "AWS::CloudWatch::Alarm"
+      },
+      {
+        "logicalId": "ReleaseUnrecognisedMetric70B85574",
+        "type": "AWS::Logs::MetricFilter"
       },
       {
         "logicalId": "ReleasesTableDDBF6907",
