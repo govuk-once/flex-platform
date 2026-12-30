@@ -47,6 +47,9 @@ as that account's role, with `cdk deploy --exclusively`. Without `--exclusively`
 also deploys a stack's dependencies, including those in another account, which the role can't
 reach. A wave starts once every job in the wave before it has succeeded.
 
+Each job downloads the assembly by the ID of the artifact the plan uploaded, not by its name. So if
+anything else in the run replaced the artifact, the job fails rather than deploying the replacement.
+
 For platform-dev, the waves are:
 
 | Wave | Shared account | Domain account | Frontdoor account |
