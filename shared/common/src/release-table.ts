@@ -31,8 +31,8 @@ import {
  * Where a release is. `failed` will be tried again by the queue. `refused` never will be: nothing
  * about the release would change. `abandoned` was tried as often as the queue tries, and won't be
  * again: the pipeline asks again. `released` and `refused` are final. `abandoned` isn't: anything
- * IAM lets invoke the dead-letter worker could write its event, so a release the queue still holds
- * is claimed and run however it was recorded.
+ * IAM lets invoke the dead-letter worker could write its event, so a release the queue may still
+ * hold is claimed and run however it was recorded.
  */
 export type ReleaseStatus =
   "queued" | "releasing" | "released" | "failed" | "refused" | "abandoned";

@@ -109,6 +109,7 @@ describe("ReleaseWorker", () => {
       FifoQueue: true,
       SqsManagedSseEnabled: true,
       ContentBasedDeduplication: false,
+      MessageRetentionPeriod: 4 * 24 * 60 * 60,
       VisibilityTimeout: 1200,
       RedrivePolicy: {
         deadLetterTargetArn: {
@@ -305,7 +306,7 @@ describe("ReleaseWorker", () => {
   it.each([
     [
       "shared-release-unrecognised",
-      '{ ($.telemetry.event = "release_invalid") || ($.telemetry.event = "release_unknown") || ($.telemetry.event = "release_unknown_target") }',
+      '{ ($.telemetry.event = "release_invalid") || ($.telemetry.event = "release_unknown") || ($.telemetry.event = "release_unknown_target") || ($.telemetry.event = "release_expired") }',
     ],
     // No other refusal: a scan's, or one superseded.
     [
