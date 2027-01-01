@@ -18,7 +18,7 @@
     "@repo/shared-common": "workspace:*",
     "@repo/shared-release": "workspace:*",
     "@repo/shared-viewer-request": "workspace:*",
-    "aws-cdk-lib": "2.278.0",
+    "aws-cdk-lib": "2.279.0",
     "constructs": "10.8.1"
   },
   "devDependencies": {
@@ -26,7 +26,7 @@
     "@repo/tsconfig": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "cdk-nag": "3.1.0",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "vitest": "5.1.2"
   }
 }
